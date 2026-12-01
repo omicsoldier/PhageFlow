@@ -107,7 +107,7 @@ def run(
     metadata_tsv = out_dir / f"{sample_id}_metadata.tsv"
 
     log_step(f"Module 04 — viral identification  [{sample_id}]")
-    log_info(f"  Contigs : {contigs}  ({_count_fasta(contigs):,} sequences)")
+    log_info(f"  Contigs : {contigs}")
 
     if virus_fna.exists() and virus_fna.stat().st_size > 0 and not force:
         log_info("  Already classified — skipping  (--force to re-run)")
@@ -132,6 +132,10 @@ def run(
     require_tools(*TOOLS)
     active_warnings: list[str] = []
 
+    # Single pass over the assembly FASTA; reused by _process_results below.
+    n_input = _count_fasta(contigs)
+    log_info(f"  Input   : {n_input:,} sequences")
+
     with Progress(
         SpinnerColumn(spinner_name="dots2"),
         TextColumn("[bold cyan]{task.description:<60}"),
@@ -152,7 +156,7 @@ def run(
         progress.update(task, description="[2/2] Parsing results — topology · genetic code · taxonomy")
         stats = _process_results(
             contigs, genomad_dir, virus_fna, metadata_tsv,
-            cfg, sample_id, active_warnings,
+            cfg, sample_id, active_warnings, n_total=n_input,
         )
         progress.advance(task)
 
@@ -231,6 +235,7 @@ def _process_results(
     cfg:          Config,
     sample_id:    str,
     active_warnings: list[str],
+    n_total:      int | None = None,
 ) -> dict:
     """Parse geNomad outputs, filter, extract FASTAs, write metadata TSV."""
 
@@ -266,7 +271,8 @@ def _process_results(
     # Count tiers
     n_main    = sum(1 for v in viral_hits.values() if v["status"] == "main")
     n_rescued = sum(1 for v in viral_hits.values() if v["status"] == "rescued")
-    n_total   = _count_fasta(contigs)
+    if n_total is None:
+        n_total = _count_fasta(contigs)
 
     log_ok(
         f"  [filter] {len(viral_hits):,} viral contigs "

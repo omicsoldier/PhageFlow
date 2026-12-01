@@ -101,6 +101,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - **release workflow**: the YAML was invalid (unindented code fences inside the
   release body), so the workflow could never run.
 
+### Changed / performance
+- **viral-id / coverage**: the assembly contigs FASTA was scanned twice per run
+  (once for a log line, once for a metric). Each module now scans it once and
+  reuses the result — `viral-id` passes the input count into result processing,
+  and `coverage` builds the contig-length map a single time for both the count
+  log and breadth. Removes a redundant full-file pass on large assemblies.
+
 ### Changed / workflow
 - `phageflow run` writes `reports/pipeline_status.tsv` (running / completed /
   failed / skipped per sample and module); `phageflow status` accepts `-o`/`--reports-dir`.

@@ -396,3 +396,16 @@ def test_taxonomy_skipped_when_tool_missing(tmp_path: Path, monkeypatch):
         Config(), tmp_path / "log", False, warns,
     )
     assert res["status"] == "missing_tool" and warns
+
+
+def test_coverage_parse_with_prebuilt_lengths(tmp_path: Path):
+    prefix = "s_contigs.fasta/s_R1.fastq.gz"
+    tsv = tmp_path / "cov.tsv"
+    tsv.write_text(
+        f"Contig\t{prefix} Mean\t{prefix} Trimmed Mean\t{prefix} Covered Bases\t{prefix} Variance\n"
+        "c1\t50.0\t48.0\t4000\t100.0\n"
+    )
+    # Prebuilt lengths avoid re-scanning the FASTA (the run() optimization path).
+    (m,) = coverage._parse_coverage(tsv, lengths={"c1": 5000})
+    assert m["length"] == 5000
+    assert abs(m["breadth"] - 0.8) < 1e-9

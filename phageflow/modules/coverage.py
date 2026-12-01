@@ -123,7 +123,7 @@ def run(
     log_f        = rpt_dir / f"{sample_id}_coverage.log"
 
     log_step(f"Module 03b — coverage profiling  [{sample_id}]")
-    log_info(f"  Contigs : {contigs}  ({_count_fasta(contigs):,} sequences)")
+    log_info(f"  Contigs : {contigs}")
     log_info(f"  R1      : {r1}")
     log_info(f"  R2      : {r2}")
 
@@ -134,6 +134,11 @@ def run(
     if not contigs.exists() or contigs.stat().st_size == 0:
         log_warn("  Contigs file empty — skipping coverage profiling")
         return coverage_tsv
+
+    # One pass over the contigs FASTA: used for the count log here and for
+    # breadth (covered_bases / length) during parsing.
+    lengths = _contig_lengths(contigs)
+    log_info(f"  Contigs : {len(lengths):,} sequences")
 
     require_tools(*TOOLS)
     active_warnings: list[str] = []
@@ -156,7 +161,7 @@ def run(
 
         # ── Step 2: Parse + compute derived metrics ───────────────────────────
         progress.update(task, description="[2/3] Parsing coverage metrics")
-        metrics = _parse_coverage(coverage_tsv, contigs)
+        metrics = _parse_coverage(coverage_tsv, lengths=lengths)
         progress.advance(task)
 
         # ── Step 3: Warn + summarize ──────────────────────────────────────────
@@ -218,7 +223,11 @@ def _run_coverm(
 
 # ── Coverage parsing ──────────────────────────────────────────────────────────
 
-def _parse_coverage(coverage_tsv: Path, contigs: Path | None = None) -> list[dict]:
+def _parse_coverage(
+    coverage_tsv: Path,
+    contigs:      Path | None = None,
+    lengths:      dict[str, int] | None = None,
+) -> list[dict]:
     """Parse CoverM output and compute derived metrics.
 
     CoverM output columns (--methods mean trimmed_mean covered_bases variance):
@@ -227,11 +236,15 @@ def _parse_coverage(coverage_tsv: Path, contigs: Path | None = None) -> list[dic
     Derived metrics:
       breadth : covered_bases / contig_length  (length read from the FASTA)
       cv      : sqrt(variance) / mean  (coefficient of variation)
+
+    Pass a prebuilt ``lengths`` map to avoid re-scanning the FASTA; otherwise a
+    ``contigs`` path is scanned once here.
     """
     if not coverage_tsv.exists() or coverage_tsv.stat().st_size == 0:
         return []
 
-    lengths = _contig_lengths(contigs) if contigs else {}
+    if lengths is None:
+        lengths = _contig_lengths(contigs) if contigs else {}
 
     metrics = []
     with open(coverage_tsv, newline="") as f:
@@ -413,19 +426,6 @@ def _evaluate_coverage(
         "max_cov":      f"{max_cov:.1f}",
         "min_cov":      f"{min_cov:.1f}",
     }
-
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-def _count_fasta(path: Path) -> int:
-    if not path.exists():
-        return 0
-    n = 0
-    with open(path) as f:
-        for line in f:
-            if line.startswith(">"):
-                n += 1
-    return n
 
 
 # ── Completion panel ──────────────────────────────────────────────────────────
