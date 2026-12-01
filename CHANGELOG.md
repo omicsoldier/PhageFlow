@@ -6,6 +6,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **lifestyle (Module 08)**: new `phageflow lifestyle` command and pipeline stage
+  predicting lytic vs temperate lifestyle per candidate — a phage-therapy biosafety
+  criterion. Combines BACPHLIP (Hockenberry & Wilke 2021), PhaTYP/PhaBOX2
+  (Shang et al. 2023, optional) and Pharokka integrase annotations into a consensus
+  call with `temperate_flag`. Runs after `resistance`; `--from-module lifestyle`
+  and the per-sample status tracker include it. Outputs
+  `reports/08_lifestyle/lifestyle_aggregate.tsv`.
 - **provenance**: `phageflow run` now writes `reports/provenance.tsv` recording
   PhageFlow / Python / platform, the version of every external tool, and the
   reference-database paths and versions, for reproducible reporting

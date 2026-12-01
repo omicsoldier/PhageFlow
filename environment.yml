@@ -52,6 +52,10 @@ dependencies:
   - phold>=1.2
   - dnaapler>=1.3
 
+  # ── Module 08 — Lifestyle (lytic vs temperate) ───────────────────────────────
+  - bacphlip>=0.9.6       # BACPHLIP (pulls in hmmer); Hockenberry & Wilke 2021
+  - phabox>=2.0           # PhaTYP (PhaBOX2); optional, needs its own database
+
   # ── PhageFlow ─────────────────────────────────────────────────────────────────
   - pip:
     - -e ".[dev]"

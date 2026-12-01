@@ -54,6 +54,7 @@ def _install_stubs(monkeypatch, tmp_path: Path, fail_on: str | None = None):
     _stub(monkeypatch, "quality", make("quality", ann_ready))
     _stub(monkeypatch, "annotate", make("annotate", lambda s, kw: None))
     _stub(monkeypatch, "resistance", make("resistance", lambda s, kw: None))
+    _stub(monkeypatch, "lifestyle", make("lifestyle", lambda s, kw: None))
     return calls
 
 

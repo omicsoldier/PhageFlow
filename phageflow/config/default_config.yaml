@@ -111,3 +111,14 @@ annotate:
   phold_batch_size: 1
   phold_sensitivity: 9.5
   genetic_code: 11
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 08 — Lifestyle prediction (lytic vs temperate)
+# ─────────────────────────────────────────────────────────────────────────────
+lifestyle:
+  bacphlip: true          # BACPHLIP — HMMER/RandomForest on complete genomes
+                          # (Hockenberry & Wilke 2021, PeerJ 9:e11396)
+  phatyp: true            # PhaTYP (PhaBOX2) — BERT; also handles fragmented contigs
+                          # (Shang et al. 2023, Brief Bioinform 24:bbac487)
+  phatyp_db:              # PhaBOX2 database directory (required to run PhaTYP)
+  min_confidence: 0.5     # probability threshold for a high-confidence call

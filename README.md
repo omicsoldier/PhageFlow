@@ -129,6 +129,13 @@ Raw reads (PE150 / PE250 / PE300 Illumina)
     Defense   DefenseFinder systems (Phold)
     TA        Toxin-antitoxin (Phold NetFlax)
     biosafety_flag: YES if any AMR or virulence hits
+    │
+    ▼  phageflow lifestyle
+08  Lifestyle prediction (lytic vs temperate)
+    BACPHLIP  — RandomForest over lysogeny domains (complete genomes)
+    PhaTYP    — BERT (PhaBOX2); also handles fragmented contigs
+    Integrase — Pharokka PHROG lysogeny markers (mechanistic evidence)
+    temperate_flag: YES if any temperate evidence → caution for phage therapy
 ```
 
 ---
@@ -608,6 +615,41 @@ No additional tools required. Parses existing annotation outputs from Module 06.
 
 `biosafety_flag: YES` is raised only for AMR or virulence hits. ACR, defense, and
 toxin-antitoxin are informational (relevant for phage-host interaction interpretation).
+
+---
+
+### Module 08: Lifestyle Prediction (lytic vs temperate)
+
+**Command**: `phageflow lifestyle` | **Tools**: BACPHLIP (+ HMMER); PhaTYP / PhaBOX2 (optional)
+
+Predicts whether each annotation-ready candidate is **virulent (lytic)** or
+**temperate (lysogenic)** — a primary candidate-selection and biosafety criterion
+for phage therapy, since temperate phages can integrate and mobilise host genes
+(including AMR/virulence) by transduction. Run on genomes already confirmed viral
+by Modules 04–05, because these classifiers assume a phage genome as input.
+
+#### Evidence (consensus of three lines)
+
+| Source | Method | Reference |
+|--------|--------|-----------|
+| BACPHLIP | RandomForest over conserved lysogeny protein domains (HMMER); best on complete genomes | Hockenberry & Wilke 2021, PeerJ 9:e11396 |
+| PhaTYP | BERT model (PhaBOX2); also works on fragmented contigs | Shang et al. 2023, Brief Bioinform 24:bbac487 |
+| Integrase | Pharokka PHROG lysogeny markers (integrase/recombinase/excisionase) | Bouras et al. 2023 |
+
+A candidate is called **temperate** when a high-confidence predictor says so or an
+integrase is annotated; **lytic** when predictors agree on virulent with no
+integrase; otherwise **uncertain**. `temperate_flag: YES` whenever any temperate
+evidence is present (conservative biosafety stance).
+
+> These are **predictions** — confirm lysogeny experimentally (e.g. induction
+> assays) before therapeutic use.
+
+PhaTYP is optional: it is skipped unless `phabox2` is installed and
+`lifestyle.phatyp_db` points at a PhaBOX2 database. BACPHLIP must only be run on
+confirmed phage genomes (it mis-calls bacterial chromosomes as temperate), which
+is why it sits after viral identification and quality tiering.
+
+---
 
 ACR-specific thresholds (fident ≥ 20%, qcov ≥ 35%): anti-CRISPR proteins are among
 the most sequence-divergent phage proteins; structural homology at low sequence

@@ -95,6 +95,15 @@ class AnnotateConfig:
 
 
 @dataclass
+class LifestyleConfig:
+    # Module 08 — lytic vs temperate prediction
+    bacphlip:       bool  = True
+    phatyp:         bool  = True
+    phatyp_db:      Optional[Path] = None   # PhaBOX2 database directory
+    min_confidence: float = 0.5             # threshold for high-confidence calls
+
+
+@dataclass
 class DatabaseConfig:
     checkv:   Path           = Path("databases/checkv_db/checkv-db-v1.5")
     pharokka: Path           = Path("databases/pharokka_db")
@@ -139,6 +148,7 @@ class Config:
     genomad:      GenomadConfig     = field(default_factory=GenomadConfig)
     checkv:       CheckvConfig      = field(default_factory=CheckvConfig)
     annotate:     AnnotateConfig    = field(default_factory=AnnotateConfig)
+    lifestyle:    LifestyleConfig   = field(default_factory=LifestyleConfig)
 
     # ------------------------------------------------------------------
     # Directory resolution
@@ -354,5 +364,14 @@ def load_config(
         cfg.annotate.phold_batch_size    = int(  a.get("phold_batch_size",    cfg.annotate.phold_batch_size))
         cfg.annotate.phold_sensitivity   = float(a.get("phold_sensitivity",   cfg.annotate.phold_sensitivity))
         cfg.annotate.genetic_code        = int(  a.get("genetic_code",        cfg.annotate.genetic_code))
+
+    # lifestyle
+    if raw.get("lifestyle"):
+        ls = raw["lifestyle"]
+        cfg.lifestyle.bacphlip       = bool( ls.get("bacphlip",       cfg.lifestyle.bacphlip))
+        cfg.lifestyle.phatyp         = bool( ls.get("phatyp",         cfg.lifestyle.phatyp))
+        cfg.lifestyle.min_confidence = float(ls.get("min_confidence", cfg.lifestyle.min_confidence))
+        phatyp_db = ls.get("phatyp_db")
+        cfg.lifestyle.phatyp_db      = _resolve(phatyp_db) if phatyp_db else None
 
     return cfg

@@ -218,3 +218,57 @@ def test_safe_extract_zip_blocks_traversal(tmp_path: Path):
         z.writestr("../escape.fna", "x")
     with pytest.raises(ValueError):
         safe_extract_zip(evil, tmp_path / "out_evil")
+
+
+# ── lifestyle ──────────────────────────────────────────────────────────────
+
+def test_lifestyle_parse_bacphlip(tmp_path: Path):
+    from phageflow.modules import lifestyle
+    p = tmp_path / "g.fasta.bacphlip"
+    p.write_text("\tVirulent\tTemperate\n0\t0.95\t0.05\n")
+    r = lifestyle._parse_bacphlip(p)
+    assert r["status"] == "ok" and r["call"] == "lytic" and r["prob"] == "0.950"
+
+    p.write_text("\tVirulent\tTemperate\n0\t0.10\t0.90\n")
+    r = lifestyle._parse_bacphlip(p)
+    assert r["call"] == "temperate" and r["prob"] == "0.900"
+
+    assert lifestyle._parse_bacphlip(tmp_path / "missing")["status"] == "error"
+
+
+def test_lifestyle_parse_phatyp(tmp_path: Path):
+    from phageflow.modules import lifestyle
+    out = tmp_path / "phatyp"
+    out.mkdir()
+    (out / "phatyp_prediction.tsv").write_text(
+        "Accession\tLength\tPred\tScore\nc1\t40000\ttemperate\t0.88\n"
+    )
+    r = lifestyle._parse_phatyp(out)
+    assert r["status"] == "ok" and r["call"] == "temperate" and r["prob"] == "0.88"
+
+
+def test_lifestyle_consensus_integrase_forces_temperate():
+    from phageflow.modules import lifestyle
+    bac = {"call": "lytic", "prob": "0.99", "status": "ok"}
+    phatyp = {"call": "", "prob": "", "status": "skipped"}
+    integ = {"found": True, "hits": ["integrase"]}
+    call, rationale, flag = lifestyle._consensus(bac, phatyp, integ, 0.5)
+    assert call == "temperate" and flag is True
+    assert "integrase" in rationale
+
+
+def test_lifestyle_consensus_lytic_agreement():
+    from phageflow.modules import lifestyle
+    bac = {"call": "lytic", "prob": "0.97", "status": "ok"}
+    phatyp = {"call": "lytic", "prob": "0.80", "status": "ok"}
+    integ = {"found": False, "hits": []}
+    call, _r, flag = lifestyle._consensus(bac, phatyp, integ, 0.5)
+    assert call == "lytic" and flag is False
+
+
+def test_lifestyle_consensus_no_predictor_uncertain():
+    from phageflow.modules import lifestyle
+    empty = {"call": "", "prob": "", "status": "missing_tool"}
+    integ = {"found": False, "hits": []}
+    call, _r, flag = lifestyle._consensus(empty, empty, integ, 0.5)
+    assert call == "uncertain" and flag is False

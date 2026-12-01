@@ -51,6 +51,7 @@ _MODULE_ORDER = [
     "quality",
     "annotate",
     "resistance",
+    "lifestyle",
 ]
 
 
@@ -324,3 +325,13 @@ def _run_sample(
                     )
                 except Exception as e:
                     log_warn(f"  [resistance] {genome.stem}: {e} — continuing")
+
+    # ── 08 Lifestyle (per candidate) ──────────────────────────────────────────
+    if not _skip("lifestyle"):
+        from phageflow.modules.lifestyle import run as life_run
+        with _track("lifestyle", fatal=False):
+            for genome in candidates:
+                try:
+                    life_run(cfg, sample_id=sample_id, genome=genome, force=force)
+                except Exception as e:
+                    log_warn(f"  [lifestyle] {genome.stem}: {e} — continuing")

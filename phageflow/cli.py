@@ -364,6 +364,7 @@ def cli():
       quality         Genome quality and selection (CheckV)
       annotate        Structural annotation (Pharokka → Phold)
       resistance      AMR / virulence / anti-CRISPR / defense screening
+      lifestyle       Lytic vs temperate prediction (BACPHLIP + PhaTYP)
 
     \b
     Or run everything at once:
@@ -626,7 +627,7 @@ def _sample_id_from_genome_path(genome: str) -> str:
     default=None,
     type=click.Choice(
         ["qc", "host-removal", "assembly", "coverage", "viral-id",
-         "quality", "annotate", "resistance"],
+         "quality", "annotate", "resistance", "lifestyle"],
         case_sensitive=False,
     ),
     help="Resume pipeline from this module (skip earlier steps).",
@@ -764,6 +765,30 @@ def cmd_resistance(config, workdir, output_dir, reports_dir, threads, force, pro
             sid = candidate_id  # legacy layout: results/06_annotation/{candidate}/
     from phageflow.modules.resistance import run
     run(cfg, sample_id=sid, candidate_id=candidate_id, force=force)
+
+
+# ---------------------------------------------------------------------------
+# lifestyle
+# ---------------------------------------------------------------------------
+@cli.command("lifestyle")
+@common_options
+@click.option("--sample-id", default=None,
+              help="Sample identifier (derived from --genome path when omitted).")
+@click.option(
+    "--genome", required=True, type=click.Path(exists=True),
+    help="Candidate genome FASTA (annotation_ready/phages/*.fasta).",
+)
+def cmd_lifestyle(config, workdir, output_dir, reports_dir, threads, force, project,
+                  sample_id, genome):
+    """Predict lytic vs temperate lifestyle (BACPHLIP + PhaTYP + integrase)."""
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    sid = sample_id or _sample_id_from_genome_path(genome)
+    if not sample_id:
+        log_info(f"  sample-id : {sid}  (inferred from path)")
+    from phageflow.modules.lifestyle import run
+    run(cfg, sample_id=sid, genome=Path(genome), force=force)
+
+
 # ---------------------------------------------------------------------------
 # download-databases
 # ---------------------------------------------------------------------------
