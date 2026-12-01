@@ -272,3 +272,62 @@ def test_lifestyle_consensus_no_predictor_uncertain():
     integ = {"found": False, "hits": []}
     call, _r, flag = lifestyle._consensus(empty, empty, integ, 0.5)
     assert call == "uncertain" and flag is False
+
+
+# ── annotate: Phynteny (Tier 3) ────────────────────────────────────────────
+
+def _write_phynteny_gbk(path: Path) -> None:
+    """Minimal GenBank with two CDS carrying /function qualifiers."""
+    from Bio.Seq import Seq
+    from Bio.SeqRecord import SeqRecord
+    from Bio.SeqFeature import SeqFeature, FeatureLocation
+    from Bio import SeqIO
+
+    rec = SeqRecord(Seq("ATGAAA" * 40), id="c1", name="c1",
+                    annotations={"molecule_type": "DNA", "topology": "linear"})
+    f1 = SeqFeature(FeatureLocation(0, 90), type="CDS",
+                    qualifiers={"locus_tag": ["CDS_0001"], "function": ["tail protein"]})
+    f2 = SeqFeature(FeatureLocation(100, 190), type="CDS",
+                    qualifiers={"locus_tag": ["CDS_0002"], "function": ["unknown function"]})
+    rec.features = [f1, f2]
+    SeqIO.write([rec], str(path), "genbank")
+
+
+def test_phynteny_parse_counts_only_new(tmp_path: Path):
+    from phageflow.modules import annotate
+    gbk = tmp_path / "phynteny.gbk"
+    _write_phynteny_gbk(gbk)
+
+    # CDS_0001 was hypothetical upstream → Phynteny's "tail protein" counts.
+    # CDS_0002 stays unknown → not counted.
+    tier1 = {"cds_rows": [
+        {"locus_tag": "CDS_0001", "annot": "hypothetical protein"},
+        {"locus_tag": "CDS_0002", "annot": "hypothetical protein"},
+    ]}
+    tier2 = {"phold_rows": []}
+    res = annotate._parse_phynteny(gbk, tier1, tier2)
+    assert res["status"] == "ok"
+    assert res["upgraded"] == 1
+    assert {r["locus_tag"] for r in res["phynteny_rows"]} == {"CDS_0001", "CDS_0002"}
+
+
+def test_phynteny_not_double_counted_if_already_annotated(tmp_path: Path):
+    from phageflow.modules import annotate
+    gbk = tmp_path / "phynteny.gbk"
+    _write_phynteny_gbk(gbk)
+    # CDS_0001 already annotated by Pharokka → not an upgrade.
+    tier1 = {"cds_rows": [{"locus_tag": "CDS_0001", "annot": "tail protein"}]}
+    res = annotate._parse_phynteny(gbk, tier1, {"phold_rows": []})
+    assert res["upgraded"] == 0
+
+
+def test_phynteny_skipped_when_tool_missing(tmp_path: Path, monkeypatch):
+    from phageflow.modules import annotate
+    from phageflow.utils.config import Config
+    monkeypatch.setattr(annotate, "check_tool", lambda name: False)
+    cfg = Config()
+    res = annotate._run_phynteny(
+        cfg, "cand", tmp_path, tmp_path, tmp_path / "phyn",
+        {"cds_rows": []}, {"phold_rows": []}, tmp_path, force=False,
+    )
+    assert res["status"] == "missing_tool" and res["upgraded"] == 0

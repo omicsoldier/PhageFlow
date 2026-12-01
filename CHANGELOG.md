@@ -6,6 +6,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **annotate (Tier 3 — Phynteny)**: the advertised Pharokka → Phold → **Phynteny**
+  cascade is now actually implemented. Phynteny (Grigson et al. 2023) predicts a
+  PHROG category for proteins still hypothetical after Tiers 1–2 using gene synteny.
+  Optional (`annotate.phynteny`, default on) and auto-skipped when the `phynteny`
+  tool is absent, so stock installs are unaffected. The delta report gains a
+  `t3_phynteny_category` column and `improved_at_tier = 3`; the empty `tier3` slot
+  and its summary columns are now populated.
 - **lifestyle (Module 08)**: new `phageflow lifestyle` command and pipeline stage
   predicting lytic vs temperate lifestyle per candidate — a phage-therapy biosafety
   criterion. Combines BACPHLIP (Hockenberry & Wilke 2021), PhaTYP/PhaBOX2

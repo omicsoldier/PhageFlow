@@ -1,11 +1,38 @@
-# PhageFlow
+<div align="center">
 
-**Modular bacteriophage genomics pipeline for complete and high-quality viral genome recovery from Illumina paired-end sequencing.**
+# 🧬 PhageFlow
 
-[![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/)
+### Modular bacteriophage genomics pipeline
+#### Complete & high-quality viral genome recovery from Illumina paired-end sequencing
+
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-1.0.0-green.svg)](CHANGELOG.md)
 [![install with bioconda](https://img.shields.io/badge/install%20with-bioconda-brightgreen.svg)](https://anaconda.org/bioconda/phageflow)
+[![Platform](https://img.shields.io/badge/platform-linux-lightgrey.svg)](#requirements)
+
+*From raw reads to annotated, biosafety-screened phage genomes — in eight composable steps.*
+
+</div>
+
+---
+
+## 🔬 Pipeline at a glance
+
+| # | Step | Command | Key tools |
+|:-:|------|---------|-----------|
+| 01 | Quality control | `qc` | fastp · FastQC · MultiQC |
+| 02 | Host removal | `host-removal` | bwa-mem2 / Kraken2 |
+| 03 | Assembly | `assembly` | SPAdes · MEGAHIT · cd-hit-est |
+| 03b | Coverage profiling | `coverage` | CoverM |
+| 04 | Viral identification | `viral-id` | geNomad |
+| 05 | Quality & selection | `quality` | CheckV |
+| 06 | Annotation | `annotate` | Pharokka → Phold → Phynteny |
+| 07 | Resistance & biosafety | `resistance` | CARD · VFDB · DefenseFinder |
+| 08 | Lifestyle prediction | `lifestyle` | BACPHLIP · PhaTYP |
+
+> Run end-to-end with `phageflow run`, or invoke any step on its own. Each step is
+> independently re-runnable (`--force`) and resumable (`--from-module`).
 
 ---
 
@@ -23,19 +50,20 @@
 
 ## Table of Contents
 
-1. [Overview](#overview)
-2. [Pipeline Architecture](#pipeline-architecture)
-3. [Requirements](#requirements)
-4. [Installation](#installation)
-5. [Database Setup](#database-setup)
-6. [Quick Start](#quick-start)
-7. [Module Reference](#module-reference)
-8. [Configuration Reference](#configuration-reference)
-9. [Output Structure](#output-structure)
-10. [CLI Reference](#cli-reference)
-11. [Scientific Basis](#scientific-basis)
-12. [References](#references)
-13. [License](#license)
+1. [Pipeline at a glance](#-pipeline-at-a-glance)
+2. [Overview](#overview)
+3. [Pipeline Architecture](#pipeline-architecture)
+4. [Requirements](#requirements)
+5. [Installation](#installation)
+6. [Database Setup](#database-setup)
+7. [Quick Start](#quick-start)
+8. [Module Reference](#module-reference)
+9. [Configuration Reference](#configuration-reference)
+10. [Output Structure](#output-structure)
+11. [CLI Reference](#cli-reference)
+12. [Scientific Basis](#scientific-basis)
+13. [References](#references)
+14. [License](#license)
 
 ---
 
@@ -111,7 +139,7 @@ Raw reads (PE150 / PE250 / PE300 Illumina)
     bwa-mem2 read recruitment: depth · breadth · CV per candidate
     │
     ▼  phageflow annotate
-06  Structural annotation (two-tier cascade)
+06  Structural annotation (three-tier cascade)
     Tier 1  Pharokka  — PHANOTATE (single) / prodigal-gv (meta)
                         MMseqs2 + PyHMMER vs PHROGs
                         --coding_table from genome header (CrAss-like → 15)
@@ -119,6 +147,8 @@ Raw reads (PE150 / PE250 / PE300 Illumina)
     Tier 2  Phold     — ProstT5 3Di tokens + Foldseek structural search
                         --hyps: upgrades hypothetical proteins only
                         --finetune: phage-finetuned ProstT5 model
+    Tier 3  Phynteny  — synteny-based PHROG prediction of residual
+                        hypotheticals (optional; auto-skips if not installed)
     Plot    phold plot (circular, single-contig) / pyGenomeViz (linear, multi-contig)
     │
     ▼  phageflow resistance
@@ -556,9 +586,9 @@ geNomad predicts topology from sequence composition.
 
 ### Module 06: Structural Annotation
 
-**Command**: `phageflow annotate` | **Tools**: Pharokka · Phold · dnaapler
+**Command**: `phageflow annotate` | **Tools**: Pharokka · Phold · dnaapler · Phynteny (optional)
 
-#### Two-tier cascade
+#### Three-tier cascade
 
 **Tier 1 — Pharokka** (sequence-based):
 - Gene calling: PHANOTATE (single-contig) or prodigal-gv (multi-contig)
@@ -577,6 +607,18 @@ geNomad predicts topology from sequence composition.
 Phold full mode can downgrade high-confidence Pharokka MMseqs2 hits when structural
 evidence is ambiguous. `--hyps` preserves confident sequence-based annotations and
 applies structure-based annotation only where Pharokka found no evidence.
+
+**Tier 3 — Phynteny** (synteny-based, optional):
+- Predicts a PHROG category for proteins still hypothetical after Tiers 1–2,
+  using conserved phage gene order (Grigson et al. 2023).
+- Enabled by `annotate.phynteny: true` and **auto-skipped** when the `phynteny`
+  executable is absent, so a stock install is unaffected. Install with
+  `pip install phynteny_transformer && phynteny install-models`.
+- The per-CDS delta report gains a `t3_phynteny_category` column and
+  `improved_at_tier = 3` for genes first annotated here. Only genes left
+  hypothetical by Pharokka **and** Phold are counted as Tier-3 upgrades.
+- Note: the original LSTM model annotates genomes of ≤120 genes; larger genomes
+  fall through gracefully (the step is never fatal to annotation).
 
 #### Visualisation
 
@@ -720,6 +762,19 @@ identity is biologically meaningful (Pawluk et al. 2016, Science 351:aad8405).
 | `phold_batch_size` | 1 | ProstT5 batch size (increase on GPU: 4–8) |
 | `phold_sensitivity` | 9.5 | Foldseek sensitivity |
 | `genetic_code` | 11 | Default genetic code (overridden per-genome from geNomad) |
+| `phynteny` | true | Tier 3 synteny-based prediction (auto-skips if not installed) |
+| `phynteny_model` | — | Optional Phynteny model directory |
+
+---
+
+### Lifestyle (`lifestyle:`)
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `bacphlip` | true | Run BACPHLIP (complete-genome lifestyle predictor) |
+| `phatyp` | true | Run PhaTYP / PhaBOX2 (needs `phatyp_db`; skipped otherwise) |
+| `phatyp_db` | — | PhaBOX2 database directory |
+| `min_confidence` | 0.5 | Probability threshold for a high-confidence call |
 
 ---
 
@@ -753,14 +808,16 @@ identity is biologically meaningful (Pawluk et al. 2016, Science 351:aad8405).
 │   │   ├── pharokka/                       ← Tier 1 (GBK + TSVs)
 │   │   ├── phold/                          ← Tier 2 (canonical GBK)
 │   │   └── plots/                          ← genome map (PNG + SVG)
-│   └── 07_resistance/{sample}/{candidate_id}/
-│       ├── {candidate_id}_amr.tsv
-│       ├── {candidate_id}_virulence.tsv
-│       ├── {candidate_id}_acr.tsv
-│       ├── {candidate_id}_defense.tsv
-│       └── {candidate_id}_toxin_antitoxin.tsv
+│   ├── 07_resistance/{sample}/{candidate_id}/
+│   │   ├── {candidate_id}_amr.tsv
+│   │   ├── {candidate_id}_virulence.tsv
+│   │   ├── {candidate_id}_acr.tsv
+│   │   ├── {candidate_id}_defense.tsv
+│   │   └── {candidate_id}_toxin_antitoxin.tsv
+│   └── 08_lifestyle/{sample}/{candidate_id}/  ← BACPHLIP / PhaTYP outputs
 └── reports/
     ├── pipeline_status.tsv                 ← per-sample/module progress (phageflow status)
+    ├── provenance.tsv                      ← tool + database versions (reproducibility)
     ├── 01_qc/{sample}/qc_summary.tsv
     ├── 02_host_removal/{sample}/host_removal_summary.tsv
     ├── 03_assembly/{sample}/assembly_summary.tsv
@@ -772,9 +829,12 @@ identity is biologically meaningful (Pawluk et al. 2016, Science 351:aad8405).
     │   ├── annotation_summary.tsv          ← aggregate (all candidates)
     │   └── {sample}/{candidate_id}/
     │       └── {candidate_id}_delta_report.tsv
-    └── 07_resistance/
-        ├── resistance_aggregate.tsv        ← all candidates
-        └── {sample}/{candidate_id}/{candidate_id}_resistance_summary.tsv
+    ├── 07_resistance/
+    │   ├── resistance_aggregate.tsv        ← all candidates
+    │   └── {sample}/{candidate_id}/{candidate_id}_resistance_summary.tsv
+    └── 08_lifestyle/
+        ├── lifestyle_aggregate.tsv         ← lytic/temperate calls, all candidates
+        └── {sample}/{candidate_id}/{candidate_id}_lifestyle_summary.tsv
 ```
 
 ### Key files for downstream use
@@ -787,6 +847,8 @@ identity is biologically meaningful (Pawluk et al. 2016, Science 351:aad8405).
 | `reports/06_annotation/annotation_summary.tsv` | Annotation statistics |
 | `reports/06_annotation/{sample}/{candidate}/{candidate}_delta_report.tsv` | Per-CDS provenance |
 | `reports/07_resistance/resistance_aggregate.tsv` | Biosafety summary all candidates |
+| `reports/08_lifestyle/lifestyle_aggregate.tsv` | Lytic/temperate calls + `temperate_flag` |
+| `reports/provenance.tsv` | Tool + database versions for the run |
 
 ---
 
@@ -802,12 +864,15 @@ Commands:
   coverage      Coverage profiling (CoverM)
   viral-id      Viral identification (geNomad)
   quality       Genome quality and selection (CheckV)
-  annotate      Structural annotation (Pharokka → Phold)
+  annotate      Structural annotation (Pharokka → Phold → Phynteny)
   resistance    AMR + virulence + ACR + defense screening
+  lifestyle     Lytic vs temperate prediction (BACPHLIP + PhaTYP)
   run           Execute full pipeline for one or more samples
   download-databases  Download all reference databases + write user config
   config        Copy default config.yaml template
   init          Initialise a new project directory
+  status        Show per-sample / per-module progress
+  provenance    Record tool + database versions (reproducibility)
 
 Options (all commands):
   -c, --config       Path to config.yaml [default: config/config.yaml]
@@ -824,7 +889,7 @@ Options (run only):
   --accessions       NCBI genome accession(s) for host removal (comma-separated)
   --host-file        Local host FASTA or folder of FASTAs
   --from-module      Resume from module: qc|host-removal|assembly|coverage|
-                     viral-id|quality|annotate|resistance
+                     viral-id|quality|annotate|resistance|lifestyle
 ```
 
 ---

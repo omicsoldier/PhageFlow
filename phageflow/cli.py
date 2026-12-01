@@ -362,7 +362,7 @@ def cli():
       coverage        Per-contig coverage profiling (CoverM)
       viral-id        Viral identification (geNomad)
       quality         Genome quality and selection (CheckV)
-      annotate        Structural annotation (Pharokka → Phold)
+      annotate        Structural annotation (Pharokka → Phold → Phynteny)
       resistance      AMR / virulence / anti-CRISPR / defense screening
       lifestyle       Lytic vs temperate prediction (BACPHLIP + PhaTYP)
 

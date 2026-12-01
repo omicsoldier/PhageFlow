@@ -111,6 +111,10 @@ annotate:
   phold_batch_size: 1
   phold_sensitivity: 9.5
   genetic_code: 11
+  phynteny: true          # Tier 3: synteny-based prediction of residual
+                          # hypotheticals (Grigson et al. 2023). Auto-skips if
+                          # the `phynteny` tool is not installed.
+  phynteny_model:         # optional model dir (phynteny install-models)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Module 08 — Lifestyle prediction (lytic vs temperate)
