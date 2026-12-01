@@ -177,3 +177,196 @@ def test_status_roundtrip(tmp_path: Path):
     rows = status.get_all(tmp_path)
     assert [r["status"] for r in rows] == ["completed", "failed"]
     assert rows[0]["started_at"] and rows[0]["finished_at"]
+
+
+# ── provenance ──────────────────────────────────────────────────────────────
+
+def test_provenance_write_and_collect(tmp_path: Path):
+    from phageflow.utils import provenance
+    from phageflow.utils.config import Config
+
+    cfg = Config()
+    out = provenance.write(cfg, tmp_path)
+    assert out.exists()
+    text = out.read_text()
+    assert "phageflow_version" in text
+    assert "\ntool\t" in text
+
+    rows = provenance.collect(cfg)
+    cats = {r["category"] for r in rows}
+    assert {"run", "tool", "database"} <= cats
+    # Absent tools are reported, never crash the collector.
+    assert any(r["name"] == "fastp" for r in rows)
+
+
+# ── safe zip extraction ───────────────────────────────────────────────────────
+
+def test_safe_extract_zip_blocks_traversal(tmp_path: Path):
+    import zipfile
+    import pytest
+    from phageflow.utils.tools import safe_extract_zip
+
+    good = tmp_path / "good.zip"
+    with zipfile.ZipFile(good, "w") as z:
+        z.writestr("genome/seq.fna", ">c1\nACGT\n")
+    dest = tmp_path / "out_good"
+    safe_extract_zip(good, dest)
+    assert (dest / "genome" / "seq.fna").exists()
+
+    evil = tmp_path / "evil.zip"
+    with zipfile.ZipFile(evil, "w") as z:
+        z.writestr("../escape.fna", "x")
+    with pytest.raises(ValueError):
+        safe_extract_zip(evil, tmp_path / "out_evil")
+
+
+# ── lifestyle ──────────────────────────────────────────────────────────────
+
+def test_lifestyle_parse_bacphlip(tmp_path: Path):
+    from phageflow.modules import lifestyle
+    p = tmp_path / "g.fasta.bacphlip"
+    p.write_text("\tVirulent\tTemperate\n0\t0.95\t0.05\n")
+    r = lifestyle._parse_bacphlip(p)
+    assert r["status"] == "ok" and r["call"] == "lytic" and r["prob"] == "0.950"
+
+    p.write_text("\tVirulent\tTemperate\n0\t0.10\t0.90\n")
+    r = lifestyle._parse_bacphlip(p)
+    assert r["call"] == "temperate" and r["prob"] == "0.900"
+
+    assert lifestyle._parse_bacphlip(tmp_path / "missing")["status"] == "error"
+
+
+def test_lifestyle_parse_phatyp(tmp_path: Path):
+    from phageflow.modules import lifestyle
+    out = tmp_path / "phatyp"
+    out.mkdir()
+    (out / "phatyp_prediction.tsv").write_text(
+        "Accession\tLength\tPred\tScore\nc1\t40000\ttemperate\t0.88\n"
+    )
+    r = lifestyle._parse_phatyp(out)
+    assert r["status"] == "ok" and r["call"] == "temperate" and r["prob"] == "0.88"
+
+
+def test_lifestyle_consensus_integrase_forces_temperate():
+    from phageflow.modules import lifestyle
+    bac = {"call": "lytic", "prob": "0.99", "status": "ok"}
+    phatyp = {"call": "", "prob": "", "status": "skipped"}
+    integ = {"found": True, "hits": ["integrase"]}
+    call, rationale, flag = lifestyle._consensus(bac, phatyp, integ, 0.5)
+    assert call == "temperate" and flag is True
+    assert "integrase" in rationale
+
+
+def test_lifestyle_consensus_lytic_agreement():
+    from phageflow.modules import lifestyle
+    bac = {"call": "lytic", "prob": "0.97", "status": "ok"}
+    phatyp = {"call": "lytic", "prob": "0.80", "status": "ok"}
+    integ = {"found": False, "hits": []}
+    call, _r, flag = lifestyle._consensus(bac, phatyp, integ, 0.5)
+    assert call == "lytic" and flag is False
+
+
+def test_lifestyle_consensus_no_predictor_uncertain():
+    from phageflow.modules import lifestyle
+    empty = {"call": "", "prob": "", "status": "missing_tool"}
+    integ = {"found": False, "hits": []}
+    call, _r, flag = lifestyle._consensus(empty, empty, integ, 0.5)
+    assert call == "uncertain" and flag is False
+
+
+# ── annotate: Phynteny (Tier 3) ────────────────────────────────────────────
+
+def _write_phynteny_gbk(path: Path) -> None:
+    """Minimal GenBank with two CDS carrying /function qualifiers."""
+    from Bio.Seq import Seq
+    from Bio.SeqRecord import SeqRecord
+    from Bio.SeqFeature import SeqFeature, FeatureLocation
+    from Bio import SeqIO
+
+    rec = SeqRecord(Seq("ATGAAA" * 40), id="c1", name="c1",
+                    annotations={"molecule_type": "DNA", "topology": "linear"})
+    f1 = SeqFeature(FeatureLocation(0, 90), type="CDS",
+                    qualifiers={"locus_tag": ["CDS_0001"], "function": ["tail protein"]})
+    f2 = SeqFeature(FeatureLocation(100, 190), type="CDS",
+                    qualifiers={"locus_tag": ["CDS_0002"], "function": ["unknown function"]})
+    rec.features = [f1, f2]
+    SeqIO.write([rec], str(path), "genbank")
+
+
+def test_phynteny_parse_counts_only_new(tmp_path: Path):
+    from phageflow.modules import annotate
+    gbk = tmp_path / "phynteny.gbk"
+    _write_phynteny_gbk(gbk)
+
+    # CDS_0001 was hypothetical upstream → Phynteny's "tail protein" counts.
+    # CDS_0002 stays unknown → not counted.
+    tier1 = {"cds_rows": [
+        {"locus_tag": "CDS_0001", "annot": "hypothetical protein"},
+        {"locus_tag": "CDS_0002", "annot": "hypothetical protein"},
+    ]}
+    tier2 = {"phold_rows": []}
+    res = annotate._parse_phynteny(gbk, tier1, tier2)
+    assert res["status"] == "ok"
+    assert res["upgraded"] == 1
+    assert {r["locus_tag"] for r in res["phynteny_rows"]} == {"CDS_0001", "CDS_0002"}
+
+
+def test_phynteny_not_double_counted_if_already_annotated(tmp_path: Path):
+    from phageflow.modules import annotate
+    gbk = tmp_path / "phynteny.gbk"
+    _write_phynteny_gbk(gbk)
+    # CDS_0001 already annotated by Pharokka → not an upgrade.
+    tier1 = {"cds_rows": [{"locus_tag": "CDS_0001", "annot": "tail protein"}]}
+    res = annotate._parse_phynteny(gbk, tier1, {"phold_rows": []})
+    assert res["upgraded"] == 0
+
+
+def test_phynteny_skipped_when_tool_missing(tmp_path: Path, monkeypatch):
+    from phageflow.modules import annotate
+    from phageflow.utils.config import Config
+    monkeypatch.setattr(annotate, "check_tool", lambda name: False)
+    cfg = Config()
+    res = annotate._run_phynteny(
+        cfg, "cand", tmp_path, tmp_path, tmp_path / "phyn",
+        {"cds_rows": []}, {"phold_rows": []}, tmp_path, force=False,
+    )
+    assert res["status"] == "missing_tool" and res["upgraded"] == 0
+
+
+# ── taxonomy (taxmyPHAGE) ──────────────────────────────────────────────────
+
+def test_taxonomy_parse_summary(tmp_path: Path):
+    from phageflow.modules import taxonomy
+    out = tmp_path / "tax"
+    (out / "Results_per_genome").mkdir(parents=True)
+    summ = out / "cand_Summary_taxonomy.tsv"
+    summ.write_text(
+        "Query sequence header\tRealm\tKingdom\tPhylum\tClass\tOrder\tFamily\t"
+        "Subfamily\tGenus\tSpecies\tFull classification\tMessage\n"
+        "c1\tDuplodnaviria\tHeunggongvirae\tUroviricota\tCaudoviricetes\t\t"
+        "Drexlerviridae\t\tWarwickvirus\tWarwickvirus ccl11\t"
+        "Duplodnaviria;...;Warwickvirus\tGenus+species assigned\n"
+    )
+    r = taxonomy._parse_summary(out, "cand")
+    assert r["status"] == "ok"
+    assert r["ranks"]["genus"] == "Warwickvirus"
+    assert r["ranks"]["species"] == "Warwickvirus ccl11"
+    assert r["ranks"]["family"] == "Drexlerviridae"
+    assert "assigned" in r["message"]
+
+
+def test_taxonomy_no_output(tmp_path: Path):
+    from phageflow.modules import taxonomy
+    assert taxonomy._parse_summary(tmp_path, "cand")["status"] == "no_output"
+
+
+def test_taxonomy_skipped_when_tool_missing(tmp_path: Path, monkeypatch):
+    from phageflow.modules import taxonomy
+    from phageflow.utils.config import Config
+    monkeypatch.setattr(taxonomy, "check_tool", lambda name: False)
+    warns: list = []
+    res = taxonomy._run_taxmyphage(
+        tmp_path / "g.fasta", "cand", tmp_path / "out",
+        Config(), tmp_path / "log", False, warns,
+    )
+    assert res["status"] == "missing_tool" and warns

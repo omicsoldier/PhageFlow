@@ -46,7 +46,6 @@ Singleton recovery rationale
 """
 from __future__ import annotations
 import subprocess
-import zipfile
 import shutil
 from pathlib import Path
 from typing import List, Optional
@@ -63,6 +62,7 @@ from phageflow.utils.logger import (
 )
 from phageflow.utils.tools import (
     require_tools, run_silent, run_pipeline, q, human_size, mkdirs,
+    safe_extract_zip,
 )
 
 STEP          = "02_host_removal"
@@ -321,8 +321,7 @@ def _download_accessions(accs: List[str], host_dir: Path, rpt_dir: Path) -> List
         log_warn(f"  datasets warning: {e}")
     fastas: List[Path] = []
     if zip_out.exists():
-        with zipfile.ZipFile(zip_out) as z:
-            z.extractall(dl_dir)
+        safe_extract_zip(zip_out, dl_dir)
         zip_out.unlink()
         fastas = sorted(dl_dir.rglob("*.fna"))
         log_ok(f"  datasets · downloaded {len(fastas)} genome(s)")
@@ -592,7 +591,7 @@ def _download_by_taxids(taxids: list[int], dest_dir: Path, rpt_dir: Path) -> Lis
                 log_file=rpt_dir / "ncbi_download.log", check=False,
             )
             if zip_out.exists():
-                with zipfile.ZipFile(zip_out) as z: z.extractall(dl_dir)
+                safe_extract_zip(zip_out, dl_dir)
                 zip_out.unlink()
                 found = sorted(dl_dir.rglob("*.fna"))
                 if found:

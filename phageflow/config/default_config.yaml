@@ -111,3 +111,26 @@ annotate:
   phold_batch_size: 1
   phold_sensitivity: 9.5
   genetic_code: 11
+  phynteny: true          # Tier 3: synteny-based prediction of residual
+                          # hypotheticals (Grigson et al. 2023). Auto-skips if
+                          # the `phynteny` tool is not installed.
+  phynteny_model:         # optional model dir (phynteny install-models)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 08 — Lifestyle prediction (lytic vs temperate)
+# ─────────────────────────────────────────────────────────────────────────────
+lifestyle:
+  bacphlip: true          # BACPHLIP — HMMER/RandomForest on complete genomes
+                          # (Hockenberry & Wilke 2021, PeerJ 9:e11396)
+  phatyp: true            # PhaTYP (PhaBOX2) — BERT; also handles fragmented contigs
+                          # (Shang et al. 2023, Brief Bioinform 24:bbac487)
+  phatyp_db:              # PhaBOX2 database directory (required to run PhaTYP)
+  min_confidence: 0.5     # probability threshold for a high-confidence call
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 09 — ICTV taxonomy (taxmyPHAGE; dsDNA phages)
+# ─────────────────────────────────────────────────────────────────────────────
+taxonomy:
+  taxmyphage: true        # genus/species assignment per ICTV thresholds
+                          # (Millard et al. 2025). Auto-skips if not installed.
+  db:                     # taxmyPHAGE database directory (taxmyphage install)

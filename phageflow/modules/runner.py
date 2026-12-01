@@ -51,6 +51,8 @@ _MODULE_ORDER = [
     "quality",
     "annotate",
     "resistance",
+    "lifestyle",
+    "taxonomy",
 ]
 
 
@@ -91,6 +93,16 @@ def run(
             )
 
     log_step(f"PhageFlow run — {len(pairs)} sample(s)")
+
+    # Record software + database provenance up front (reproducibility).
+    # Never let a provenance hiccup abort the run.
+    try:
+        from phageflow.utils import provenance as _prov
+        prov_path = _prov.write(cfg, cfg.reports_dir)
+        log_info(f"  Provenance     : {prov_path}")
+    except Exception as exc:  # pragma: no cover - defensive
+        log_warn(f"  Could not write provenance report: {exc}")
+
     if from_module and start_idx > 0:
         log_info(f"  Resuming from  : {from_module} (skipping {_MODULE_ORDER[:start_idx]})")
     if host_file:
@@ -314,3 +326,23 @@ def _run_sample(
                     )
                 except Exception as e:
                     log_warn(f"  [resistance] {genome.stem}: {e} — continuing")
+
+    # ── 08 Lifestyle (per candidate) ──────────────────────────────────────────
+    if not _skip("lifestyle"):
+        from phageflow.modules.lifestyle import run as life_run
+        with _track("lifestyle", fatal=False):
+            for genome in candidates:
+                try:
+                    life_run(cfg, sample_id=sample_id, genome=genome, force=force)
+                except Exception as e:
+                    log_warn(f"  [lifestyle] {genome.stem}: {e} — continuing")
+
+    # ── 09 Taxonomy (per candidate) ───────────────────────────────────────────
+    if not _skip("taxonomy"):
+        from phageflow.modules.taxonomy import run as tax_run
+        with _track("taxonomy", fatal=False):
+            for genome in candidates:
+                try:
+                    tax_run(cfg, sample_id=sample_id, genome=genome, force=force)
+                except Exception as e:
+                    log_warn(f"  [taxonomy] {genome.stem}: {e} — continuing")

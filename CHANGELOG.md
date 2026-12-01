@@ -5,6 +5,43 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **taxonomy (Module 09)**: new `phageflow taxonomy` command and pipeline stage
+  assigning each dsDNA candidate to ICTV **genus/species** with taxmyPHAGE
+  (Millard et al. 2025) — complementing geNomad's lenient family-level call. Runs
+  after `lifestyle`; `--from-module taxonomy` and the status tracker include it.
+  Optional and auto-skipped when `taxmyphage`/its database are absent; ssDNA and
+  no-relative genomes report unclassified (never fatal). Outputs
+  `reports/09_taxonomy/taxonomy_aggregate.tsv`.
+- **annotate (Tier 3 — Phynteny)**: the advertised Pharokka → Phold → **Phynteny**
+  cascade is now actually implemented. Phynteny (Grigson et al. 2023) predicts a
+  PHROG category for proteins still hypothetical after Tiers 1–2 using gene synteny.
+  Optional (`annotate.phynteny`, default on) and auto-skipped when the `phynteny`
+  tool is absent, so stock installs are unaffected. The delta report gains a
+  `t3_phynteny_category` column and `improved_at_tier = 3`; the empty `tier3` slot
+  and its summary columns are now populated.
+- **lifestyle (Module 08)**: new `phageflow lifestyle` command and pipeline stage
+  predicting lytic vs temperate lifestyle per candidate — a phage-therapy biosafety
+  criterion. Combines BACPHLIP (Hockenberry & Wilke 2021), PhaTYP/PhaBOX2
+  (Shang et al. 2023, optional) and Pharokka integrase annotations into a consensus
+  call with `temperate_flag`. Runs after `resistance`; `--from-module lifestyle`
+  and the per-sample status tracker include it. Outputs
+  `reports/08_lifestyle/lifestyle_aggregate.tsv`.
+- **provenance**: `phageflow run` now writes `reports/provenance.tsv` recording
+  PhageFlow / Python / platform, the version of every external tool, and the
+  reference-database paths and versions, for reproducible reporting
+  (Roux et al. 2019 MIUViG). New `phageflow provenance` command regenerates it
+  on demand.
+- **security**: NCBI `datasets` ZIP archives are now extracted through
+  `safe_extract_zip()`, which rejects members with path-traversal (`../`) or
+  absolute paths before writing (parity with the Kraken2 tarball `filter="data"`).
+
+### Removed
+- Dead code: `logger.log_header()`, `logger.setup_file_log()` (an unused stub),
+  and the unused `version_flag` parameter of `tools.check_tool()`.
+  `tools.get_tool_version()` is now used (powers the provenance report) and
+  distinguishes "not found" from "unknown".
+
 ### Fixed
 - **annotate / resistance**: outputs are now scoped by sample
   (`results/06_annotation/{sample}/{candidate}/`, same for `07_resistance`).

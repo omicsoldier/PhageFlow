@@ -1,8 +1,9 @@
-"""PhageFlow Module 06 — Phage genome annotation (Pharokka → Phold).
+"""PhageFlow Module 06 — Phage genome annotation (Pharokka → Phold → Phynteny).
 
 Goal: functionally annotate annotation-ready viral genomes using a
-two-tier pipeline that combines database-based gene calling with
-structure-informed protein function prediction.
+three-tier pipeline that combines database-based gene calling,
+structure-informed protein function prediction, and synteny-based
+prediction of the proteins left hypothetical by the first two tiers.
 
 No assumption is made about the viral family at this stage — the pipeline
 handles all phage families including those with non-standard genetic codes.
@@ -76,7 +77,7 @@ from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, log_error, console,
 )
 from phageflow.utils.tools import (
-    require_tools, run_silent, human_size, mkdirs, fasta_stats,
+    require_tools, run_silent, human_size, mkdirs, fasta_stats, check_tool,
 )
 
 STEP  = "06_annotation"
@@ -127,7 +128,7 @@ def run(
     genome:    Path,
     force:     bool = False,
 ) -> Path:
-    """Annotate a single phage candidate genome (Pharokka → Phold + plot)."""
+    """Annotate a single phage candidate genome (Pharokka → Phold → Phynteny + plot)."""
     require_tools(*TOOLS)
 
     genome       = Path(genome)
@@ -171,8 +172,10 @@ def run(
         f"largest={s['largest_bp']:,} bp | mode={mode}"
     )
     log_info(f"  Genetic code : {genetic_code}")
+    phynteny_on = getattr(cfg.annotate, "phynteny", True)
     log_info("  [1/4] Pharokka  : PHANOTATE/prodigal-gv + PHROGs MMseqs2 + PyHMMER")
     log_info(f"  [2/4] Phold     : ProstT5 + Foldseek --hyps {gpu_tag} (s={_PHOLD_SENSITIVITY})")
+    log_info(f"  [3/4] Phynteny  : synteny-based prediction {'(enabled)' if phynteny_on else '(disabled)'}")
     log_info(f"  [4/4] Plot      : {plot_strategy} from Phold GBK")
 
     pharokka_dir = cdir / "pharokka"
@@ -230,7 +233,18 @@ def run(
             _validate_noncds_in_phold(gbk_pharokka, gbk_phold, tier1)
         progress.advance(task)
 
-        tier3 = {}
+        # 3/4 — Phynteny (optional synteny-based prediction of residual hypotheticals)
+        progress.update(task, description="[3/4] Phynteny  — synteny-based prediction")
+        tier3 = _run_phynteny(cfg, candidate_id, pharokka_dir, phold_dir,
+                              cdir / "phynteny", tier1, tier2, rpt_dir, force)
+        if tier3.get("status") == "ok":
+            cum = tier1.get("annotated", 0) + tier2.get("upgraded", 0) + tier3["upgraded"]
+            tot = tier1.get("total_cds", 0)
+            pct = f"{cum / tot * 100:.1f}%" if tot else "?"
+            log_ok(
+                f"  [Tier 3 Phynteny] Δ+{tier3['upgraded']} predicted | "
+                f"cumulative {cum}/{tot} ({pct})"
+            )
         progress.advance(task)
 
         # 4/4 — Plot (phold circular OR pyGenomeViz linear)
@@ -814,6 +828,106 @@ def _validate_noncds_in_phold(
                 f"  [non-CDS] {feat}: Pharokka={n_pk} vs Phold={n_ph}"
             )
 
+def _run_phynteny(
+    cfg, candidate_id: str,
+    pharokka_dir: Path, phold_dir: Path, phynteny_dir: Path,
+    tier1: dict, tier2: dict, rpt_dir: Path, force: bool,
+) -> dict:
+    """Tier 3 — Phynteny: predict PHROG categories for residual hypotheticals.
+
+    Phynteny (Grigson et al. 2023) uses gene synteny to assign a PHROG category
+    to proteins still unannotated after Pharokka (Tier 1) and Phold (Tier 2).
+    Optional: disabled via ``annotate.phynteny: false`` and auto-skipped when the
+    ``phynteny`` executable is absent, so a stock install is unaffected.
+
+    Returns a tier dict: ``{status, upgraded, source, phynteny_rows}``.
+    """
+    empty = {"status": "skipped", "upgraded": 0, "source": "", "phynteny_rows": []}
+
+    if not getattr(cfg.annotate, "phynteny", True):
+        return empty
+    if not check_tool("phynteny"):
+        log_info("  [Phynteny] not installed — skipping Tier 3 "
+                 "(pip install phynteny_transformer; phynteny install-models)")
+        return {**empty, "status": "missing_tool"}
+
+    out_gbk = phynteny_dir / "phynteny.gbk"
+    if out_gbk.exists() and not force:
+        log_info("  [Phynteny] output exists — parsing cached result")
+        return _parse_phynteny(out_gbk, tier1, tier2)
+
+    mkdirs(phynteny_dir)
+    gbk_in = pharokka_dir / f"{candidate_id}.gbk"
+    if not gbk_in.exists():
+        log_warn("  [Phynteny] Pharokka GenBank not found — skipping Tier 3")
+        return {**empty, "status": "error"}
+
+    cmd = ["phynteny", str(gbk_in), "-o", str(phynteny_dir), "-f"]
+    model = getattr(cfg.annotate, "phynteny_model", None)
+    if model:
+        cmd += ["-m", str(model)]
+    try:
+        run_silent(cmd, log_file=rpt_dir / f"{candidate_id}_phynteny.log", check=True)
+    except Exception as e:
+        # 120-gene LSTM limit, missing models, etc. — never fatal to annotation.
+        log_warn(f"  [Phynteny] failed (non-fatal): {e}")
+        return {**empty, "status": "error"}
+
+    if not out_gbk.exists():
+        log_warn("  [Phynteny] no phynteny.gbk produced — skipping Tier 3")
+        return {**empty, "status": "error"}
+    return _parse_phynteny(out_gbk, tier1, tier2)
+
+
+def _parse_phynteny(out_gbk: Path, tier1: dict, tier2: dict) -> dict:
+    """Count CDS Phynteny annotated that were hypothetical after Tiers 1 & 2.
+
+    Parses the Phynteny GenBank with Biopython and reads each CDS's predicted
+    PHROG category (``/function`` or ``/phrog`` qualifiers). A locus counts as
+    *upgraded* only when neither Pharokka nor Phold had already annotated it.
+    """
+    # Loci already annotated upstream — don't double-count them.
+    annotated_up: set = set()
+    for r in tier1.get("cds_rows", []):
+        annot = (r.get("annot") or "").strip().lower()
+        if annot and annot not in _UNKNOWN_CATS:
+            annotated_up.add((r.get("locus_tag") or "").strip())
+    for r in tier2.get("phold_rows", []):
+        prod = (r.get("product") or "").strip().lower()
+        if prod and prod not in _UNKNOWN_CATS:
+            annotated_up.add((r.get("cds_id") or r.get("locus_tag") or "").strip())
+
+    rows: list[dict] = []
+    upgraded = 0
+    try:
+        from Bio import SeqIO
+        records = list(SeqIO.parse(str(out_gbk), "genbank"))
+    except Exception as e:
+        log_warn(f"  [Phynteny] could not parse {out_gbk.name}: {e}")
+        return {"status": "error", "upgraded": 0, "source": "phynteny", "phynteny_rows": []}
+
+    for rec in records:
+        for feat in rec.features:
+            if feat.type != "CDS":
+                continue
+            quals = feat.qualifiers
+            locus = (quals.get("locus_tag") or quals.get("ID") or [""])[0].strip()
+            category = (quals.get("function") or quals.get("phrog_category")
+                        or quals.get("product") or [""])[0].strip()
+            cat_l = category.lower()
+            predicted = bool(category) and cat_l not in _UNKNOWN_CATS
+            rows.append({"locus_tag": locus, "phynteny_category": category})
+            if predicted and locus and locus not in annotated_up:
+                upgraded += 1
+
+    return {
+        "status":        "ok",
+        "upgraded":      upgraded,
+        "source":        "phynteny",
+        "phynteny_rows": rows,
+    }
+
+
 def _save_delta_report(
     candidate_id: str,
     sample_id:    str,
@@ -838,7 +952,10 @@ def _save_delta_report(
         (r.get("cds_id") or r.get("locus_tag") or "").strip(): r
         for r in tier2.get("phold_rows", [])
     }
-    p3_map: dict[str, dict] = {}
+    p3_map: dict[str, dict] = {
+        (r.get("locus_tag") or "").strip(): r
+        for r in tier3.get("phynteny_rows", [])
+    }
 
     all_loci = sorted(set(p1_map) | set(p2_map) | set(p3_map))
 
@@ -846,13 +963,15 @@ def _save_delta_report(
     for locus in all_loci:
         r1 = p1_map.get(locus, {})
         r2 = p2_map.get(locus, {})
+        r3 = p3_map.get(locus, {})
 
         t1_annot = r1.get("annot", "").strip()
         t2_prod  = r2.get("product", "").strip()
+        t3_cat   = r3.get("phynteny_category", "").strip()
 
         t1_annotated = t1_annot.lower() not in _UNKNOWN_CATS and t1_annot != ""
         t2_annotated = t2_prod.lower()  not in _UNKNOWN_CATS and t2_prod  != ""
-        t3_predicted = False
+        t3_predicted = t3_cat.lower()   not in _UNKNOWN_CATS and t3_cat   != ""
 
         if t1_annotated:
             improved = "1"
@@ -877,6 +996,7 @@ def _save_delta_report(
             "t2_foldseek_evalue":       r2.get("foldseek_evalue",      ""),
             "t2_foldseek_lddt":         r2.get("foldseek_lddt",        ""),
             "t2_tm_score":              r2.get("tm_score",             ""),
+            "t3_phynteny_category":     t3_cat,
             "improved_at_tier":         improved,
         })
 
@@ -1001,6 +1121,7 @@ _DELTA_HEADERS = [
     "t1_annot", "t1_phrog", "t1_category", "t1_vfdb_hit", "t1_card_hit",
     "t2_product", "t2_phrog_category", "t2_annotation_confidence",
     "t2_foldseek_evalue", "t2_foldseek_lddt", "t2_tm_score",
+    "t3_phynteny_category",
     "improved_at_tier",
 ]
 

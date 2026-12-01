@@ -362,8 +362,10 @@ def cli():
       coverage        Per-contig coverage profiling (CoverM)
       viral-id        Viral identification (geNomad)
       quality         Genome quality and selection (CheckV)
-      annotate        Structural annotation (Pharokka → Phold)
+      annotate        Structural annotation (Pharokka → Phold → Phynteny)
       resistance      AMR / virulence / anti-CRISPR / defense screening
+      lifestyle       Lytic vs temperate prediction (BACPHLIP + PhaTYP)
+      taxonomy        ICTV genus/species classification (taxmyPHAGE)
 
     \b
     Or run everything at once:
@@ -373,6 +375,7 @@ def cli():
       config              Copy default config.yaml template
       init                Initialise a new project directory
       status              Show per-sample / per-module progress
+      provenance          Record tool + database versions (reproducibility)
       download-databases  Download reference databases
     """
 
@@ -625,7 +628,7 @@ def _sample_id_from_genome_path(genome: str) -> str:
     default=None,
     type=click.Choice(
         ["qc", "host-removal", "assembly", "coverage", "viral-id",
-         "quality", "annotate", "resistance"],
+         "quality", "annotate", "resistance", "lifestyle", "taxonomy"],
         case_sensitive=False,
     ),
     help="Resume pipeline from this module (skip earlier steps).",
@@ -763,6 +766,52 @@ def cmd_resistance(config, workdir, output_dir, reports_dir, threads, force, pro
             sid = candidate_id  # legacy layout: results/06_annotation/{candidate}/
     from phageflow.modules.resistance import run
     run(cfg, sample_id=sid, candidate_id=candidate_id, force=force)
+
+
+# ---------------------------------------------------------------------------
+# lifestyle
+# ---------------------------------------------------------------------------
+@cli.command("lifestyle")
+@common_options
+@click.option("--sample-id", default=None,
+              help="Sample identifier (derived from --genome path when omitted).")
+@click.option(
+    "--genome", required=True, type=click.Path(exists=True),
+    help="Candidate genome FASTA (annotation_ready/phages/*.fasta).",
+)
+def cmd_lifestyle(config, workdir, output_dir, reports_dir, threads, force, project,
+                  sample_id, genome):
+    """Predict lytic vs temperate lifestyle (BACPHLIP + PhaTYP + integrase)."""
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    sid = sample_id or _sample_id_from_genome_path(genome)
+    if not sample_id:
+        log_info(f"  sample-id : {sid}  (inferred from path)")
+    from phageflow.modules.lifestyle import run
+    run(cfg, sample_id=sid, genome=Path(genome), force=force)
+
+
+# ---------------------------------------------------------------------------
+# taxonomy
+# ---------------------------------------------------------------------------
+@cli.command("taxonomy")
+@common_options
+@click.option("--sample-id", default=None,
+              help="Sample identifier (derived from --genome path when omitted).")
+@click.option(
+    "--genome", required=True, type=click.Path(exists=True),
+    help="Candidate genome FASTA (annotation_ready/phages/*.fasta).",
+)
+def cmd_taxonomy(config, workdir, output_dir, reports_dir, threads, force, project,
+                 sample_id, genome):
+    """ICTV genus/species classification with taxmyPHAGE (dsDNA phages)."""
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    sid = sample_id or _sample_id_from_genome_path(genome)
+    if not sample_id:
+        log_info(f"  sample-id : {sid}  (inferred from path)")
+    from phageflow.modules.taxonomy import run
+    run(cfg, sample_id=sid, genome=Path(genome), force=force)
+
+
 # ---------------------------------------------------------------------------
 # download-databases
 # ---------------------------------------------------------------------------
@@ -1034,6 +1083,28 @@ def cmd_status(project, output_dir, reports_dir, sample_id):
         )
 
     console.print(table)
+
+
+# ---------------------------------------------------------------------------
+# provenance
+# ---------------------------------------------------------------------------
+
+@cli.command("provenance")
+@common_options
+def cmd_provenance(config, workdir, output_dir, reports_dir, threads, force, project):
+    """Record software + database versions to reports/provenance.tsv.
+
+    Captures PhageFlow, Python and every external tool's version plus the
+    reference-database paths and versions, for reproducible reporting. Run
+    automatically at the start of `phageflow run`; this command regenerates
+    it on demand (e.g. after updating a tool or database).
+    """
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    from phageflow.utils import provenance as _prov
+    out = _prov.write(cfg, cfg.reports_dir)
+    log_ok(f"  Provenance written: {out}")
+    for row in _prov.collect(cfg):
+        log_info(f"  {row['category']:9s} {row['name']:20s} {row['value']}")
 
 
 # ---------------------------------------------------------------------------

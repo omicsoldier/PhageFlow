@@ -92,6 +92,26 @@ class AnnotateConfig:
     phold_batch_size:    int   = 1
     phold_sensitivity:   float = 9.5
     genetic_code:        int   = 11
+    # Tier 3 — Phynteny (synteny-based prediction of remaining hypotheticals).
+    # Optional: auto-skips when the `phynteny` tool is not installed.
+    phynteny:            bool  = True
+    phynteny_model:      Optional[Path] = None   # model dir (phynteny install-models)
+
+
+@dataclass
+class TaxonomyConfig:
+    # Module 09 — ICTV genus/species classification
+    taxmyphage: bool           = True
+    db:         Optional[Path] = None   # taxmyPHAGE database directory
+
+
+@dataclass
+class LifestyleConfig:
+    # Module 08 — lytic vs temperate prediction
+    bacphlip:       bool  = True
+    phatyp:         bool  = True
+    phatyp_db:      Optional[Path] = None   # PhaBOX2 database directory
+    min_confidence: float = 0.5             # threshold for high-confidence calls
 
 
 @dataclass
@@ -139,6 +159,8 @@ class Config:
     genomad:      GenomadConfig     = field(default_factory=GenomadConfig)
     checkv:       CheckvConfig      = field(default_factory=CheckvConfig)
     annotate:     AnnotateConfig    = field(default_factory=AnnotateConfig)
+    lifestyle:    LifestyleConfig   = field(default_factory=LifestyleConfig)
+    taxonomy:     TaxonomyConfig    = field(default_factory=TaxonomyConfig)
 
     # ------------------------------------------------------------------
     # Directory resolution
@@ -354,5 +376,24 @@ def load_config(
         cfg.annotate.phold_batch_size    = int(  a.get("phold_batch_size",    cfg.annotate.phold_batch_size))
         cfg.annotate.phold_sensitivity   = float(a.get("phold_sensitivity",   cfg.annotate.phold_sensitivity))
         cfg.annotate.genetic_code        = int(  a.get("genetic_code",        cfg.annotate.genetic_code))
+        cfg.annotate.phynteny            = bool( a.get("phynteny",            cfg.annotate.phynteny))
+        phynteny_model = a.get("phynteny_model")
+        cfg.annotate.phynteny_model      = _resolve(phynteny_model) if phynteny_model else None
+
+    # lifestyle
+    if raw.get("lifestyle"):
+        ls = raw["lifestyle"]
+        cfg.lifestyle.bacphlip       = bool( ls.get("bacphlip",       cfg.lifestyle.bacphlip))
+        cfg.lifestyle.phatyp         = bool( ls.get("phatyp",         cfg.lifestyle.phatyp))
+        cfg.lifestyle.min_confidence = float(ls.get("min_confidence", cfg.lifestyle.min_confidence))
+        phatyp_db = ls.get("phatyp_db")
+        cfg.lifestyle.phatyp_db      = _resolve(phatyp_db) if phatyp_db else None
+
+    # taxonomy
+    if raw.get("taxonomy"):
+        tx = raw["taxonomy"]
+        cfg.taxonomy.taxmyphage = bool(tx.get("taxmyphage", cfg.taxonomy.taxmyphage))
+        tax_db = tx.get("db")
+        cfg.taxonomy.db         = _resolve(tax_db) if tax_db else None
 
     return cfg
