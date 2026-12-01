@@ -99,6 +99,13 @@ class AnnotateConfig:
 
 
 @dataclass
+class TaxonomyConfig:
+    # Module 09 — ICTV genus/species classification
+    taxmyphage: bool           = True
+    db:         Optional[Path] = None   # taxmyPHAGE database directory
+
+
+@dataclass
 class LifestyleConfig:
     # Module 08 — lytic vs temperate prediction
     bacphlip:       bool  = True
@@ -153,6 +160,7 @@ class Config:
     checkv:       CheckvConfig      = field(default_factory=CheckvConfig)
     annotate:     AnnotateConfig    = field(default_factory=AnnotateConfig)
     lifestyle:    LifestyleConfig   = field(default_factory=LifestyleConfig)
+    taxonomy:     TaxonomyConfig    = field(default_factory=TaxonomyConfig)
 
     # ------------------------------------------------------------------
     # Directory resolution
@@ -380,5 +388,12 @@ def load_config(
         cfg.lifestyle.min_confidence = float(ls.get("min_confidence", cfg.lifestyle.min_confidence))
         phatyp_db = ls.get("phatyp_db")
         cfg.lifestyle.phatyp_db      = _resolve(phatyp_db) if phatyp_db else None
+
+    # taxonomy
+    if raw.get("taxonomy"):
+        tx = raw["taxonomy"]
+        cfg.taxonomy.taxmyphage = bool(tx.get("taxmyphage", cfg.taxonomy.taxmyphage))
+        tax_db = tx.get("db")
+        cfg.taxonomy.db         = _resolve(tax_db) if tax_db else None
 
     return cfg

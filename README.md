@@ -30,6 +30,7 @@
 | 06 | Annotation | `annotate` | Pharokka → Phold → Phynteny |
 | 07 | Resistance & biosafety | `resistance` | CARD · VFDB · DefenseFinder |
 | 08 | Lifestyle prediction | `lifestyle` | BACPHLIP · PhaTYP |
+| 09 | ICTV taxonomy | `taxonomy` | taxmyPHAGE |
 
 > Run end-to-end with `phageflow run`, or invoke any step on its own. Each step is
 > independently re-runnable (`--force`) and resumable (`--from-module`).
@@ -93,80 +94,36 @@ PhageFlow recovers complete and high-quality (HQ) phage genomes from Illumina pa
 
 ## Pipeline Architecture
 
+The pipeline moves through four phases — from raw reads to characterised genomes.
+Each box is one re-runnable step; see [Module Reference](#module-reference) for the
+full methodology and parameters behind each.
+
 ```
-Raw reads (PE150 / PE250 / PE300 Illumina)
+  INPUT ·· Illumina PE150 / PE250 / PE300 reads
     │
-    ▼  phageflow qc
-01  Quality control + trimming
-    fastp — adapter trim · PE correction · poly-X · complexity filter
-            auto-detects read length; adjusts length_required and overlap
-    FastQC — per-read QC reports
-    MultiQC — aggregated QC report
+    ▼  ── READ PROCESSING ──────────────────────────────────────────────
+    │    01   qc            trim + quality filter      fastp · FastQC · MultiQC
+    │    02   host-removal  remove host reads          bwa-mem2 / Kraken2
     │
-    ▼  phageflow host-removal
-02  Host read removal
-    bwa-mem2 (recommended) — permissive alignment (-A 1 -B 2 -O 2,2)
-    ↳ singletons retained for DTR/ITR boundary coverage → SPAdes --s1
-    ↳ Level A contamination check (Kraken2 diagnostic on 50k subsample)
-    Kraken2 (alternative) — classification-based; unclassified + viral retained
+    ▼  ── ASSEMBLY ─────────────────────────────────────────────────────
+    │    03   assembly      de novo contigs            SPAdes · MEGAHIT · cd-hit
+    │    03b  coverage      per-contig depth metrics   CoverM
     │
-    ▼  phageflow assembly
-03  De novo assembly
-    SPAdes standard mode — paired reads + singletons (--s1)
-    MEGAHIT — complementary assembler (different graph algorithm)
-    cd-hit-est — NR reduction (100% identity, 85% coverage)
-    k-mer range auto-adjusted: PE150 → k≤127; PE250 → k≤241; PE300 → k≤281
+    ▼  ── VIRAL GENOME RECOVERY ────────────────────────────────────────
+    │    04   viral-id      classify viral contigs     geNomad
+    │    05   quality       CheckV tiers + dereplicate  CheckV
     │
-    ▼  phageflow coverage
-03b Coverage profiling (CoverM)
-    mean · trimmed_mean (5-95%) · covered_bases · variance
-    Warns: low coverage (<5x), ultra-high (>1000x), high CV (>2.0)
-    │
-    ▼  phageflow viral-id
-04  Viral identification (geNomad)
-    Neural network + MMseqs2 marker gene search
-    ↳ topology inference (DTR / ITR / No terminal repeats)
-    ↳ genetic code detection (standard=11, CrAss-like=15)
-    ↳ taxonomy (lenient — resolves below family rank)
-    Rescue tier: borderline contigs (score 0.4–0.7) ≥ 3 kb retained
-    │
-    ▼  phageflow quality
-05  Genome quality and selection (CheckV)
-    Quality tiers: Complete → HQ (≥90%) → MQ (≥50%) → large-ND (≥20 kb) → LQ-draft
-    Dereplication: blastn (large ≥20 kb) + minimap2 (small <20 kb) at 95% ANI
-    ↳ Circular rotation detection: cumulative multi-hit blastn coverage
-    Co-binning: LQ drafts by taxonomy → bin-rescue if combined ≥30 kb
-    bwa-mem2 read recruitment: depth · breadth · CV per candidate
-    │
-    ▼  phageflow annotate
-06  Structural annotation (three-tier cascade)
-    Tier 1  Pharokka  — PHANOTATE (single) / prodigal-gv (meta)
-                        MMseqs2 + PyHMMER vs PHROGs
-                        --coding_table from genome header (CrAss-like → 15)
-                        --dnaapler reorientation (single-contig only)
-    Tier 2  Phold     — ProstT5 3Di tokens + Foldseek structural search
-                        --hyps: upgrades hypothetical proteins only
-                        --finetune: phage-finetuned ProstT5 model
-    Tier 3  Phynteny  — synteny-based PHROG prediction of residual
-                        hypotheticals (optional; auto-skips if not installed)
-    Plot    phold plot (circular, single-contig) / pyGenomeViz (linear, multi-contig)
-    │
-    ▼  phageflow resistance
-07  Resistance + biosafety screening
-    AMR       CARD (Pharokka seq + Phold struct, dual-evidence)
-    Virulence VFDB (Pharokka seq + Phold struct, dual-evidence)
-    ACR       Anti-CRISPR proteins (Phold ACR database)
-    Defense   DefenseFinder systems (Phold)
-    TA        Toxin-antitoxin (Phold NetFlax)
-    biosafety_flag: YES if any AMR or virulence hits
-    │
-    ▼  phageflow lifestyle
-08  Lifestyle prediction (lytic vs temperate)
-    BACPHLIP  — RandomForest over lysogeny domains (complete genomes)
-    PhaTYP    — BERT (PhaBOX2); also handles fragmented contigs
-    Integrase — Pharokka PHROG lysogeny markers (mechanistic evidence)
-    temperate_flag: YES if any temperate evidence → caution for phage therapy
+    ▼  ── CHARACTERISATION ·· per candidate genome ─────────────────────
+    │    06   annotate      genes + function           Pharokka → Phold → Phynteny
+    │    07   resistance    AMR · virulence · defense   → biosafety_flag
+    │    08   lifestyle     lytic vs temperate         BACPHLIP · PhaTYP
+    │    09   taxonomy      ICTV genus / species       taxmyPHAGE
+    ▼
+  OUTPUT ·· annotated, biosafety-screened phage genomes
 ```
+
+**Composition-agnostic by design:** steps 01–03 make no assumption that the input
+is viral — the non-host fraction is only interpreted as viral from step 04 onward.
 
 ---
 
@@ -699,6 +656,28 @@ identity is biologically meaningful (Pawluk et al. 2016, Science 351:aad8405).
 
 ---
 
+### Module 09: ICTV Taxonomy (genus / species)
+
+**Command**: `phageflow taxonomy` | **Tools**: taxmyPHAGE (optional; MASH + BLASTn)
+
+geNomad (Module 04) assigns a lenient lineage only down to ~family. taxmyPHAGE
+resolves each **dsDNA** candidate to **genus** and **species** against the ICTV
+reference set — the resolution expected for genome deposition and publication.
+
+- MASH screen finds the closest ICTV-classified relatives, then BLASTn
+  intergenomic similarity applies the ICTV genus (70%) and species (95%)
+  demarcation thresholds (Millard et al. 2025). The 95% species boundary matches
+  the ANI threshold PhageFlow already uses for dereplication in Module 05.
+- Optional and **auto-skipped** when `taxmyphage` is not installed or no database
+  is configured. Install with `conda install -c bioconda taxmyphage && taxmyphage install`,
+  then point `taxonomy.db` at the database.
+- **dsDNA only**: ssDNA families (Microviridae, Inoviridae) and genomes with no
+  close ICTV relative are reported unclassified — never a pipeline failure.
+- Per-candidate `taxonomy_summary.tsv` + run-level `taxonomy_aggregate.tsv`
+  (realm → species, full classification, message).
+
+---
+
 ## Configuration Reference
 
 ### QC (`qc:`)
@@ -778,6 +757,15 @@ identity is biologically meaningful (Pawluk et al. 2016, Science 351:aad8405).
 
 ---
 
+### Taxonomy (`taxonomy:`)
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `taxmyphage` | true | Run taxmyPHAGE genus/species classification (dsDNA) |
+| `db` | — | taxmyPHAGE database directory (`taxmyphage install`) |
+
+---
+
 ## Output Structure
 
 ```
@@ -814,7 +802,8 @@ identity is biologically meaningful (Pawluk et al. 2016, Science 351:aad8405).
 │   │   ├── {candidate_id}_acr.tsv
 │   │   ├── {candidate_id}_defense.tsv
 │   │   └── {candidate_id}_toxin_antitoxin.tsv
-│   └── 08_lifestyle/{sample}/{candidate_id}/  ← BACPHLIP / PhaTYP outputs
+│   ├── 08_lifestyle/{sample}/{candidate_id}/  ← BACPHLIP / PhaTYP outputs
+│   └── 09_taxonomy/{sample}/{candidate_id}/   ← taxmyPHAGE outputs
 └── reports/
     ├── pipeline_status.tsv                 ← per-sample/module progress (phageflow status)
     ├── provenance.tsv                      ← tool + database versions (reproducibility)
@@ -832,9 +821,12 @@ identity is biologically meaningful (Pawluk et al. 2016, Science 351:aad8405).
     ├── 07_resistance/
     │   ├── resistance_aggregate.tsv        ← all candidates
     │   └── {sample}/{candidate_id}/{candidate_id}_resistance_summary.tsv
-    └── 08_lifestyle/
-        ├── lifestyle_aggregate.tsv         ← lytic/temperate calls, all candidates
-        └── {sample}/{candidate_id}/{candidate_id}_lifestyle_summary.tsv
+    ├── 08_lifestyle/
+    │   ├── lifestyle_aggregate.tsv         ← lytic/temperate calls, all candidates
+    │   └── {sample}/{candidate_id}/{candidate_id}_lifestyle_summary.tsv
+    └── 09_taxonomy/
+        ├── taxonomy_aggregate.tsv          ← ICTV genus/species, all candidates
+        └── {sample}/{candidate_id}/{candidate_id}_taxonomy_summary.tsv
 ```
 
 ### Key files for downstream use
@@ -848,6 +840,7 @@ identity is biologically meaningful (Pawluk et al. 2016, Science 351:aad8405).
 | `reports/06_annotation/{sample}/{candidate}/{candidate}_delta_report.tsv` | Per-CDS provenance |
 | `reports/07_resistance/resistance_aggregate.tsv` | Biosafety summary all candidates |
 | `reports/08_lifestyle/lifestyle_aggregate.tsv` | Lytic/temperate calls + `temperate_flag` |
+| `reports/09_taxonomy/taxonomy_aggregate.tsv` | ICTV genus/species per candidate |
 | `reports/provenance.tsv` | Tool + database versions for the run |
 
 ---
@@ -867,6 +860,7 @@ Commands:
   annotate      Structural annotation (Pharokka → Phold → Phynteny)
   resistance    AMR + virulence + ACR + defense screening
   lifestyle     Lytic vs temperate prediction (BACPHLIP + PhaTYP)
+  taxonomy      ICTV genus/species classification (taxmyPHAGE)
   run           Execute full pipeline for one or more samples
   download-databases  Download all reference databases + write user config
   config        Copy default config.yaml template
@@ -889,7 +883,7 @@ Options (run only):
   --accessions       NCBI genome accession(s) for host removal (comma-separated)
   --host-file        Local host FASTA or folder of FASTAs
   --from-module      Resume from module: qc|host-removal|assembly|coverage|
-                     viral-id|quality|annotate|resistance|lifestyle
+                     viral-id|quality|annotate|resistance|lifestyle|taxonomy
 ```
 
 ---

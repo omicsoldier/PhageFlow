@@ -126,3 +126,11 @@ lifestyle:
                           # (Shang et al. 2023, Brief Bioinform 24:bbac487)
   phatyp_db:              # PhaBOX2 database directory (required to run PhaTYP)
   min_confidence: 0.5     # probability threshold for a high-confidence call
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 09 — ICTV taxonomy (taxmyPHAGE; dsDNA phages)
+# ─────────────────────────────────────────────────────────────────────────────
+taxonomy:
+  taxmyphage: true        # genus/species assignment per ICTV thresholds
+                          # (Millard et al. 2025). Auto-skips if not installed.
+  db:                     # taxmyPHAGE database directory (taxmyphage install)

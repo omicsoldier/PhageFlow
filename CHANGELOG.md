@@ -6,6 +6,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **taxonomy (Module 09)**: new `phageflow taxonomy` command and pipeline stage
+  assigning each dsDNA candidate to ICTV **genus/species** with taxmyPHAGE
+  (Millard et al. 2025) — complementing geNomad's lenient family-level call. Runs
+  after `lifestyle`; `--from-module taxonomy` and the status tracker include it.
+  Optional and auto-skipped when `taxmyphage`/its database are absent; ssDNA and
+  no-relative genomes report unclassified (never fatal). Outputs
+  `reports/09_taxonomy/taxonomy_aggregate.tsv`.
 - **annotate (Tier 3 — Phynteny)**: the advertised Pharokka → Phold → **Phynteny**
   cascade is now actually implemented. Phynteny (Grigson et al. 2023) predicts a
   PHROG category for proteins still hypothetical after Tiers 1–2 using gene synteny.

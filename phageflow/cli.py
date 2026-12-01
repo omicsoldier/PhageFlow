@@ -365,6 +365,7 @@ def cli():
       annotate        Structural annotation (Pharokka → Phold → Phynteny)
       resistance      AMR / virulence / anti-CRISPR / defense screening
       lifestyle       Lytic vs temperate prediction (BACPHLIP + PhaTYP)
+      taxonomy        ICTV genus/species classification (taxmyPHAGE)
 
     \b
     Or run everything at once:
@@ -627,7 +628,7 @@ def _sample_id_from_genome_path(genome: str) -> str:
     default=None,
     type=click.Choice(
         ["qc", "host-removal", "assembly", "coverage", "viral-id",
-         "quality", "annotate", "resistance", "lifestyle"],
+         "quality", "annotate", "resistance", "lifestyle", "taxonomy"],
         case_sensitive=False,
     ),
     help="Resume pipeline from this module (skip earlier steps).",
@@ -786,6 +787,28 @@ def cmd_lifestyle(config, workdir, output_dir, reports_dir, threads, force, proj
     if not sample_id:
         log_info(f"  sample-id : {sid}  (inferred from path)")
     from phageflow.modules.lifestyle import run
+    run(cfg, sample_id=sid, genome=Path(genome), force=force)
+
+
+# ---------------------------------------------------------------------------
+# taxonomy
+# ---------------------------------------------------------------------------
+@cli.command("taxonomy")
+@common_options
+@click.option("--sample-id", default=None,
+              help="Sample identifier (derived from --genome path when omitted).")
+@click.option(
+    "--genome", required=True, type=click.Path(exists=True),
+    help="Candidate genome FASTA (annotation_ready/phages/*.fasta).",
+)
+def cmd_taxonomy(config, workdir, output_dir, reports_dir, threads, force, project,
+                 sample_id, genome):
+    """ICTV genus/species classification with taxmyPHAGE (dsDNA phages)."""
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    sid = sample_id or _sample_id_from_genome_path(genome)
+    if not sample_id:
+        log_info(f"  sample-id : {sid}  (inferred from path)")
+    from phageflow.modules.taxonomy import run
     run(cfg, sample_id=sid, genome=Path(genome), force=force)
 
 

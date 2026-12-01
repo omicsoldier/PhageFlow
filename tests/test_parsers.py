@@ -331,3 +331,42 @@ def test_phynteny_skipped_when_tool_missing(tmp_path: Path, monkeypatch):
         {"cds_rows": []}, {"phold_rows": []}, tmp_path, force=False,
     )
     assert res["status"] == "missing_tool" and res["upgraded"] == 0
+
+
+# ── taxonomy (taxmyPHAGE) ──────────────────────────────────────────────────
+
+def test_taxonomy_parse_summary(tmp_path: Path):
+    from phageflow.modules import taxonomy
+    out = tmp_path / "tax"
+    (out / "Results_per_genome").mkdir(parents=True)
+    summ = out / "cand_Summary_taxonomy.tsv"
+    summ.write_text(
+        "Query sequence header\tRealm\tKingdom\tPhylum\tClass\tOrder\tFamily\t"
+        "Subfamily\tGenus\tSpecies\tFull classification\tMessage\n"
+        "c1\tDuplodnaviria\tHeunggongvirae\tUroviricota\tCaudoviricetes\t\t"
+        "Drexlerviridae\t\tWarwickvirus\tWarwickvirus ccl11\t"
+        "Duplodnaviria;...;Warwickvirus\tGenus+species assigned\n"
+    )
+    r = taxonomy._parse_summary(out, "cand")
+    assert r["status"] == "ok"
+    assert r["ranks"]["genus"] == "Warwickvirus"
+    assert r["ranks"]["species"] == "Warwickvirus ccl11"
+    assert r["ranks"]["family"] == "Drexlerviridae"
+    assert "assigned" in r["message"]
+
+
+def test_taxonomy_no_output(tmp_path: Path):
+    from phageflow.modules import taxonomy
+    assert taxonomy._parse_summary(tmp_path, "cand")["status"] == "no_output"
+
+
+def test_taxonomy_skipped_when_tool_missing(tmp_path: Path, monkeypatch):
+    from phageflow.modules import taxonomy
+    from phageflow.utils.config import Config
+    monkeypatch.setattr(taxonomy, "check_tool", lambda name: False)
+    warns: list = []
+    res = taxonomy._run_taxmyphage(
+        tmp_path / "g.fasta", "cand", tmp_path / "out",
+        Config(), tmp_path / "log", False, warns,
+    )
+    assert res["status"] == "missing_tool" and warns

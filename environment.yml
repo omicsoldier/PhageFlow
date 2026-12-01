@@ -56,6 +56,9 @@ dependencies:
   - bacphlip>=0.9.6       # BACPHLIP (pulls in hmmer); Hockenberry & Wilke 2021
   - phabox>=2.0           # PhaTYP (PhaBOX2); optional, needs its own database
 
+  # ── Module 09 — ICTV taxonomy ────────────────────────────────────────────────
+  - taxmyphage>=0.3       # genus/species per ICTV (Millard 2025); needs `taxmyphage install`
+
   # ── PhageFlow ─────────────────────────────────────────────────────────────────
   - pip:
     - -e ".[dev]"

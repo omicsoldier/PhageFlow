@@ -52,6 +52,7 @@ _MODULE_ORDER = [
     "annotate",
     "resistance",
     "lifestyle",
+    "taxonomy",
 ]
 
 
@@ -335,3 +336,13 @@ def _run_sample(
                     life_run(cfg, sample_id=sample_id, genome=genome, force=force)
                 except Exception as e:
                     log_warn(f"  [lifestyle] {genome.stem}: {e} — continuing")
+
+    # ── 09 Taxonomy (per candidate) ───────────────────────────────────────────
+    if not _skip("taxonomy"):
+        from phageflow.modules.taxonomy import run as tax_run
+        with _track("taxonomy", fatal=False):
+            for genome in candidates:
+                try:
+                    tax_run(cfg, sample_id=sample_id, genome=genome, force=force)
+                except Exception as e:
+                    log_warn(f"  [taxonomy] {genome.stem}: {e} — continuing")
