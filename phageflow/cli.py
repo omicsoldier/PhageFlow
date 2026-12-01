@@ -373,6 +373,7 @@ def cli():
       config              Copy default config.yaml template
       init                Initialise a new project directory
       status              Show per-sample / per-module progress
+      provenance          Record tool + database versions (reproducibility)
       download-databases  Download reference databases
     """
 
@@ -1034,6 +1035,28 @@ def cmd_status(project, output_dir, reports_dir, sample_id):
         )
 
     console.print(table)
+
+
+# ---------------------------------------------------------------------------
+# provenance
+# ---------------------------------------------------------------------------
+
+@cli.command("provenance")
+@common_options
+def cmd_provenance(config, workdir, output_dir, reports_dir, threads, force, project):
+    """Record software + database versions to reports/provenance.tsv.
+
+    Captures PhageFlow, Python and every external tool's version plus the
+    reference-database paths and versions, for reproducible reporting. Run
+    automatically at the start of `phageflow run`; this command regenerates
+    it on demand (e.g. after updating a tool or database).
+    """
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    from phageflow.utils import provenance as _prov
+    out = _prov.write(cfg, cfg.reports_dir)
+    log_ok(f"  Provenance written: {out}")
+    for row in _prov.collect(cfg):
+        log_info(f"  {row['category']:9s} {row['name']:20s} {row['value']}")
 
 
 # ---------------------------------------------------------------------------

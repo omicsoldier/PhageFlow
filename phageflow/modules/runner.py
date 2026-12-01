@@ -91,6 +91,16 @@ def run(
             )
 
     log_step(f"PhageFlow run — {len(pairs)} sample(s)")
+
+    # Record software + database provenance up front (reproducibility).
+    # Never let a provenance hiccup abort the run.
+    try:
+        from phageflow.utils import provenance as _prov
+        prov_path = _prov.write(cfg, cfg.reports_dir)
+        log_info(f"  Provenance     : {prov_path}")
+    except Exception as exc:  # pragma: no cover - defensive
+        log_warn(f"  Could not write provenance report: {exc}")
+
     if from_module and start_idx > 0:
         log_info(f"  Resuming from  : {from_module} (skipping {_MODULE_ORDER[:start_idx]})")
     if host_file:

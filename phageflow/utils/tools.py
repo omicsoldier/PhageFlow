@@ -15,11 +15,9 @@ from .logger import log_info, log_warn, log_error
 # Tool validation
 # ---------------------------------------------------------------------------
 
-def check_tool(name: str, version_flag: str = "--version") -> bool:
+def check_tool(name: str) -> bool:
     """Check if an external tool is available in PATH."""
-    if shutil.which(name) is None:
-        return False
-    return True
+    return shutil.which(name) is not None
 
 
 def require_tools(*tools: str) -> None:
@@ -31,17 +29,27 @@ def require_tools(*tools: str) -> None:
         sys.exit(1)
 
 
-def get_tool_version(name: str, flag: str = "--version") -> str:
-    """Get version string of an external tool."""
-    try:
-        result = subprocess.run(
-            [name, flag],
-            capture_output=True, text=True, timeout=10
-        )
-        out = (result.stdout + result.stderr).strip().split("\n")[0]
-        return out
-    except Exception:
-        return "unknown"
+def get_tool_version(name: str, *flags: str) -> str:
+    """Return the first line of a tool's version output, or "not found".
+
+    ``flags`` defaults to ``--version``. Pass the tool-specific flag(s) for
+    programs that use another convention (e.g. ``blastn -version``,
+    ``bwa-mem2 version``). Returns "not found" if the tool is absent from
+    PATH and "unknown" if it is present but refuses to report a version.
+    """
+    if shutil.which(name) is None:
+        return "not found"
+    for flag in (flags or ("--version",)):
+        try:
+            result = subprocess.run(
+                [name, flag], capture_output=True, text=True, timeout=10,
+            )
+        except Exception:
+            continue
+        out = (result.stdout + result.stderr).strip().splitlines()
+        if out:
+            return out[0].strip()
+    return "unknown"
 
 
 # ---------------------------------------------------------------------------
@@ -224,3 +232,25 @@ def mkdirs(*paths: Path) -> None:
     """Create directories, including parents."""
     for p in paths:
         Path(p).mkdir(parents=True, exist_ok=True)
+
+
+def safe_extract_zip(zip_path: Path, dest_dir: Path) -> None:
+    """Extract a ZIP, refusing members that escape *dest_dir*.
+
+    Downloaded archives are untrusted input. ``zipfile`` has no ``filter=``
+    guard (unlike ``tarfile`` since PEP 706), so member paths are validated
+    manually to block path traversal (``../``) and absolute paths before any
+    file is written.
+    """
+    import zipfile
+
+    dest_dir = Path(dest_dir).resolve()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(zip_path) as z:
+        for member in z.namelist():
+            target = (dest_dir / member).resolve()
+            if target != dest_dir and dest_dir not in target.parents:
+                raise ValueError(
+                    f"Refusing unsafe path in {zip_path.name}: {member!r}"
+                )
+        z.extractall(dest_dir)

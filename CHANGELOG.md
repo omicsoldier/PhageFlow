@@ -5,6 +5,22 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **provenance**: `phageflow run` now writes `reports/provenance.tsv` recording
+  PhageFlow / Python / platform, the version of every external tool, and the
+  reference-database paths and versions, for reproducible reporting
+  (Roux et al. 2019 MIUViG). New `phageflow provenance` command regenerates it
+  on demand.
+- **security**: NCBI `datasets` ZIP archives are now extracted through
+  `safe_extract_zip()`, which rejects members with path-traversal (`../`) or
+  absolute paths before writing (parity with the Kraken2 tarball `filter="data"`).
+
+### Removed
+- Dead code: `logger.log_header()`, `logger.setup_file_log()` (an unused stub),
+  and the unused `version_flag` parameter of `tools.check_tool()`.
+  `tools.get_tool_version()` is now used (powers the provenance report) and
+  distinguishes "not found" from "unknown".
+
 ### Fixed
 - **annotate / resistance**: outputs are now scoped by sample
   (`results/06_annotation/{sample}/{candidate}/`, same for `07_resistance`).

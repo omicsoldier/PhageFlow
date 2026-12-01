@@ -177,3 +177,44 @@ def test_status_roundtrip(tmp_path: Path):
     rows = status.get_all(tmp_path)
     assert [r["status"] for r in rows] == ["completed", "failed"]
     assert rows[0]["started_at"] and rows[0]["finished_at"]
+
+
+# ── provenance ──────────────────────────────────────────────────────────────
+
+def test_provenance_write_and_collect(tmp_path: Path):
+    from phageflow.utils import provenance
+    from phageflow.utils.config import Config
+
+    cfg = Config()
+    out = provenance.write(cfg, tmp_path)
+    assert out.exists()
+    text = out.read_text()
+    assert "phageflow_version" in text
+    assert "\ntool\t" in text
+
+    rows = provenance.collect(cfg)
+    cats = {r["category"] for r in rows}
+    assert {"run", "tool", "database"} <= cats
+    # Absent tools are reported, never crash the collector.
+    assert any(r["name"] == "fastp" for r in rows)
+
+
+# ── safe zip extraction ───────────────────────────────────────────────────────
+
+def test_safe_extract_zip_blocks_traversal(tmp_path: Path):
+    import zipfile
+    import pytest
+    from phageflow.utils.tools import safe_extract_zip
+
+    good = tmp_path / "good.zip"
+    with zipfile.ZipFile(good, "w") as z:
+        z.writestr("genome/seq.fna", ">c1\nACGT\n")
+    dest = tmp_path / "out_good"
+    safe_extract_zip(good, dest)
+    assert (dest / "genome" / "seq.fna").exists()
+
+    evil = tmp_path / "evil.zip"
+    with zipfile.ZipFile(evil, "w") as z:
+        z.writestr("../escape.fna", "x")
+    with pytest.raises(ValueError):
+        safe_extract_zip(evil, tmp_path / "out_evil")
