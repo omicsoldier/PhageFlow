@@ -1082,6 +1082,7 @@ def _write_outputs(
             f.write(
                 f">{cand_id}  "
                 f"[original={seq}]  "
+                f"[genetic_code={info['genetic_code']}]  "
                 f"[length={info['contig_length']}]  "
                 f"[completeness={info['completeness']:.1f}%]  "
                 f"[topology={info['topology']}]  "
@@ -1103,7 +1104,10 @@ def _write_outputs(
             for m in members:
                 seq_str = seqs.get(m, "")
                 if seq_str:
-                    f.write(f">{m}  [candidate={cand_id}]\n")
+                    f.write(
+                        f">{m}  [candidate={cand_id}]  "
+                        f"[genetic_code={contigs[m]['genetic_code']}]\n"
+                    )
                     for i in range(0, len(seq_str), 60):
                         f.write(seq_str[i:i+60] + "\n")
 

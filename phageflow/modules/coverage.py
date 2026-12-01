@@ -156,7 +156,7 @@ def run(
 
         # ── Step 2: Parse + compute derived metrics ───────────────────────────
         progress.update(task, description="[2/3] Parsing coverage metrics")
-        metrics = _parse_coverage(coverage_tsv)
+        metrics = _parse_coverage(coverage_tsv, contigs)
         progress.advance(task)
 
         # ── Step 3: Warn + summarize ──────────────────────────────────────────
@@ -218,18 +218,20 @@ def _run_coverm(
 
 # ── Coverage parsing ──────────────────────────────────────────────────────────
 
-def _parse_coverage(coverage_tsv: Path) -> list[dict]:
+def _parse_coverage(coverage_tsv: Path, contigs: Path | None = None) -> list[dict]:
     """Parse CoverM output and compute derived metrics.
 
     CoverM output columns (--methods mean trimmed_mean covered_bases variance):
       Contig  Mean  Trimmed Mean  Covered Bases  Variance
 
     Derived metrics:
-      breadth : covered_bases / contig_length  (requires length from FASTA)
+      breadth : covered_bases / contig_length  (length read from the FASTA)
       cv      : sqrt(variance) / mean  (coefficient of variation)
     """
     if not coverage_tsv.exists() or coverage_tsv.stat().st_size == 0:
         return []
+
+    lengths = _contig_lengths(contigs) if contigs else {}
 
     metrics = []
     with open(coverage_tsv, newline="") as f:
@@ -261,6 +263,9 @@ def _parse_coverage(coverage_tsv: Path) -> list[dict]:
 
             cv = math.sqrt(variance) / mean_cov if mean_cov > 0 else 0.0
 
+            length  = lengths.get(contig, 0)
+            breadth = (cov_bases / length) if length > 0 else 0.0
+
             metrics.append({
                 "contig":        contig,
                 "mean_cov":      mean_cov,
@@ -268,9 +273,32 @@ def _parse_coverage(coverage_tsv: Path) -> list[dict]:
                 "covered_bases": int(cov_bases),
                 "variance":      variance,
                 "cv":            cv,
+                "length":        length,
+                "breadth":       breadth,
             })
 
     return metrics
+
+
+def _contig_lengths(contigs: Path) -> dict[str, int]:
+    """Map contig ID (first header token) → sequence length from a FASTA."""
+    lengths: dict[str, int] = {}
+    if not contigs or not Path(contigs).exists():
+        return lengths
+    name = None
+    n = 0
+    with open(contigs) as f:
+        for line in f:
+            if line.startswith(">"):
+                if name is not None:
+                    lengths[name] = n
+                name = line[1:].split()[0].strip()
+                n = 0
+            else:
+                n += len(line.strip())
+    if name is not None:
+        lengths[name] = n
+    return lengths
 
 
 def _safe_float(val: str) -> float:
@@ -312,6 +340,10 @@ def _evaluate_coverage(
     for m in metrics:
         mean    = m["mean_cov"]
         cv      = m["cv"]
+        breadth = m.get("breadth", 0.0)
+
+        if 0 < breadth < _MIN_BREADTH:
+            n_low_breadth += 1
 
         if mean < _MIN_COV_WARN and mean > 0:
             n_low_cov += 1
@@ -353,6 +385,14 @@ def _evaluate_coverage(
         msg = (
             f"{n_high_cv}/{n} contigs have CV > {_CV_WARN} — "
             "uneven depth. Review assembly graph for chimeric contigs."
+        )
+        log_warn(f"  [cov] {msg}")
+        active_warnings.append(msg)
+
+    if n_low_breadth > 0:
+        msg = (
+            f"{n_low_breadth}/{n} contigs have breadth < {_MIN_BREADTH:.0%} — "
+            "uncovered regions; possible assembly gaps or chimeras."
         )
         log_warn(f"  [cov] {msg}")
         active_warnings.append(msg)
@@ -404,6 +444,7 @@ def _print_completion_panel(
         f"  [cyan]Range            :[/cyan] {stats.get('min_cov', '?')}x – {stats.get('max_cov', '?')}x",
         f"  [cyan]Low cov (<{_MIN_COV_WARN:.0f}x)  :[/cyan] {stats.get('n_low_cov', '0')} contigs",
         f"  [cyan]High cov (>{_MAX_COV_WARN:.0f}x):[/cyan] {stats.get('n_high_cov', '0')} contigs",
+        f"  [cyan]Low breadth (<{_MIN_BREADTH:.0%}):[/cyan] {stats.get('n_low_breadth', '0')} contigs",
         f"  [cyan]High CV (>{_CV_WARN})  :[/cyan] {stats.get('n_high_cv', '0')} contigs",
         "",
         "[bold]Output[/bold]",

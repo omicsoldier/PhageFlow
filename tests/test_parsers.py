@@ -23,6 +23,32 @@ def test_coverm_header_trimmed_mean_not_confused_with_mean(tmp_path: Path):
     assert abs(m["cv"] - 0.2) < 1e-9
 
 
+def test_coverage_breadth_computed_from_contig_length(tmp_path: Path):
+    prefix = "s_contigs.fasta/s_R1.fastq.gz"
+    tsv = tmp_path / "cov.tsv"
+    tsv.write_text(
+        f"Contig\t{prefix} Mean\t{prefix} Trimmed Mean\t{prefix} Covered Bases\t{prefix} Variance\n"
+        "c1\t100.0\t90.0\t7000\t400.0\n"      # 7000 / 10000 = 0.70 breadth (< 0.80)
+        "c2\t100.0\t90.0\t9500\t400.0\n"      # 9500 / 10000 = 0.95 breadth (ok)
+    )
+    fasta = tmp_path / "contigs.fasta"
+    fasta.write_text(
+        ">c1 some description\n" + "A" * 10000 + "\n"
+        ">c2\n" + "A" * 10000 + "\n"
+    )
+
+    metrics = coverage._parse_coverage(tsv, fasta)
+    by = {m["contig"]: m for m in metrics}
+    assert by["c1"]["length"] == 10000
+    assert abs(by["c1"]["breadth"] - 0.70) < 1e-9
+    assert abs(by["c2"]["breadth"] - 0.95) < 1e-9
+
+    warns: list = []
+    stats = coverage._evaluate_coverage(metrics, warns)
+    assert stats["n_low_breadth"] == "1"          # only c1 is below 80%
+
+
+
 # ── qc ────────────────────────────────────────────────────────────────────────
 
 def test_fastp_json_and_summary_tsv(tmp_path: Path):

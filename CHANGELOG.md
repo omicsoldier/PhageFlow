@@ -43,6 +43,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   distinguishes "not found" from "unknown".
 
 ### Fixed
+- **quality → annotate (CrAss-like genetic code)**: annotation-ready candidate
+  FASTA headers written by `quality` were missing the `[genetic_code=N]` tag that
+  `annotate` reads to set Pharokka `--coding_table`. CrAss-like phages (code 15,
+  TGA=Trp) therefore silently fell back to code 11 and were mis-annotated. The tag
+  is now written for single-contig candidates and bin-rescue members, so the
+  genetic code detected in Module 04 actually reaches Pharokka.
+- **coverage (breadth never computed)**: the module documented a per-contig
+  breadth metric and a `min_breadth` threshold, but breadth was never calculated
+  and `n_low_breadth` was always 0. Contig lengths are now read from the FASTA,
+  breadth = covered_bases / length is computed, and contigs below 80% breadth are
+  counted and warned about.
 - **annotate / resistance**: outputs are now scoped by sample
   (`results/06_annotation/{sample}/{candidate}/`, same for `07_resistance`).
   Candidate IDs are numbered per sample, so in multi-sample runs
