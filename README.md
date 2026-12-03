@@ -31,6 +31,7 @@
 | 07 | Resistance & biosafety | `resistance` | CARD · VFDB · DefenseFinder |
 | 08 | Lifestyle prediction | `lifestyle` | BACPHLIP · PhaTYP |
 | 09 | ICTV taxonomy | `taxonomy` | taxmyPHAGE |
+| 10 | Therapeutic scorecard | `therapeutic` | synthesis (no new tools) |
 
 > Run end-to-end with `phageflow run`, or invoke any step on its own. Each step is
 > independently re-runnable (`--force`) and resumable (`--from-module`).
@@ -118,8 +119,9 @@ full methodology and parameters behind each.
     │    07   resistance    AMR · virulence · defense   → biosafety_flag
     │    08   lifestyle     lytic vs temperate         BACPHLIP · PhaTYP
     │    09   taxonomy      ICTV genus / species       taxmyPHAGE
+    │    10   therapeutic   suitability verdict        synthesis → PASS/REVIEW/FAIL
     ▼
-  OUTPUT ·· annotated, biosafety-screened phage genomes
+  OUTPUT ·· annotated, biosafety-screened phage genomes + therapeutic scorecard
 ```
 
 **Composition-agnostic by design:** steps 01–03 make no assumption that the input
@@ -676,6 +678,41 @@ reference set — the resolution expected for genome deposition and publication.
 - Per-candidate `taxonomy_summary.tsv` + run-level `taxonomy_aggregate.tsv`
   (realm → species, full classification, message).
 
+### Module 10: Therapeutic Suitability Scorecard
+
+**Command**: `phageflow therapeutic` | **Tools**: none (synthesis of upstream results)
+
+The characterisation modules each answer one question; deciding whether a
+candidate is a plausible **phage-therapy** isolate means cross-referencing all of
+them. This module does that automatically, turning the lifestyle, resistance,
+quality and taxonomy outputs into one **PASS / REVIEW / FAIL** verdict per
+candidate with an explicit reason for every flag — decision support, not a
+clinical decision.
+
+It encodes the standard genome-based exclusion criteria for therapeutic phages:
+
+| Gate | Source | FAIL when |
+|------|--------|-----------|
+| Strictly lytic | `lifestyle` | temperate / integrase present (`temperate_fails`) |
+| No AMR genes | `resistance` | any CARD hit (`amr_fails`) |
+| No virulence factors | `resistance` | any VFDB hit (`virulence_fails`) |
+| Genome complete | `quality` (CheckV) | completeness < `min_completeness` → REVIEW |
+| Taxonomically placeable | `taxonomy` | unclassified → REVIEW (possible novel phage) |
+
+Toxin-antitoxin, anti-CRISPR and defense-system counts are surfaced as
+cautions/notes rather than hard gates. A verdict is **FAIL** on any hard
+exclusion, **REVIEW** if only cautions apply, and **PASS** when strictly lytic,
+free of AMR/virulence, and a complete, placeable genome.
+
+- Adds **no new dependency** — reads the run-level aggregates and the candidate
+  FASTA header, so it is instant and always runs (last stage).
+- Thresholds and which criteria are disqualifying are set under `therapeutic:`.
+- Per-candidate `therapeutic_summary.tsv` + run-level `therapeutic_aggregate.tsv`
+  (verdict, per-gate status, counts, reasons).
+
+> **Not a clinical decision.** Lysogeny and host range must still be confirmed
+> experimentally before any therapeutic use.
+
 ---
 
 ## Configuration Reference
@@ -766,6 +803,18 @@ reference set — the resolution expected for genome deposition and publication.
 
 ---
 
+### Therapeutic scorecard (`therapeutic:`)
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `enabled` | true | Emit the per-candidate PASS/REVIEW/FAIL verdict |
+| `min_completeness` | 90.0 | CheckV completeness (%) required for a PASS |
+| `temperate_fails` | true | Temperate / lysogenic genome → FAIL |
+| `amr_fails` | true | Any antimicrobial-resistance gene → FAIL |
+| `virulence_fails` | true | Any virulence factor → FAIL |
+
+---
+
 ## Output Structure
 
 ```
@@ -804,6 +853,7 @@ reference set — the resolution expected for genome deposition and publication.
 │   │   └── {candidate_id}_toxin_antitoxin.tsv
 │   ├── 08_lifestyle/{sample}/{candidate_id}/  ← BACPHLIP / PhaTYP outputs
 │   └── 09_taxonomy/{sample}/{candidate_id}/   ← taxmyPHAGE outputs
+│   (Module 10 writes reports only — no results/ payload)
 └── reports/
     ├── pipeline_status.tsv                 ← per-sample/module progress (phageflow status)
     ├── provenance.tsv                      ← tool + database versions (reproducibility)
@@ -824,9 +874,12 @@ reference set — the resolution expected for genome deposition and publication.
     ├── 08_lifestyle/
     │   ├── lifestyle_aggregate.tsv         ← lytic/temperate calls, all candidates
     │   └── {sample}/{candidate_id}/{candidate_id}_lifestyle_summary.tsv
-    └── 09_taxonomy/
-        ├── taxonomy_aggregate.tsv          ← ICTV genus/species, all candidates
-        └── {sample}/{candidate_id}/{candidate_id}_taxonomy_summary.tsv
+    ├── 09_taxonomy/
+    │   ├── taxonomy_aggregate.tsv          ← ICTV genus/species, all candidates
+    │   └── {sample}/{candidate_id}/{candidate_id}_taxonomy_summary.tsv
+    └── 10_therapeutic/
+        ├── therapeutic_aggregate.tsv       ← PASS/REVIEW/FAIL verdict, all candidates
+        └── {sample}/{candidate_id}/{candidate_id}_therapeutic_summary.tsv
 ```
 
 ### Key files for downstream use
@@ -841,6 +894,7 @@ reference set — the resolution expected for genome deposition and publication.
 | `reports/07_resistance/resistance_aggregate.tsv` | Biosafety summary all candidates |
 | `reports/08_lifestyle/lifestyle_aggregate.tsv` | Lytic/temperate calls + `temperate_flag` |
 | `reports/09_taxonomy/taxonomy_aggregate.tsv` | ICTV genus/species per candidate |
+| `reports/10_therapeutic/therapeutic_aggregate.tsv` | **Therapeutic verdict (PASS/REVIEW/FAIL) + reasons** |
 | `reports/provenance.tsv` | Tool + database versions for the run |
 
 ---
@@ -861,6 +915,7 @@ Commands:
   resistance    AMR + virulence + ACR + defense screening
   lifestyle     Lytic vs temperate prediction (BACPHLIP + PhaTYP)
   taxonomy      ICTV genus/species classification (taxmyPHAGE)
+  therapeutic   Therapeutic suitability scorecard (PASS/REVIEW/FAIL)
   run           Execute full pipeline for one or more samples
   download-databases  Download all reference databases + write user config
   config        Copy default config.yaml template
@@ -883,7 +938,8 @@ Options (run only):
   --accessions       NCBI genome accession(s) for host removal (comma-separated)
   --host-file        Local host FASTA or folder of FASTAs
   --from-module      Resume from module: qc|host-removal|assembly|coverage|
-                     viral-id|quality|annotate|resistance|lifestyle|taxonomy
+                     viral-id|quality|annotate|resistance|lifestyle|taxonomy|
+                     therapeutic
 ```
 
 ---

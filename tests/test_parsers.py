@@ -409,3 +409,79 @@ def test_coverage_parse_with_prebuilt_lengths(tmp_path: Path):
     (m,) = coverage._parse_coverage(tsv, lengths={"c1": 5000})
     assert m["length"] == 5000
     assert abs(m["breadth"] - 0.8) < 1e-9
+
+
+# ── therapeutic suitability scorecard ──────────────────────────────────────
+
+def test_therapeutic_parse_header(tmp_path: Path):
+    from phageflow.modules import therapeutic
+    g = tmp_path / "cand.fasta"
+    g.write_text(">cand  [original=c1]  [genetic_code=11]  [length=50000]  "
+                 "[completeness=97.3%]  [topology=DTR]  [checkv=Complete]\nACGT\n")
+    h = therapeutic._parse_header(g)
+    assert abs(h["completeness"] - 97.3) < 1e-9
+    assert h["topology"] == "DTR"
+    assert h["checkv"] == "Complete"
+    # Bin-rescue candidate with a plain header → no tags, no crash
+    g2 = tmp_path / "bin.fasta"
+    g2.write_text(">contig_1 some original header\nACGT\n")
+    assert therapeutic._parse_header(g2) == {}
+
+
+def test_therapeutic_lookup(tmp_path: Path):
+    from phageflow.modules import therapeutic
+    agg = tmp_path / "res.tsv"
+    agg.write_text("sample_id\tcandidate_id\tn_amr\n"
+                   "S1\tcand_a\t0\nS1\tcand_b\t3\n")
+    assert therapeutic._lookup(agg, "S1", "cand_b")["n_amr"] == "3"
+    assert therapeutic._lookup(agg, "S1", "missing") == {}
+    assert therapeutic._lookup(tmp_path / "absent.tsv", "S1", "cand_a") == {}
+
+
+def _score(**kw):
+    from phageflow.modules import therapeutic
+    from phageflow.utils.config import Config
+    life = kw.get("life", {"final_call": "lytic", "temperate_flag": "NO"})
+    res  = kw.get("res", {"n_amr": "0", "n_virulence": "0", "n_toxin_antitoxin": "0",
+                          "n_acr": "0", "n_defense": "0"})
+    tax  = kw.get("tax", {"status": "classified", "genus": "Tequatrovirus"})
+    qual = kw.get("qual", {"completeness": 99.0})
+    cfg  = kw.get("cfg", Config())
+    return therapeutic._score(cfg, "S1", "cand", life, res, tax, qual)
+
+
+def test_therapeutic_verdict_pass():
+    assert _score()["verdict"] == "PASS"
+
+
+def test_therapeutic_verdict_fail_on_temperate():
+    r = _score(life={"final_call": "temperate", "temperate_flag": "YES"})
+    assert r["verdict"] == "FAIL"
+    assert "temperate" in r["reasons"]
+
+
+def test_therapeutic_verdict_fail_on_amr():
+    r = _score(res={"n_amr": "2", "n_virulence": "0", "n_toxin_antitoxin": "0",
+                    "n_acr": "0", "n_defense": "0"})
+    assert r["verdict"] == "FAIL" and "AMR" in r["reasons"]
+
+
+def test_therapeutic_verdict_review_on_incomplete_genome():
+    r = _score(qual={"completeness": 70.0})
+    assert r["verdict"] == "REVIEW" and "completeness" in r["reasons"]
+
+
+def test_therapeutic_missing_upstream_is_review_not_crash():
+    # No lifestyle/resistance/taxonomy rows and no completeness → cautions only.
+    r = _score(life={}, res={}, tax={}, qual={})
+    assert r["verdict"] == "REVIEW"
+    assert r["lifestyle_gate"] == "unknown"
+
+
+def test_therapeutic_temperate_not_disqualifying_when_configured():
+    from phageflow.utils.config import Config
+    cfg = Config()
+    cfg.therapeutic.temperate_fails = False
+    r = _score(cfg=cfg, life={"final_call": "temperate", "temperate_flag": "YES"})
+    # Temperate no longer a hard fail → downgraded to REVIEW
+    assert r["verdict"] == "REVIEW"

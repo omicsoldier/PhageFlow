@@ -366,6 +366,7 @@ def cli():
       resistance      AMR / virulence / anti-CRISPR / defense screening
       lifestyle       Lytic vs temperate prediction (BACPHLIP + PhaTYP)
       taxonomy        ICTV genus/species classification (taxmyPHAGE)
+      therapeutic     Therapeutic suitability scorecard (synthesis)
 
     \b
     Or run everything at once:
@@ -628,7 +629,8 @@ def _sample_id_from_genome_path(genome: str) -> str:
     default=None,
     type=click.Choice(
         ["qc", "host-removal", "assembly", "coverage", "viral-id",
-         "quality", "annotate", "resistance", "lifestyle", "taxonomy"],
+         "quality", "annotate", "resistance", "lifestyle", "taxonomy",
+         "therapeutic"],
         case_sensitive=False,
     ),
     help="Resume pipeline from this module (skip earlier steps).",
@@ -809,6 +811,33 @@ def cmd_taxonomy(config, workdir, output_dir, reports_dir, threads, force, proje
     if not sample_id:
         log_info(f"  sample-id : {sid}  (inferred from path)")
     from phageflow.modules.taxonomy import run
+    run(cfg, sample_id=sid, genome=Path(genome), force=force)
+
+
+# ---------------------------------------------------------------------------
+# therapeutic
+# ---------------------------------------------------------------------------
+@cli.command("therapeutic")
+@common_options
+@click.option("--sample-id", default=None,
+              help="Sample identifier (derived from --genome path when omitted).")
+@click.option(
+    "--genome", required=True, type=click.Path(exists=True),
+    help="Candidate genome FASTA (annotation_ready/phages/*.fasta).",
+)
+def cmd_therapeutic(config, workdir, output_dir, reports_dir, threads, force, project,
+                    sample_id, genome):
+    """Therapeutic suitability scorecard (lifestyle + resistance + quality + taxonomy).
+
+    Reads the lifestyle, resistance, taxonomy aggregates and the candidate's
+    CheckV completeness and emits a single PASS / REVIEW / FAIL verdict with the
+    reasons. Run the upstream modules first.
+    """
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    sid = sample_id or _sample_id_from_genome_path(genome)
+    if not sample_id:
+        log_info(f"  sample-id : {sid}  (inferred from path)")
+    from phageflow.modules.therapeutic import run
     run(cfg, sample_id=sid, genome=Path(genome), force=force)
 
 

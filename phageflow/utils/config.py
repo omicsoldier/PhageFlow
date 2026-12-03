@@ -115,6 +115,16 @@ class LifestyleConfig:
 
 
 @dataclass
+class TherapeuticConfig:
+    # Module 10 — therapeutic suitability scorecard (pure synthesis, no new tools)
+    enabled:          bool  = True
+    min_completeness: float = 90.0   # CheckV completeness (%) required for a PASS
+    temperate_fails:  bool  = True   # temperate / lysogenic genome → unsuitable
+    amr_fails:        bool  = True   # any AMR gene → unsuitable
+    virulence_fails:  bool  = True   # any virulence factor → unsuitable
+
+
+@dataclass
 class DatabaseConfig:
     checkv:   Path           = Path("databases/checkv_db/checkv-db-v1.5")
     pharokka: Path           = Path("databases/pharokka_db")
@@ -161,6 +171,7 @@ class Config:
     annotate:     AnnotateConfig    = field(default_factory=AnnotateConfig)
     lifestyle:    LifestyleConfig   = field(default_factory=LifestyleConfig)
     taxonomy:     TaxonomyConfig    = field(default_factory=TaxonomyConfig)
+    therapeutic:  TherapeuticConfig = field(default_factory=TherapeuticConfig)
 
     # ------------------------------------------------------------------
     # Directory resolution
@@ -395,5 +406,14 @@ def load_config(
         cfg.taxonomy.taxmyphage = bool(tx.get("taxmyphage", cfg.taxonomy.taxmyphage))
         tax_db = tx.get("db")
         cfg.taxonomy.db         = _resolve(tax_db) if tax_db else None
+
+    # therapeutic
+    if raw.get("therapeutic"):
+        th = raw["therapeutic"]
+        cfg.therapeutic.enabled          = bool( th.get("enabled",          cfg.therapeutic.enabled))
+        cfg.therapeutic.min_completeness = float(th.get("min_completeness", cfg.therapeutic.min_completeness))
+        cfg.therapeutic.temperate_fails  = bool( th.get("temperate_fails",  cfg.therapeutic.temperate_fails))
+        cfg.therapeutic.amr_fails        = bool( th.get("amr_fails",        cfg.therapeutic.amr_fails))
+        cfg.therapeutic.virulence_fails  = bool( th.get("virulence_fails",  cfg.therapeutic.virulence_fails))
 
     return cfg

@@ -11,8 +11,11 @@ Pipeline order
   03b coverage        : per-contig coverage profiling (CoverM)
   04  viral-id        : geNomad viral classification
   05  quality         : CheckV quality tiers + dereplication
-  06  annotate        : Pharokka + Phold per candidate
+  06  annotate        : Pharokka + Phold + Phynteny per candidate
   07  resistance      : AMR + virulence + ACR + defense screening
+  08  lifestyle       : lytic vs temperate prediction per candidate
+  09  taxonomy        : ICTV genus/species classification per candidate
+  10  therapeutic     : therapeutic suitability scorecard (synthesis)
 
 Resume support
 --------------
@@ -53,6 +56,7 @@ _MODULE_ORDER = [
     "resistance",
     "lifestyle",
     "taxonomy",
+    "therapeutic",
 ]
 
 
@@ -287,14 +291,14 @@ def _run_sample(
     # Candidates for per-genome modules
     candidates = sorted(ann_ready.glob("*.fasta")) if ann_ready.exists() else []
     if not candidates:
-        log_warn(f"  [{sample_id}] No annotation_ready candidates — skipping annotate + resistance")
-        for module in ("annotate", "resistance"):
+        log_warn(f"  [{sample_id}] No annotation_ready candidates — skipping per-candidate modules")
+        for module in ("annotate", "resistance", "lifestyle", "taxonomy", "therapeutic"):
             if not _skip(module):
                 _status.mark(cfg.reports_dir, sample_id, module, "skipped",
                              notes="no annotation_ready candidates")
         return
 
-    log_info(f"  [{sample_id}] {len(candidates)} candidate(s) → annotate + resistance")
+    log_info(f"  [{sample_id}] {len(candidates)} candidate(s) → annotate → … → therapeutic")
 
     # ── 06 Annotate (per candidate) ───────────────────────────────────────────
     if not _skip("annotate"):
@@ -346,3 +350,13 @@ def _run_sample(
                     tax_run(cfg, sample_id=sample_id, genome=genome, force=force)
                 except Exception as e:
                     log_warn(f"  [taxonomy] {genome.stem}: {e} — continuing")
+
+    # ── 10 Therapeutic suitability scorecard (per candidate) ───────────────────
+    if not _skip("therapeutic"):
+        from phageflow.modules.therapeutic import run as ther_run
+        with _track("therapeutic", fatal=False):
+            for genome in candidates:
+                try:
+                    ther_run(cfg, sample_id=sample_id, genome=genome, force=force)
+                except Exception as e:
+                    log_warn(f"  [therapeutic] {genome.stem}: {e} — continuing")

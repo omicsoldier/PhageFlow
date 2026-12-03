@@ -6,6 +6,18 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **therapeutic suitability scorecard (Module 10)**: new `phageflow therapeutic`
+  command and final pipeline stage that synthesises the signals already computed
+  (lifestyle, resistance, quality/CheckV completeness, taxonomy) into a single
+  auditable **PASS / REVIEW / FAIL** verdict per candidate, with the reasons for
+  every flag. Encodes the standard genome-based exclusion criteria for phage-
+  therapy candidates — strictly lytic, no AMR genes, no virulence factors, and a
+  complete, placeable genome. Adds **no new external tools or databases** (reads
+  the run-level aggregates and the candidate FASTA header), so it always runs.
+  Thresholds configurable under `therapeutic:` (`min_completeness`,
+  `temperate_fails`, `amr_fails`, `virulence_fails`). Runs after `taxonomy`;
+  `--from-module therapeutic` and the status tracker include it. Outputs
+  `reports/10_therapeutic/therapeutic_aggregate.tsv`.
 - **taxonomy (Module 09)**: new `phageflow taxonomy` command and pipeline stage
   assigning each dsDNA candidate to ICTV **genus/species** with taxmyPHAGE
   (Millard et al. 2025) — complementing geNomad's lenient family-level call. Runs

@@ -134,3 +134,14 @@ taxonomy:
   taxmyphage: true        # genus/species assignment per ICTV thresholds
                           # (Millard et al. 2025). Auto-skips if not installed.
   db:                     # taxmyPHAGE database directory (taxmyphage install)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 10 — therapeutic suitability scorecard (synthesis; no new tools)
+# ─────────────────────────────────────────────────────────────────────────────
+therapeutic:
+  enabled: true           # combine lifestyle + resistance + quality + taxonomy
+                          # into one PASS / REVIEW / FAIL verdict per candidate
+  min_completeness: 90.0  # CheckV completeness (%) required for a PASS verdict
+  temperate_fails: true   # temperate / lysogenic genome → FAIL (not therapeutic)
+  amr_fails: true         # any antimicrobial-resistance gene → FAIL
+  virulence_fails: true   # any virulence factor → FAIL
