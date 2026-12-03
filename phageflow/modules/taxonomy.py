@@ -36,6 +36,7 @@ from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, console,
 )
 from phageflow.utils.tools import check_tool, run_silent, mkdirs
+from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
 
 STEP = "09_taxonomy"
 
@@ -94,8 +95,8 @@ def run(
         "message":      result.get("message", ""),
     }
 
-    _write_summary(summary_tsv, row)
-    _update_aggregate(cfg.reports(STEP) / "taxonomy_aggregate.tsv", row)
+    write_row_tsv(summary_tsv, _HEADERS, row)
+    upsert_aggregate(cfg.reports(STEP) / "taxonomy_aggregate.tsv", _HEADERS, row)
     _print_panel(candidate_id, rpt_dir, row, active_warnings)
 
     log_step(f"Module 09 completed ✓  [{candidate_id}]")
@@ -189,28 +190,6 @@ _HEADERS = (
     + list(_RANKS)
     + ["full_classification", "message"]
 )
-
-
-def _write_summary(path: Path, row: dict) -> None:
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=_HEADERS, delimiter="\t", extrasaction="ignore")
-        w.writeheader()
-        w.writerow(row)
-
-
-def _update_aggregate(path: Path, row: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    rows: dict = {}
-    if path.exists():
-        with open(path, newline="") as f:
-            for r in csv.DictReader(f, delimiter="\t"):
-                rows[(r.get("sample_id", ""), r.get("candidate_id", ""))] = r
-    rows[(row["sample_id"], row["candidate_id"])] = row
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=_HEADERS, delimiter="\t", extrasaction="ignore")
-        w.writeheader()
-        for r in rows.values():
-            w.writerow(r)
 
 
 def _print_panel(candidate_id, rpt_dir, row, active_warnings) -> None:

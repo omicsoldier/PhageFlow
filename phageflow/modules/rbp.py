@@ -32,7 +32,8 @@ from rich.panel import Panel
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import console, log_info, log_ok, log_step, log_warn
-from phageflow.utils.tools import check_tool, mkdirs, run_silent
+from phageflow.utils.tools import check_tool, mkdirs, resolve_hmm, run_silent
+from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
 
 STEP = "11_rbp"
 
@@ -228,7 +229,7 @@ def _is_depolymerase(prod_l: str) -> tuple[bool, str]:
 
 def _hmm_rbp_evidence(cfg, ann_dir, candidate_id, hmm_db, out_dir, log_f, evalue) -> set[str]:
     """Return the set of loci hitting any RBP HMM profile (best-effort)."""
-    hmm = _resolve_hmm(hmm_db)
+    hmm = resolve_hmm(hmm_db)
     faa = ann_dir / "pharokka" / f"{candidate_id}.faa"
     if hmm is None or not faa.exists():
         return set()
@@ -264,19 +265,6 @@ def _merge_hmm(hits: list[dict], hmm_loci: set[str]) -> None:
             "locus": locus, "product": "(predicted RBP)", "classes": "RBP",
             "evidence": "PhageRBPdetect HMM", "source": "hmm", "confidence": "",
         })
-
-
-def _resolve_hmm(db) -> Path | None:
-    if not db:
-        return None
-    db = Path(db)
-    if db.is_file():
-        return db
-    if db.is_dir():
-        hmms = sorted(db.glob("*.hmm"))
-        if hmms:
-            return hmms[0]
-    return None
 
 
 # ── Summary / output ────────────────────────────────────────────────────────────
@@ -328,26 +316,11 @@ def _write_detail(path: Path, hits: list[dict]) -> None:
 
 
 def _write_summary(path: Path, row: dict) -> None:
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=_HEADERS, delimiter="\t", extrasaction="ignore")
-        w.writeheader()
-        w.writerow(row)
+    write_row_tsv(path, _HEADERS, row)
 
 
 def _update_aggregate(path: Path, row: dict) -> None:
-    """Append/replace this (sample, candidate) in the run-level aggregate TSV."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    rows: dict = {}
-    if path.exists():
-        with open(path, newline="") as f:
-            for r in csv.DictReader(f, delimiter="\t"):
-                rows[(r.get("sample_id", ""), r.get("candidate_id", ""))] = r
-    rows[(row["sample_id"], row["candidate_id"])] = row
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=_HEADERS, delimiter="\t", extrasaction="ignore")
-        w.writeheader()
-        for r in rows.values():
-            w.writerow(r)
+    upsert_aggregate(path, _HEADERS, row)
 
 
 def _print_panel(candidate_id: str, rpt_dir: Path, row: dict, hits: list[dict]) -> None:

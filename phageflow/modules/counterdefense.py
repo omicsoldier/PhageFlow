@@ -29,7 +29,8 @@ from rich.panel import Panel
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import console, log_info, log_ok, log_step, log_warn
-from phageflow.utils.tools import check_tool, mkdirs, run_silent
+from phageflow.utils.tools import check_tool, mkdirs, resolve_hmm, run_silent
+from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
 
 STEP = "10_counterdefense"
 
@@ -86,7 +87,8 @@ def run(
                           _empty_row(sample_id, candidate_id, "no_hmmsearch"))
         return summary_tsv
 
-    hmm = _resolve_hmm(getattr(cd, "db", None) if cd is not None else None)
+    hmm = resolve_hmm(getattr(cd, "db", None) if cd is not None else None,
+                      prefer=("dbAPIS.hmm", "dbapis.hmm", "all.hmm"))
     if hmm is None:
         log_warn("  No dbAPIS database configured (counterdefense.db) — skipped. "
                  "Download from https://bcb.unl.edu/dbAPIS")
@@ -142,24 +144,6 @@ def run(
 
 
 # ── Database / input resolution ────────────────────────────────────────────────
-
-def _resolve_hmm(db) -> Path | None:
-    """Resolve the configured dbAPIS path to a single ``.hmm`` file."""
-    if not db:
-        return None
-    db = Path(db)
-    if db.is_file():
-        return db
-    if db.is_dir():
-        # Prefer a concatenated profile, else the first .hmm present.
-        for name in ("dbAPIS.hmm", "dbapis.hmm", "all.hmm"):
-            if (db / name).exists():
-                return db / name
-        hmms = sorted(db.glob("*.hmm"))
-        if hmms:
-            return hmms[0]
-    return None
-
 
 def _find_proteins(cfg, sample_id: str, candidate_id: str) -> Path | None:
     """Return the Pharokka amino-acid FASTA for this candidate, if present."""
@@ -300,26 +284,11 @@ def _write_detail(path: Path, hits: list[dict]) -> None:
 
 
 def _write_summary(path: Path, row: dict) -> None:
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=_HEADERS, delimiter="\t", extrasaction="ignore")
-        w.writeheader()
-        w.writerow(row)
+    write_row_tsv(path, _HEADERS, row)
 
 
 def _update_aggregate(path: Path, row: dict) -> None:
-    """Append/replace this (sample, candidate) in the run-level aggregate TSV."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    rows: dict = {}
-    if path.exists():
-        with open(path, newline="") as f:
-            for r in csv.DictReader(f, delimiter="\t"):
-                rows[(r.get("sample_id", ""), r.get("candidate_id", ""))] = r
-    rows[(row["sample_id"], row["candidate_id"])] = row
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=_HEADERS, delimiter="\t", extrasaction="ignore")
-        w.writeheader()
-        for r in rows.values():
-            w.writerow(r)
+    upsert_aggregate(path, _HEADERS, row)
 
 
 def _print_panel(candidate_id: str, rpt_dir: Path, row: dict, warnings: list[str]) -> None:

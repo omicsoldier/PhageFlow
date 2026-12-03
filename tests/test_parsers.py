@@ -530,14 +530,15 @@ def test_counterdefense_summarise_counts_unique():
 
 
 def test_counterdefense_resolve_hmm(tmp_path: Path):
-    from phageflow.modules import counterdefense
-    assert counterdefense._resolve_hmm(None) is None
+    from phageflow.utils.tools import resolve_hmm
+    prefer = ("dbAPIS.hmm", "dbapis.hmm", "all.hmm")
+    assert resolve_hmm(None, prefer=prefer) is None
     d = tmp_path / "db"
     d.mkdir()
     (d / "dbAPIS.hmm").write_text("HMMER3/f\n")
-    assert counterdefense._resolve_hmm(d) == d / "dbAPIS.hmm"
-    assert counterdefense._resolve_hmm(d / "dbAPIS.hmm") == d / "dbAPIS.hmm"
-    assert counterdefense._resolve_hmm(tmp_path / "missing") is None
+    assert resolve_hmm(d, prefer=prefer) == d / "dbAPIS.hmm"
+    assert resolve_hmm(d / "dbAPIS.hmm", prefer=prefer) == d / "dbAPIS.hmm"
+    assert resolve_hmm(tmp_path / "missing", prefer=prefer) is None
 
 
 def test_counterdefense_load_family_map(tmp_path: Path):

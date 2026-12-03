@@ -71,7 +71,7 @@ from phageflow.utils.config import Config
 from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, log_error, console,
 )
-from phageflow.utils.tools import require_tools, run_silent, mkdirs
+from phageflow.utils.tools import count_fasta, require_tools, run_silent, mkdirs
 
 STEP  = "04_viral_id"
 TOOLS = ["genomad"]
@@ -133,7 +133,7 @@ def run(
     active_warnings: list[str] = []
 
     # Single pass over the assembly FASTA; reused by _process_results below.
-    n_input = _count_fasta(contigs)
+    n_input = count_fasta(contigs)
     log_info(f"  Input   : {n_input:,} sequences")
 
     with Progress(
@@ -272,7 +272,7 @@ def _process_results(
     n_main    = sum(1 for v in viral_hits.values() if v["status"] == "main")
     n_rescued = sum(1 for v in viral_hits.values() if v["status"] == "rescued")
     if n_total is None:
-        n_total = _count_fasta(contigs)
+        n_total = count_fasta(contigs)
 
     log_ok(
         f"  [filter] {len(viral_hits):,} viral contigs "
@@ -561,17 +561,6 @@ def _write_metadata(hits: dict, path: Path) -> None:
             })
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
-
-def _count_fasta(path: Path) -> int:
-    """Count sequences in a FASTA file."""
-    if not path.exists() or path.stat().st_size == 0:
-        return 0
-    n = 0
-    with open(path) as f:
-        for line in f:
-            if line.startswith(">"):
-                n += 1
-    return n
 
 def _collect_families(hits: dict) -> list[tuple[str, int]]:
     """Return sorted list of (family, count) by frequency."""

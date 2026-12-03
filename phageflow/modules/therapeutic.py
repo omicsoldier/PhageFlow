@@ -38,7 +38,8 @@ from rich.panel import Panel
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import console, log_info, log_step, log_warn
-from phageflow.utils.tools import mkdirs
+from phageflow.utils.tools import fasta_header_tags, mkdirs
+from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
 
 STEP = "12_therapeutic"
 
@@ -262,32 +263,16 @@ def _parse_header(genome: Path) -> dict:
     Single-contig candidates carry ``[completeness=N%]`` etc.; bin-rescue
     candidates keep original contig headers, so values are simply absent.
     """
+    tags = fasta_header_tags(genome, ("completeness", "topology", "checkv", "length"))
     out: dict = {}
-    try:
-        with open(genome) as f:
-            for line in f:
-                if not line.startswith(">"):
-                    continue
-                header = line
-                for key in ("completeness", "topology", "checkv", "length"):
-                    tag = f"[{key}="
-                    i = header.find(tag)
-                    if i == -1:
-                        continue
-                    j = header.find("]", i)
-                    if j == -1:
-                        continue
-                    val = header[i + len(tag):j].strip().rstrip("%")
-                    if key in ("completeness", "length"):
-                        try:
-                            out[key] = float(val)
-                        except ValueError:
-                            pass
-                    else:
-                        out[key] = val
-                break  # only the first (candidate) header carries the tags
-    except Exception:
-        return out
+    for key, val in tags.items():
+        if key in ("completeness", "length"):
+            try:
+                out[key] = float(val)
+            except ValueError:
+                pass
+        else:
+            out[key] = val
     return out
 
 
@@ -311,26 +296,11 @@ _HEADERS = [
 
 
 def _write_summary(path: Path, row: dict) -> None:
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=_HEADERS, delimiter="\t", extrasaction="ignore")
-        w.writeheader()
-        w.writerow(row)
+    write_row_tsv(path, _HEADERS, row)
 
 
 def _update_aggregate(path: Path, row: dict) -> None:
-    """Append/replace this (sample, candidate) in the run-level aggregate TSV."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    rows: dict = {}
-    if path.exists():
-        with open(path, newline="") as f:
-            for r in csv.DictReader(f, delimiter="\t"):
-                rows[(r.get("sample_id", ""), r.get("candidate_id", ""))] = r
-    rows[(row["sample_id"], row["candidate_id"])] = row
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=_HEADERS, delimiter="\t", extrasaction="ignore")
-        w.writeheader()
-        for r in rows.values():
-            w.writerow(r)
+    upsert_aggregate(path, _HEADERS, row)
 
 
 def _print_panel(candidate_id: str, rpt_dir: Path, row: dict) -> None:

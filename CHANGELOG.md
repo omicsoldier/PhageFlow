@@ -152,6 +152,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   release body), so the workflow could never run.
 
 ### Changed / performance
+- **internal: shared TSV + helper layer (no behaviour change)**. The per-candidate
+  summary writer and the keyed aggregate read-modify-write that each of the seven
+  per-candidate modules (resistance, lifestyle, taxonomy, counterdefense, rbp,
+  therapeutic) and the run-level `compare` module had re-implemented are now a
+  single pair of helpers in `phageflow/utils/tsv.py` (`write_row_tsv`,
+  `upsert_aggregate`). FASTA `[key=value]` header parsing (`fasta_header_tags`),
+  HMM database resolution (`resolve_hmm`) and sequence counting (`count_fasta`)
+  are consolidated in `phageflow/utils/tools.py`; the duplicate copies in the
+  modules were removed. Outputs are byte-for-byte identical.
 - **viral-id / coverage**: the assembly contigs FASTA was scanned twice per run
   (once for a log line, once for a metric). Each module now scans it once and
   reuses the result — `viral-id` passes the input count into result processing,

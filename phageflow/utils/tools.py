@@ -234,6 +234,57 @@ def mkdirs(*paths: Path) -> None:
         Path(p).mkdir(parents=True, exist_ok=True)
 
 
+def fasta_header_tags(path: Path, keys) -> dict:
+    """Parse ``[key=value]`` tags from a FASTA file's first header line.
+
+    PhageFlow's annotation-ready candidate FASTAs carry metadata as
+    ``[completeness=97.3%] [topology=DTR] [checkv=Complete] [length=50000]`` in
+    the header. Returns the requested *keys* that are present (trailing ``%``
+    stripped); absent keys are simply omitted. Multi-contig candidates with plain
+    headers yield ``{}``. Never raises.
+    """
+    out: dict = {}
+    try:
+        with open(path) as f:
+            for line in f:
+                if not line.startswith(">"):
+                    continue
+                for key in keys:
+                    tag = f"[{key}="
+                    i = line.find(tag)
+                    if i == -1:
+                        continue
+                    j = line.find("]", i)
+                    if j != -1:
+                        out[key] = line[i + len(tag):j].strip().rstrip("%")
+                break  # only the first header carries the tags
+    except Exception:
+        return out
+    return out
+
+
+def resolve_hmm(db, prefer=()) -> Optional[Path]:
+    """Resolve a configured HMM database to a single ``.hmm`` file.
+
+    *db* may be a ``.hmm`` file (returned as-is) or a directory; in a directory
+    the names in *prefer* are tried first, then the first ``*.hmm`` found.
+    Returns ``None`` when nothing usable is present.
+    """
+    if not db:
+        return None
+    db = Path(db)
+    if db.is_file():
+        return db
+    if db.is_dir():
+        for name in prefer:
+            if (db / name).exists():
+                return db / name
+        hmms = sorted(db.glob("*.hmm"))
+        if hmms:
+            return hmms[0]
+    return None
+
+
 def safe_extract_zip(zip_path: Path, dest_dir: Path) -> None:
     """Extract a ZIP, refusing members that escape *dest_dir*.
 

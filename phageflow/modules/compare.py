@@ -34,7 +34,8 @@ from rich.panel import Panel
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import console, log_info, log_ok, log_step, log_warn
-from phageflow.utils.tools import mkdirs
+from phageflow.utils.tools import fasta_header_tags, mkdirs
+from phageflow.utils.tsv import upsert_aggregate
 
 STEP = "13_compare"
 
@@ -168,26 +169,11 @@ def _collect(genomes: list[Path]):
 def _parse_header_meta(genome: Path) -> dict:
     """Completeness/length from the candidate FASTA header (for representative pick)."""
     meta = {"completeness": 0.0, "length": 0}
-    try:
-        with open(genome) as f:
-            for line in f:
-                if not line.startswith(">"):
-                    continue
-                for key in ("completeness", "length"):
-                    tag = f"[{key}="
-                    i = line.find(tag)
-                    if i == -1:
-                        continue
-                    j = line.find("]", i)
-                    if j != -1:
-                        val = line[i + len(tag):j].strip().rstrip("%")
-                        try:
-                            meta[key] = float(val)
-                        except ValueError:
-                            pass
-                break
-    except Exception:
-        pass
+    for key, val in fasta_header_tags(genome, ("completeness", "length")).items():
+        try:
+            meta[key] = float(val)
+        except ValueError:
+            pass
     return meta
 
 
@@ -384,21 +370,10 @@ def _write_clusters(path: Path, rows: list[dict]) -> None:
 
 def _update_summary(path: Path, sample_id, n_cand, n_species, n_redundant) -> None:
     headers = ["sample_id", "n_candidates", "n_species_clusters", "n_redundant"]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    rows: dict = {}
-    if path.exists():
-        with open(path, newline="") as f:
-            for r in csv.DictReader(f, delimiter="\t"):
-                rows[r.get("sample_id", "")] = r
-    rows[sample_id] = {
+    upsert_aggregate(path, headers, {
         "sample_id": sample_id, "n_candidates": str(n_cand),
         "n_species_clusters": str(n_species), "n_redundant": str(n_redundant),
-    }
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=headers, delimiter="\t", extrasaction="ignore")
-        w.writeheader()
-        for r in rows.values():
-            w.writerow(r)
+    }, key_fields=("sample_id",))
 
 
 def _print_panel(sample_id, rpt_dir, cands, n_species, n_redundant,
