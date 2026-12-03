@@ -447,8 +447,9 @@ def _score(**kw):
     tax  = kw.get("tax", {"status": "classified", "genus": "Tequatrovirus"})
     qual = kw.get("qual", {"completeness": 99.0})
     cdef = kw.get("cdef", {})
+    rbp  = kw.get("rbp", {})
     cfg  = kw.get("cfg", Config())
-    return therapeutic._score(cfg, "S1", "cand", life, res, tax, qual, cdef)
+    return therapeutic._score(cfg, "S1", "cand", life, res, tax, qual, cdef, rbp)
 
 
 def test_therapeutic_verdict_pass():
@@ -565,3 +566,75 @@ def test_counterdefense_skips_without_tool(tmp_path: Path, monkeypatch):
     import csv as _csv
     r = list(_csv.DictReader(open(out), delimiter="\t"))[0]
     assert r["status"] == "no_hmmsearch" and r["n_anti_defense"] == "0"
+
+
+# ── RBP + depolymerase ──────────────────────────────────────────────────────
+
+def test_rbp_classify_rbp_and_depolymerase():
+    from phageflow.modules import rbp
+    cds = [
+        {"locus": "C1", "product": "tail fiber protein", "source": "phold", "confidence": "high"},
+        {"locus": "C2", "product": "tailspike protein; pectin lyase domain", "source": "phold", "confidence": "high"},
+        {"locus": "C3", "product": "capsule depolymerase", "source": "phold", "confidence": "medium"},
+        {"locus": "C4", "product": "DNA polymerase", "source": "phold", "confidence": "high"},
+        {"locus": "C5", "product": "hydrolase", "source": "phold", "confidence": "low"},
+        {"locus": "C6", "product": "baseplate wedge subunit", "source": "phold", "confidence": "high"},
+    ]
+    hits = rbp._classify(cds)
+    by = {h["locus"]: h["classes"] for h in hits}
+    assert by == {"C1": "RBP", "C2": "RBP+depolymerase", "C3": "depolymerase", "C6": "RBP"}
+    assert "C4" not in by and "C5" not in by   # polymerase + bare hydrolase excluded
+
+
+def test_rbp_depolymerase_requires_tail_context_for_weak_terms():
+    from phageflow.modules import rbp
+    assert rbp._is_depolymerase("pectate lyase")[0] is True          # strong
+    assert rbp._is_depolymerase("sialidase")[0] is True              # strong
+    assert rbp._is_depolymerase("tailspike with hydrolase domain")[0] is True
+    assert rbp._is_depolymerase("alpha/beta hydrolase")[0] is False  # weak, no context
+
+
+def test_rbp_summarise_counts():
+    from phageflow.modules import rbp
+    hits = [
+        {"locus": "C1", "classes": "RBP"},
+        {"locus": "C2", "classes": "RBP+depolymerase"},
+        {"locus": "C3", "classes": "depolymerase"},
+    ]
+    row = rbp._summarise("S1", "cand", hits)
+    assert row["n_rbp"] == "2" and row["n_depolymerase"] == "2"
+    assert row["has_depolymerase"] == "YES"
+
+
+def test_rbp_load_cds_prefers_phold(tmp_path: Path):
+    from phageflow.modules import rbp
+    ann = tmp_path / "ann"
+    (ann / "phold").mkdir(parents=True)
+    (ann / "pharokka").mkdir(parents=True)
+    (ann / "phold" / "cand_per_cds_predictions.tsv").write_text(
+        "cds_id\tproduct\tannotation_confidence\nC1\ttail fiber protein\thigh\n")
+    (ann / "pharokka" / "cand_cds_final_merged_output.tsv").write_text(
+        "gene\tannot\nCX\ttail spike\n")
+    loaded = rbp._load_cds(ann, "cand")
+    assert [c["locus"] for c in loaded] == ["C1"] and loaded[0]["source"] == "phold"
+
+
+def test_rbp_skips_without_annotation(tmp_path: Path):
+    from phageflow.modules import rbp
+    from phageflow.utils.config import Config
+    cfg = Config()
+    cfg._output_dir = tmp_path / "o"
+    cfg._reports_dir = tmp_path / "o" / "reports"
+    g = tmp_path / "cand.fasta"
+    g.write_text(">cand\nACGT\n")
+    out = rbp.run(cfg, sample_id="S1", genome=g, force=True)
+    import csv as _csv
+    r = list(_csv.DictReader(open(out), delimiter="\t"))[0]
+    assert r["status"] == "no_annotation" and r["n_rbp"] == "0"
+
+
+def test_therapeutic_depolymerase_note_is_positive():
+    r = _score(rbp={"n_rbp": "4", "n_depolymerase": "2"})
+    assert r["verdict"] == "PASS"
+    assert r["n_depolymerase"] == "2" and r["n_rbp"] == "4"
+    assert "depolymerase" in r["reasons"] and "anti-capsule" in r["reasons"]

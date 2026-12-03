@@ -123,8 +123,16 @@ class CounterDefenseConfig:
 
 
 @dataclass
+class RbpConfig:
+    # Module 11 — receptor-binding proteins & depolymerases (host range / anti-capsule)
+    enabled: bool           = True
+    hmm_db:  Optional[Path] = None    # optional PhageRBPdetect-style HMMs (hmmsearch)
+    evalue:  float          = 1e-5    # hmmsearch reporting E-value threshold
+
+
+@dataclass
 class TherapeuticConfig:
-    # Module 11 — therapeutic suitability scorecard (pure synthesis, no new tools)
+    # Module 12 — therapeutic suitability scorecard (pure synthesis, no new tools)
     enabled:          bool  = True
     min_completeness: float = 90.0   # CheckV completeness (%) required for a PASS
     temperate_fails:  bool  = True   # temperate / lysogenic genome → unsuitable
@@ -180,6 +188,7 @@ class Config:
     lifestyle:    LifestyleConfig   = field(default_factory=LifestyleConfig)
     taxonomy:     TaxonomyConfig    = field(default_factory=TaxonomyConfig)
     counterdefense: CounterDefenseConfig = field(default_factory=CounterDefenseConfig)
+    rbp:          RbpConfig         = field(default_factory=RbpConfig)
     therapeutic:  TherapeuticConfig = field(default_factory=TherapeuticConfig)
 
     # ------------------------------------------------------------------
@@ -423,6 +432,14 @@ def load_config(
         cfg.counterdefense.evalue  = float(cd.get("evalue",  cfg.counterdefense.evalue))
         cd_db = cd.get("db")
         cfg.counterdefense.db      = _resolve(cd_db) if cd_db else None
+
+    # rbp / depolymerase
+    if raw.get("rbp"):
+        rb = raw["rbp"]
+        cfg.rbp.enabled = bool( rb.get("enabled", cfg.rbp.enabled))
+        cfg.rbp.evalue  = float(rb.get("evalue",  cfg.rbp.evalue))
+        rb_db = rb.get("hmm_db")
+        cfg.rbp.hmm_db  = _resolve(rb_db) if rb_db else None
 
     # therapeutic
     if raw.get("therapeutic"):

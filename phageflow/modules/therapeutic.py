@@ -1,4 +1,4 @@
-"""Module 11 — therapeutic suitability scorecard.
+"""Module 12 — therapeutic suitability scorecard.
 
 Synthesises the signals PhageFlow already computes (lifestyle, resistance,
 quality, taxonomy) into a single, auditable per-candidate verdict on whether a
@@ -40,7 +40,7 @@ from phageflow.utils.config import Config
 from phageflow.utils.logger import console, log_info, log_step, log_warn
 from phageflow.utils.tools import mkdirs
 
-STEP = "11_therapeutic"
+STEP = "12_therapeutic"
 
 _VERDICT_PASS   = "PASS"
 _VERDICT_REVIEW = "REVIEW"
@@ -73,7 +73,7 @@ def run(
 
     summary_tsv = rpt_dir / f"{candidate_id}_therapeutic_summary.tsv"
 
-    log_step(f"Module 11 — therapeutic suitability  [{candidate_id}]")
+    log_step(f"Module 12 — therapeutic suitability  [{candidate_id}]")
 
     tc = getattr(cfg, "therapeutic", None)
     if tc is not None and not getattr(tc, "enabled", True):
@@ -97,9 +97,11 @@ def run(
                    sample_id, candidate_id)
     cdef = _lookup(cfg.reports("10_counterdefense") / "counterdefense_aggregate.tsv",
                    sample_id, candidate_id)
+    rbp  = _lookup(cfg.reports("11_rbp") / "rbp_aggregate.tsv",
+                   sample_id, candidate_id)
     qual = _parse_header(genome)
 
-    row = _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef)
+    row = _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef, rbp)
 
     _write_summary(summary_tsv, row)
     _update_aggregate(cfg.reports(STEP) / "therapeutic_aggregate.tsv", row)
@@ -109,8 +111,9 @@ def run(
 
 # ── Scoring ─────────────────────────────────────────────────────────────────
 
-def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None) -> dict:
+def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None, rbp=None) -> dict:
     cdef = cdef or {}
+    rbp = rbp or {}
     tc = getattr(cfg, "therapeutic", None)
     min_comp        = float(getattr(tc, "min_completeness", 90.0))
     temperate_fails = bool(getattr(tc, "temperate_fails", True))
@@ -194,6 +197,12 @@ def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None) -> dic
             + " — may broaden host range"
         )
 
+    # ── RBP / depolymerase (informative; depolymerase is a positive trait) ───
+    n_rbp    = _int(rbp.get("n_rbp"))
+    n_depoly = _int(rbp.get("n_depolymerase"))
+    if n_depoly > 0:
+        notes.append(f"{n_depoly} depolymerase CDS — anti-capsule/biofilm activity")
+
     # ── Verdict ──────────────────────────────────────────────────────────────
     if fails:
         verdict = _VERDICT_FAIL
@@ -221,6 +230,8 @@ def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None) -> dic
         "n_acr":            str(n_acr),
         "n_defense":        str(n_defense),
         "n_counterdefense": str(n_cdef),
+        "n_rbp":            str(n_rbp),
+        "n_depolymerase":   str(n_depoly),
         "completeness":     "" if completeness is None else f"{completeness:.1f}",
         "genus":            genus,
         "reasons":          reasons,
@@ -294,7 +305,7 @@ _HEADERS = [
     "lifestyle", "lifestyle_gate", "amr_gate", "virulence_gate",
     "completeness_gate", "taxonomy_gate",
     "n_amr", "n_virulence", "n_toxin_antitoxin", "n_acr", "n_defense",
-    "n_counterdefense",
+    "n_counterdefense", "n_rbp", "n_depolymerase",
     "completeness", "genus", "reasons",
 ]
 

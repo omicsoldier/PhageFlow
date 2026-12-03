@@ -32,7 +32,8 @@
 | 08 | Lifestyle prediction | `lifestyle` | BACPHLIP · PhaTYP |
 | 09 | ICTV taxonomy | `taxonomy` | taxmyPHAGE |
 | 10 | Counter-defense arsenal | `counterdefense` | dbAPIS · HMMER |
-| 11 | Therapeutic scorecard | `therapeutic` | synthesis (no new tools) |
+| 11 | RBP & depolymerases | `rbp` | Phold/Pharokka signatures (+ optional HMMs) |
+| 12 | Therapeutic scorecard | `therapeutic` | synthesis (no new tools) |
 
 > Run end-to-end with `phageflow run`, or invoke any step on its own. Each step is
 > independently re-runnable (`--force`) and resumable (`--from-module`).
@@ -121,7 +122,8 @@ full methodology and parameters behind each.
     │    08   lifestyle     lytic vs temperate         BACPHLIP · PhaTYP
     │    09   taxonomy      ICTV genus / species       taxmyPHAGE
     │    10   counterdefense anti-defense arsenal      dbAPIS · HMMER
-    │    11   therapeutic   suitability verdict        synthesis → PASS/REVIEW/FAIL
+    │    11   rbp           RBPs + depolymerases       Phold/Pharokka signatures
+    │    12   therapeutic   suitability verdict        synthesis → PASS/REVIEW/FAIL
     ▼
   OUTPUT ·· annotated, biosafety-screened phage genomes + therapeutic scorecard
 ```
@@ -708,7 +710,38 @@ immunity.
 > A larger arsenal suggests a broader host range; confirm infectivity
 > experimentally (host-range assays).
 
-### Module 11: Therapeutic Suitability Scorecard
+### Module 11: Receptor-Binding Proteins & Depolymerases
+
+**Command**: `phageflow rbp` | **Tools**: none required (optional HMMER + PhageRBPdetect HMMs)
+
+The tip of the phage tail decides **which host it adsorbs to and how it breaches
+the surface** — the two most therapy-relevant structural traits:
+
+- **Receptor-binding proteins (RBPs)** — tail fibres, tailspikes, baseplate
+  components — set strain-level host specificity (Boeckaerts et al. 2022,
+  *Sci Rep* 12:1676).
+- **Depolymerases** — usually tailspike enzymes with a polysaccharide
+  lyase/hydrolase domain — degrade capsule, exopolysaccharide and biofilm, a
+  prized trait against encapsulated pathogens such as *Klebsiella pneumoniae*
+  (Latka et al. 2017; Pires et al. 2016).
+
+- Reuses the **structure-informed** annotations from Module 06 (Phold → Foldseek,
+  falling back to Pharokka) and classifies each CDS by protein-function
+  signature, so it needs **no new heavy dependency** and always runs once a
+  genome is annotated. Depolymerase calls require an unambiguous enzymatic
+  signature, or a weak enzymatic term fused to a tail/structural context, to
+  keep precision high.
+- An optional HMM set (e.g. PhageRBPdetect profiles) supplied via `rbp.hmm_db`
+  adds sequence-profile RBP evidence through `hmmsearch`; skipped silently when
+  absent.
+- Per-candidate `rbp_summary.tsv` + run-level `rbp_aggregate.tsv` (RBP /
+  depolymerase counts, `has_depolymerase`, loci). The depolymerase flag is
+  surfaced as a positive note in the therapeutic scorecard (Module 12).
+
+> Predictions from annotation; confirm depolymerase activity and host range with
+> capsule-degradation and host-range assays.
+
+### Module 12: Therapeutic Suitability Scorecard
 
 **Command**: `phageflow therapeutic` | **Tools**: none (synthesis of upstream results)
 
@@ -843,6 +876,16 @@ free of AMR/virulence, and a complete, placeable genome.
 
 ---
 
+### RBP & depolymerases (`rbp:`)
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `enabled` | true | Classify annotated proteins into RBPs + depolymerases |
+| `hmm_db` | — | Optional PhageRBPdetect-style HMM profiles (`.hmm` file/dir) |
+| `evalue` | 1e-5 | `hmmsearch` E-value threshold (HMM step only) |
+
+---
+
 ### Therapeutic scorecard (`therapeutic:`)
 
 | Parameter | Default | Description |
@@ -893,8 +936,9 @@ free of AMR/virulence, and a complete, placeable genome.
 │   │   └── {candidate_id}_toxin_antitoxin.tsv
 │   ├── 08_lifestyle/{sample}/{candidate_id}/  ← BACPHLIP / PhaTYP outputs
 │   ├── 09_taxonomy/{sample}/{candidate_id}/   ← taxmyPHAGE outputs
-│   └── 10_counterdefense/{sample}/{candidate_id}/ ← dbAPIS hmmsearch table + hits
-│   (Module 11 writes reports only — no results/ payload)
+│   ├── 10_counterdefense/{sample}/{candidate_id}/ ← dbAPIS hmmsearch table + hits
+│   └── 11_rbp/{sample}/{candidate_id}/        ← RBP/depolymerase detail + HMM table
+│   (Module 12 writes reports only — no results/ payload)
 └── reports/
     ├── pipeline_status.tsv                 ← per-sample/module progress (phageflow status)
     ├── provenance.tsv                      ← tool + database versions (reproducibility)
@@ -921,7 +965,10 @@ free of AMR/virulence, and a complete, placeable genome.
     ├── 10_counterdefense/
     │   ├── counterdefense_aggregate.tsv    ← anti-defense families + systems targeted
     │   └── {sample}/{candidate_id}/{candidate_id}_counterdefense_summary.tsv
-    └── 11_therapeutic/
+    ├── 11_rbp/
+    │   ├── rbp_aggregate.tsv               ← RBP + depolymerase counts, has_depolymerase
+    │   └── {sample}/{candidate_id}/{candidate_id}_rbp_summary.tsv
+    └── 12_therapeutic/
         ├── therapeutic_aggregate.tsv       ← PASS/REVIEW/FAIL verdict, all candidates
         └── {sample}/{candidate_id}/{candidate_id}_therapeutic_summary.tsv
 ```
@@ -939,7 +986,8 @@ free of AMR/virulence, and a complete, placeable genome.
 | `reports/08_lifestyle/lifestyle_aggregate.tsv` | Lytic/temperate calls + `temperate_flag` |
 | `reports/09_taxonomy/taxonomy_aggregate.tsv` | ICTV genus/species per candidate |
 | `reports/10_counterdefense/counterdefense_aggregate.tsv` | Anti-defense arsenal + host systems targeted |
-| `reports/11_therapeutic/therapeutic_aggregate.tsv` | **Therapeutic verdict (PASS/REVIEW/FAIL) + reasons** |
+| `reports/11_rbp/rbp_aggregate.tsv` | RBP + depolymerase counts, `has_depolymerase` |
+| `reports/12_therapeutic/therapeutic_aggregate.tsv` | **Therapeutic verdict (PASS/REVIEW/FAIL) + reasons** |
 | `reports/provenance.tsv` | Tool + database versions for the run |
 
 ---
@@ -961,6 +1009,7 @@ Commands:
   lifestyle     Lytic vs temperate prediction (BACPHLIP + PhaTYP)
   taxonomy      ICTV genus/species classification (taxmyPHAGE)
   counterdefense  Anti-defense arsenal prediction (dbAPIS + HMMER)
+  rbp           Receptor-binding proteins & depolymerases
   therapeutic   Therapeutic suitability scorecard (PASS/REVIEW/FAIL)
   run           Execute full pipeline for one or more samples
   download-databases  Download all reference databases + write user config
@@ -985,7 +1034,7 @@ Options (run only):
   --host-file        Local host FASTA or folder of FASTAs
   --from-module      Resume from module: qc|host-removal|assembly|coverage|
                      viral-id|quality|annotate|resistance|lifestyle|taxonomy|
-                     counterdefense|therapeutic
+                     counterdefense|rbp|therapeutic
 ```
 
 ---

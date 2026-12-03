@@ -16,7 +16,8 @@ Pipeline order
   08  lifestyle       : lytic vs temperate prediction per candidate
   09  taxonomy        : ICTV genus/species classification per candidate
   10  counterdefense  : anti-defense arsenal prediction (dbAPIS) per candidate
-  11  therapeutic     : therapeutic suitability scorecard (synthesis)
+  11  rbp             : receptor-binding proteins + depolymerases per candidate
+  12  therapeutic     : therapeutic suitability scorecard (synthesis)
 
 Resume support
 --------------
@@ -58,6 +59,7 @@ _MODULE_ORDER = [
     "lifestyle",
     "taxonomy",
     "counterdefense",
+    "rbp",
     "therapeutic",
 ]
 
@@ -295,7 +297,7 @@ def _run_sample(
     if not candidates:
         log_warn(f"  [{sample_id}] No annotation_ready candidates — skipping per-candidate modules")
         for module in ("annotate", "resistance", "lifestyle", "taxonomy",
-                       "counterdefense", "therapeutic"):
+                       "counterdefense", "rbp", "therapeutic"):
             if not _skip(module):
                 _status.mark(cfg.reports_dir, sample_id, module, "skipped",
                              notes="no annotation_ready candidates")
@@ -364,7 +366,17 @@ def _run_sample(
                 except Exception as e:
                     log_warn(f"  [counterdefense] {genome.stem}: {e} — continuing")
 
-    # ── 11 Therapeutic suitability scorecard (per candidate) ───────────────────
+    # ── 11 RBP + depolymerase detection (per candidate) ────────────────────────
+    if not _skip("rbp"):
+        from phageflow.modules.rbp import run as rbp_run
+        with _track("rbp", fatal=False):
+            for genome in candidates:
+                try:
+                    rbp_run(cfg, sample_id=sample_id, genome=genome, force=force)
+                except Exception as e:
+                    log_warn(f"  [rbp] {genome.stem}: {e} — continuing")
+
+    # ── 12 Therapeutic suitability scorecard (per candidate) ───────────────────
     if not _skip("therapeutic"):
         from phageflow.modules.therapeutic import run as ther_run
         with _track("therapeutic", fatal=False):

@@ -6,6 +6,20 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **receptor-binding proteins & depolymerases (Module 11)**: new `phageflow rbp`
+  command and pipeline stage that classifies the candidate's annotated proteins
+  into **RBPs** (tail fibres/spikes, baseplate — strain-level host specificity;
+  Boeckaerts et al. 2022) and **depolymerases** (capsule/biofilm-degrading
+  tailspike enzymes — a therapeutic trait against encapsulated pathogens such as
+  *Klebsiella*). Reuses the structure-informed Phold annotations (falling back to
+  Pharokka) with function-signature rules, so it needs **no new heavy
+  dependency** and always runs once a genome is annotated; depolymerase calls
+  require an unambiguous enzymatic signature (or a weak term in a tail/structural
+  context) to keep precision high. An optional PhageRBPdetect-style HMM set
+  (`rbp.hmm_db`) adds profile RBP evidence via `hmmsearch`. Runs after
+  `counterdefense`; `--from-module rbp` and the status tracker include it.
+  Outputs `reports/11_rbp/rbp_aggregate.tsv`, and `has_depolymerase` is surfaced
+  as a positive note in the therapeutic scorecard.
 - **counter-defense arsenal (Module 10)**: new `phageflow counterdefense` command
   and pipeline stage predicting the phage's **anti-defense** arsenal — the proteins
   it uses to neutralise host anti-phage systems (restriction-modification,
@@ -18,7 +32,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   never fatal. Runs after `taxonomy`; `--from-module counterdefense` and the
   status tracker include it. Outputs `reports/10_counterdefense/counterdefense_aggregate.tsv`,
   and the arsenal size is surfaced as a positive note in the therapeutic scorecard.
-- **therapeutic suitability scorecard (Module 11)**: new `phageflow therapeutic`
+- **therapeutic suitability scorecard (Module 12)**: new `phageflow therapeutic`
   command and final pipeline stage that synthesises the signals already computed
   (lifestyle, resistance, quality/CheckV completeness, taxonomy) into a single
   auditable **PASS / REVIEW / FAIL** verdict per candidate, with the reasons for
@@ -27,9 +41,9 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   complete, placeable genome. Adds **no new external tools or databases** (reads
   the run-level aggregates and the candidate FASTA header), so it always runs.
   Thresholds configurable under `therapeutic:` (`min_completeness`,
-  `temperate_fails`, `amr_fails`, `virulence_fails`). Runs last (after
-  `counterdefense`); `--from-module therapeutic` and the status tracker include
-  it. Outputs `reports/11_therapeutic/therapeutic_aggregate.tsv`.
+  `temperate_fails`, `amr_fails`, `virulence_fails`). Runs last (after `rbp`);
+  `--from-module therapeutic` and the status tracker include it. Outputs
+  `reports/12_therapeutic/therapeutic_aggregate.tsv`.
 - **taxonomy (Module 09)**: new `phageflow taxonomy` command and pipeline stage
   assigning each dsDNA candidate to ICTV **genus/species** with taxmyPHAGE
   (Millard et al. 2025) — complementing geNomad's lenient family-level call. Runs

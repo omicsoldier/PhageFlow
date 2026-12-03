@@ -148,7 +148,17 @@ counterdefense:
   evalue: 1.0e-5          # hmmsearch reporting E-value threshold
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 11 — therapeutic suitability scorecard (synthesis; no new tools)
+# Module 11 — receptor-binding proteins & depolymerases (host range / anti-capsule)
+# ─────────────────────────────────────────────────────────────────────────────
+rbp:
+  enabled: true           # classify annotated proteins into RBPs + depolymerases
+                          # (reuses Phold/Pharokka annotations; no new heavy dep)
+  hmm_db:                 # optional PhageRBPdetect-style HMM profiles (hmmsearch)
+                          # (Boeckaerts et al. 2022). Adds profile RBP evidence.
+  evalue: 1.0e-5          # hmmsearch reporting E-value threshold (HMM step only)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 12 — therapeutic suitability scorecard (synthesis; no new tools)
 # ─────────────────────────────────────────────────────────────────────────────
 therapeutic:
   enabled: true           # combine lifestyle + resistance + quality + taxonomy

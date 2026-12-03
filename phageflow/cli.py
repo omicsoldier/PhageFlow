@@ -367,6 +367,7 @@ def cli():
       lifestyle       Lytic vs temperate prediction (BACPHLIP + PhaTYP)
       taxonomy        ICTV genus/species classification (taxmyPHAGE)
       counterdefense  Anti-defense arsenal prediction (dbAPIS)
+      rbp             Receptor-binding proteins & depolymerases
       therapeutic     Therapeutic suitability scorecard (synthesis)
 
     \b
@@ -631,7 +632,7 @@ def _sample_id_from_genome_path(genome: str) -> str:
     type=click.Choice(
         ["qc", "host-removal", "assembly", "coverage", "viral-id",
          "quality", "annotate", "resistance", "lifestyle", "taxonomy",
-         "counterdefense", "therapeutic"],
+         "counterdefense", "rbp", "therapeutic"],
         case_sensitive=False,
     ),
     help="Resume pipeline from this module (skip earlier steps).",
@@ -839,6 +840,34 @@ def cmd_counterdefense(config, workdir, output_dir, reports_dir, threads, force,
     if not sample_id:
         log_info(f"  sample-id : {sid}  (inferred from path)")
     from phageflow.modules.counterdefense import run
+    run(cfg, sample_id=sid, genome=Path(genome), force=force)
+
+
+# ---------------------------------------------------------------------------
+# rbp
+# ---------------------------------------------------------------------------
+@cli.command("rbp")
+@common_options
+@click.option("--sample-id", default=None,
+              help="Sample identifier (derived from --genome path when omitted).")
+@click.option(
+    "--genome", required=True, type=click.Path(exists=True),
+    help="Candidate genome FASTA (annotation_ready/phages/*.fasta).",
+)
+def cmd_rbp(config, workdir, output_dir, reports_dir, threads, force, project,
+            sample_id, genome):
+    """Detect receptor-binding proteins and depolymerases (host range / anti-capsule).
+
+    Classifies the candidate's annotated proteins (Phold, falling back to
+    Pharokka) into RBPs (tail fibres/spikes, baseplate) and depolymerases
+    (capsule/biofilm-degrading enzymes). Run annotate first. An optional
+    PhageRBPdetect-style HMM set (rbp.hmm_db) adds profile evidence.
+    """
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    sid = sample_id or _sample_id_from_genome_path(genome)
+    if not sample_id:
+        log_info(f"  sample-id : {sid}  (inferred from path)")
+    from phageflow.modules.rbp import run
     run(cfg, sample_id=sid, genome=Path(genome), force=force)
 
 
