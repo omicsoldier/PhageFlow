@@ -31,7 +31,8 @@
 | 07 | Resistance & biosafety | `resistance` | CARD · VFDB · DefenseFinder |
 | 08 | Lifestyle prediction | `lifestyle` | BACPHLIP · PhaTYP |
 | 09 | ICTV taxonomy | `taxonomy` | taxmyPHAGE |
-| 10 | Therapeutic scorecard | `therapeutic` | synthesis (no new tools) |
+| 10 | Counter-defense arsenal | `counterdefense` | dbAPIS · HMMER |
+| 11 | Therapeutic scorecard | `therapeutic` | synthesis (no new tools) |
 
 > Run end-to-end with `phageflow run`, or invoke any step on its own. Each step is
 > independently re-runnable (`--force`) and resumable (`--from-module`).
@@ -119,7 +120,8 @@ full methodology and parameters behind each.
     │    07   resistance    AMR · virulence · defense   → biosafety_flag
     │    08   lifestyle     lytic vs temperate         BACPHLIP · PhaTYP
     │    09   taxonomy      ICTV genus / species       taxmyPHAGE
-    │    10   therapeutic   suitability verdict        synthesis → PASS/REVIEW/FAIL
+    │    10   counterdefense anti-defense arsenal      dbAPIS · HMMER
+    │    11   therapeutic   suitability verdict        synthesis → PASS/REVIEW/FAIL
     ▼
   OUTPUT ·· annotated, biosafety-screened phage genomes + therapeutic scorecard
 ```
@@ -678,7 +680,35 @@ reference set — the resolution expected for genome deposition and publication.
 - Per-candidate `taxonomy_summary.tsv` + run-level `taxonomy_aggregate.tsv`
   (realm → species, full classification, message).
 
-### Module 10: Therapeutic Suitability Scorecard
+### Module 10: Counter-Defense Arsenal (anti-defense)
+
+**Command**: `phageflow counterdefense` | **Tools**: HMMER (`hmmsearch`) + dbAPIS (optional)
+
+Bacteria defend themselves with an expanding set of anti-phage systems
+(restriction-modification, CRISPR-Cas, BREX, CBASS, Pycsar, Thoeris, Gabija …);
+phages carry **anti-defense** proteins that neutralise them. The arsenal a phage
+encodes is a direct predictor of **which hosts it can productively infect** — a
+first-order question for therapy. Where Module 07 screens for traits that make a
+phage *unsafe*, this module screens for its *offensive* capability against host
+immunity.
+
+- Searches the candidate's predicted proteins (Pharokka `.faa` from Module 06)
+  against the **dbAPIS** anti-prokaryotic immune-system families with
+  `hmmsearch` (Yan et al. 2024, *Nucleic Acids Res* 52:D419).
+- Reports, per candidate, the anti-defense families present and — when the
+  dbAPIS family metadata is available next to the HMM file — the host immune
+  systems each one antagonises.
+- Optional and **auto-skipped** when `hmmsearch` is absent or no dbAPIS database
+  is configured (`counterdefense.db`). Download dbAPIS from
+  <https://bcb.unl.edu/dbAPIS>. Never fails the pipeline.
+- Per-candidate `counterdefense_summary.tsv` + run-level
+  `counterdefense_aggregate.tsv` (families, systems targeted). The arsenal size
+  is surfaced as a positive note in the therapeutic scorecard (Module 11).
+
+> A larger arsenal suggests a broader host range; confirm infectivity
+> experimentally (host-range assays).
+
+### Module 11: Therapeutic Suitability Scorecard
 
 **Command**: `phageflow therapeutic` | **Tools**: none (synthesis of upstream results)
 
@@ -803,6 +833,16 @@ free of AMR/virulence, and a complete, placeable genome.
 
 ---
 
+### Counter-defense (`counterdefense:`)
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `enabled` | true | Screen proteins vs dbAPIS anti-defense families |
+| `db` | — | dbAPIS HMM profiles (`.hmm` file or directory) |
+| `evalue` | 1e-5 | `hmmsearch` reporting E-value threshold |
+
+---
+
 ### Therapeutic scorecard (`therapeutic:`)
 
 | Parameter | Default | Description |
@@ -852,8 +892,9 @@ free of AMR/virulence, and a complete, placeable genome.
 │   │   ├── {candidate_id}_defense.tsv
 │   │   └── {candidate_id}_toxin_antitoxin.tsv
 │   ├── 08_lifestyle/{sample}/{candidate_id}/  ← BACPHLIP / PhaTYP outputs
-│   └── 09_taxonomy/{sample}/{candidate_id}/   ← taxmyPHAGE outputs
-│   (Module 10 writes reports only — no results/ payload)
+│   ├── 09_taxonomy/{sample}/{candidate_id}/   ← taxmyPHAGE outputs
+│   └── 10_counterdefense/{sample}/{candidate_id}/ ← dbAPIS hmmsearch table + hits
+│   (Module 11 writes reports only — no results/ payload)
 └── reports/
     ├── pipeline_status.tsv                 ← per-sample/module progress (phageflow status)
     ├── provenance.tsv                      ← tool + database versions (reproducibility)
@@ -877,7 +918,10 @@ free of AMR/virulence, and a complete, placeable genome.
     ├── 09_taxonomy/
     │   ├── taxonomy_aggregate.tsv          ← ICTV genus/species, all candidates
     │   └── {sample}/{candidate_id}/{candidate_id}_taxonomy_summary.tsv
-    └── 10_therapeutic/
+    ├── 10_counterdefense/
+    │   ├── counterdefense_aggregate.tsv    ← anti-defense families + systems targeted
+    │   └── {sample}/{candidate_id}/{candidate_id}_counterdefense_summary.tsv
+    └── 11_therapeutic/
         ├── therapeutic_aggregate.tsv       ← PASS/REVIEW/FAIL verdict, all candidates
         └── {sample}/{candidate_id}/{candidate_id}_therapeutic_summary.tsv
 ```
@@ -894,7 +938,8 @@ free of AMR/virulence, and a complete, placeable genome.
 | `reports/07_resistance/resistance_aggregate.tsv` | Biosafety summary all candidates |
 | `reports/08_lifestyle/lifestyle_aggregate.tsv` | Lytic/temperate calls + `temperate_flag` |
 | `reports/09_taxonomy/taxonomy_aggregate.tsv` | ICTV genus/species per candidate |
-| `reports/10_therapeutic/therapeutic_aggregate.tsv` | **Therapeutic verdict (PASS/REVIEW/FAIL) + reasons** |
+| `reports/10_counterdefense/counterdefense_aggregate.tsv` | Anti-defense arsenal + host systems targeted |
+| `reports/11_therapeutic/therapeutic_aggregate.tsv` | **Therapeutic verdict (PASS/REVIEW/FAIL) + reasons** |
 | `reports/provenance.tsv` | Tool + database versions for the run |
 
 ---
@@ -915,6 +960,7 @@ Commands:
   resistance    AMR + virulence + ACR + defense screening
   lifestyle     Lytic vs temperate prediction (BACPHLIP + PhaTYP)
   taxonomy      ICTV genus/species classification (taxmyPHAGE)
+  counterdefense  Anti-defense arsenal prediction (dbAPIS + HMMER)
   therapeutic   Therapeutic suitability scorecard (PASS/REVIEW/FAIL)
   run           Execute full pipeline for one or more samples
   download-databases  Download all reference databases + write user config
@@ -939,7 +985,7 @@ Options (run only):
   --host-file        Local host FASTA or folder of FASTAs
   --from-module      Resume from module: qc|host-removal|assembly|coverage|
                      viral-id|quality|annotate|resistance|lifestyle|taxonomy|
-                     therapeutic
+                     counterdefense|therapeutic
 ```
 
 ---

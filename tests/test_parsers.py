@@ -446,8 +446,9 @@ def _score(**kw):
                           "n_acr": "0", "n_defense": "0"})
     tax  = kw.get("tax", {"status": "classified", "genus": "Tequatrovirus"})
     qual = kw.get("qual", {"completeness": 99.0})
+    cdef = kw.get("cdef", {})
     cfg  = kw.get("cfg", Config())
-    return therapeutic._score(cfg, "S1", "cand", life, res, tax, qual)
+    return therapeutic._score(cfg, "S1", "cand", life, res, tax, qual, cdef)
 
 
 def test_therapeutic_verdict_pass():
@@ -485,3 +486,82 @@ def test_therapeutic_temperate_not_disqualifying_when_configured():
     r = _score(cfg=cfg, life={"final_call": "temperate", "temperate_flag": "YES"})
     # Temperate no longer a hard fail → downgraded to REVIEW
     assert r["verdict"] == "REVIEW"
+
+
+def test_therapeutic_counterdefense_note_is_informative_not_gating():
+    # A clean PASS candidate with anti-defense hits stays PASS, but the arsenal
+    # is surfaced in the reasons as a positive note.
+    r = _score(cdef={"n_anti_defense": "3", "systems_targeted": "CRISPR-Cas; RM"})
+    assert r["verdict"] == "PASS"
+    assert r["n_counterdefense"] == "3"
+    assert "anti-defense" in r["reasons"] and "host range" in r["reasons"]
+
+
+# ── counter-defense (dbAPIS) ───────────────────────────────────────────────
+
+def test_counterdefense_parse_tblout_best_hit_per_protein(tmp_path: Path):
+    from phageflow.modules import counterdefense
+    tbl = tmp_path / "hits.tbl"
+    tbl.write_text(
+        "# target name  acc  query name  acc ...\n"
+        "P1  -  AcrIIA4  APIS1  1e-30  120.0  0.1\n"
+        "P1  -  AcrIIA2  APIS2  1e-10   60.0  0.1\n"
+        "P2  -  ArdA     APIS3  1e-20   90.0  0.1\n"
+    )
+    hits = counterdefense._parse_tblout(tbl, {"AcrIIA4": "CRISPR-Cas"})
+    assert len(hits) == 2
+    by = {h["protein"]: h for h in hits}
+    assert by["P1"]["family"] == "AcrIIA4"               # lowest E-value wins
+    assert by["P1"]["immune_system"] == "CRISPR-Cas"
+    assert by["P2"]["immune_system"] == ""               # unmapped family → blank
+    assert hits[0]["evalue"] <= hits[1]["evalue"]        # sorted
+
+
+def test_counterdefense_summarise_counts_unique():
+    from phageflow.modules import counterdefense
+    hits = [
+        {"protein": "P1", "family": "AcrIIA4", "immune_system": "CRISPR-Cas", "evalue": 1e-30, "score": 1},
+        {"protein": "P2", "family": "ArdA", "immune_system": "RM", "evalue": 1e-20, "score": 1},
+    ]
+    row = counterdefense._summarise("S1", "cand", hits)
+    assert row["n_anti_defense"] == "2" and row["n_families"] == "2"
+    assert "CRISPR-Cas" in row["systems_targeted"] and "RM" in row["systems_targeted"]
+
+
+def test_counterdefense_resolve_hmm(tmp_path: Path):
+    from phageflow.modules import counterdefense
+    assert counterdefense._resolve_hmm(None) is None
+    d = tmp_path / "db"
+    d.mkdir()
+    (d / "dbAPIS.hmm").write_text("HMMER3/f\n")
+    assert counterdefense._resolve_hmm(d) == d / "dbAPIS.hmm"
+    assert counterdefense._resolve_hmm(d / "dbAPIS.hmm") == d / "dbAPIS.hmm"
+    assert counterdefense._resolve_hmm(tmp_path / "missing") is None
+
+
+def test_counterdefense_load_family_map(tmp_path: Path):
+    from phageflow.modules import counterdefense
+    d = tmp_path / "db"
+    d.mkdir()
+    hmm = d / "dbAPIS.hmm"
+    hmm.write_text("x")
+    (d / "family_info.tsv").write_text(
+        "family\timmune_system\nAcrIIA4\tCRISPR-Cas\nArdA\tRestriction-modification\n")
+    m = counterdefense._load_family_map(hmm)
+    assert m["AcrIIA4"] == "CRISPR-Cas"
+    assert m["ArdA"] == "Restriction-modification"
+
+
+def test_counterdefense_skips_without_tool(tmp_path: Path, monkeypatch):
+    from phageflow.modules import counterdefense
+    from phageflow.utils.config import Config
+    monkeypatch.setattr(counterdefense, "check_tool", lambda name: False)
+    cfg = Config()
+    cfg._output_dir = tmp_path / "o"
+    cfg._reports_dir = tmp_path / "o" / "reports"
+    g = tmp_path / "cand.fasta"
+    g.write_text(">cand\nACGT\n")
+    out = counterdefense.run(cfg, sample_id="S1", genome=g, force=True)
+    import csv as _csv
+    r = list(_csv.DictReader(open(out), delimiter="\t"))[0]
+    assert r["status"] == "no_hmmsearch" and r["n_anti_defense"] == "0"

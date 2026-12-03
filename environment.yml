@@ -59,6 +59,9 @@ dependencies:
   # ── Module 09 — ICTV taxonomy ────────────────────────────────────────────────
   - taxmyphage>=0.3       # genus/species per ICTV (Millard 2025); needs `taxmyphage install`
 
+  # ── Module 10 — Counter-defense (anti-defense) arsenal ───────────────────────
+  - hmmer>=3.3            # hmmsearch vs dbAPIS; needs dbAPIS DB (bcb.unl.edu/dbAPIS)
+
   # ── PhageFlow ─────────────────────────────────────────────────────────────────
   - pip:
     - -e ".[dev]"

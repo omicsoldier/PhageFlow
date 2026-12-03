@@ -15,7 +15,8 @@ Pipeline order
   07  resistance      : AMR + virulence + ACR + defense screening
   08  lifestyle       : lytic vs temperate prediction per candidate
   09  taxonomy        : ICTV genus/species classification per candidate
-  10  therapeutic     : therapeutic suitability scorecard (synthesis)
+  10  counterdefense  : anti-defense arsenal prediction (dbAPIS) per candidate
+  11  therapeutic     : therapeutic suitability scorecard (synthesis)
 
 Resume support
 --------------
@@ -56,6 +57,7 @@ _MODULE_ORDER = [
     "resistance",
     "lifestyle",
     "taxonomy",
+    "counterdefense",
     "therapeutic",
 ]
 
@@ -292,7 +294,8 @@ def _run_sample(
     candidates = sorted(ann_ready.glob("*.fasta")) if ann_ready.exists() else []
     if not candidates:
         log_warn(f"  [{sample_id}] No annotation_ready candidates — skipping per-candidate modules")
-        for module in ("annotate", "resistance", "lifestyle", "taxonomy", "therapeutic"):
+        for module in ("annotate", "resistance", "lifestyle", "taxonomy",
+                       "counterdefense", "therapeutic"):
             if not _skip(module):
                 _status.mark(cfg.reports_dir, sample_id, module, "skipped",
                              notes="no annotation_ready candidates")
@@ -351,7 +354,17 @@ def _run_sample(
                 except Exception as e:
                     log_warn(f"  [taxonomy] {genome.stem}: {e} — continuing")
 
-    # ── 10 Therapeutic suitability scorecard (per candidate) ───────────────────
+    # ── 10 Counter-defense arsenal (per candidate) ─────────────────────────────
+    if not _skip("counterdefense"):
+        from phageflow.modules.counterdefense import run as cdef_run
+        with _track("counterdefense", fatal=False):
+            for genome in candidates:
+                try:
+                    cdef_run(cfg, sample_id=sample_id, genome=genome, force=force)
+                except Exception as e:
+                    log_warn(f"  [counterdefense] {genome.stem}: {e} — continuing")
+
+    # ── 11 Therapeutic suitability scorecard (per candidate) ───────────────────
     if not _skip("therapeutic"):
         from phageflow.modules.therapeutic import run as ther_run
         with _track("therapeutic", fatal=False):

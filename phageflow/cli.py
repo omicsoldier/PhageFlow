@@ -366,6 +366,7 @@ def cli():
       resistance      AMR / virulence / anti-CRISPR / defense screening
       lifestyle       Lytic vs temperate prediction (BACPHLIP + PhaTYP)
       taxonomy        ICTV genus/species classification (taxmyPHAGE)
+      counterdefense  Anti-defense arsenal prediction (dbAPIS)
       therapeutic     Therapeutic suitability scorecard (synthesis)
 
     \b
@@ -630,7 +631,7 @@ def _sample_id_from_genome_path(genome: str) -> str:
     type=click.Choice(
         ["qc", "host-removal", "assembly", "coverage", "viral-id",
          "quality", "annotate", "resistance", "lifestyle", "taxonomy",
-         "therapeutic"],
+         "counterdefense", "therapeutic"],
         case_sensitive=False,
     ),
     help="Resume pipeline from this module (skip earlier steps).",
@@ -811,6 +812,33 @@ def cmd_taxonomy(config, workdir, output_dir, reports_dir, threads, force, proje
     if not sample_id:
         log_info(f"  sample-id : {sid}  (inferred from path)")
     from phageflow.modules.taxonomy import run
+    run(cfg, sample_id=sid, genome=Path(genome), force=force)
+
+
+# ---------------------------------------------------------------------------
+# counterdefense
+# ---------------------------------------------------------------------------
+@cli.command("counterdefense")
+@common_options
+@click.option("--sample-id", default=None,
+              help="Sample identifier (derived from --genome path when omitted).")
+@click.option(
+    "--genome", required=True, type=click.Path(exists=True),
+    help="Candidate genome FASTA (annotation_ready/phages/*.fasta).",
+)
+def cmd_counterdefense(config, workdir, output_dir, reports_dir, threads, force, project,
+                       sample_id, genome):
+    """Predict the anti-defense (counter-defense) arsenal with dbAPIS (HMMER).
+
+    Screens the candidate's predicted proteins against the dbAPIS anti-prokaryotic
+    immune-system families to report which host defenses the phage can counter.
+    Requires hmmsearch and a configured dbAPIS database; auto-skips otherwise.
+    """
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    sid = sample_id or _sample_id_from_genome_path(genome)
+    if not sample_id:
+        log_info(f"  sample-id : {sid}  (inferred from path)")
+    from phageflow.modules.counterdefense import run
     run(cfg, sample_id=sid, genome=Path(genome), force=force)
 
 

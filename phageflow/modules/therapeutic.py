@@ -1,4 +1,4 @@
-"""Module 10 — therapeutic suitability scorecard.
+"""Module 11 — therapeutic suitability scorecard.
 
 Synthesises the signals PhageFlow already computes (lifestyle, resistance,
 quality, taxonomy) into a single, auditable per-candidate verdict on whether a
@@ -40,7 +40,7 @@ from phageflow.utils.config import Config
 from phageflow.utils.logger import console, log_info, log_step, log_warn
 from phageflow.utils.tools import mkdirs
 
-STEP = "10_therapeutic"
+STEP = "11_therapeutic"
 
 _VERDICT_PASS   = "PASS"
 _VERDICT_REVIEW = "REVIEW"
@@ -73,7 +73,7 @@ def run(
 
     summary_tsv = rpt_dir / f"{candidate_id}_therapeutic_summary.tsv"
 
-    log_step(f"Module 10 — therapeutic suitability  [{candidate_id}]")
+    log_step(f"Module 11 — therapeutic suitability  [{candidate_id}]")
 
     tc = getattr(cfg, "therapeutic", None)
     if tc is not None and not getattr(tc, "enabled", True):
@@ -95,9 +95,11 @@ def run(
                    sample_id, candidate_id)
     tax  = _lookup(cfg.reports("09_taxonomy") / "taxonomy_aggregate.tsv",
                    sample_id, candidate_id)
+    cdef = _lookup(cfg.reports("10_counterdefense") / "counterdefense_aggregate.tsv",
+                   sample_id, candidate_id)
     qual = _parse_header(genome)
 
-    row = _score(cfg, sample_id, candidate_id, life, res, tax, qual)
+    row = _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef)
 
     _write_summary(summary_tsv, row)
     _update_aggregate(cfg.reports(STEP) / "therapeutic_aggregate.tsv", row)
@@ -107,7 +109,8 @@ def run(
 
 # ── Scoring ─────────────────────────────────────────────────────────────────
 
-def _score(cfg, sample_id, candidate_id, life, res, tax, qual) -> dict:
+def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None) -> dict:
+    cdef = cdef or {}
     tc = getattr(cfg, "therapeutic", None)
     min_comp        = float(getattr(tc, "min_completeness", 90.0))
     temperate_fails = bool(getattr(tc, "temperate_fails", True))
@@ -180,6 +183,17 @@ def _score(cfg, sample_id, candidate_id, life, res, tax, qual) -> dict:
         tax_gate = "review"
         cautions.append("taxonomically unclassified (possible novel phage)")
 
+    # ── Counter-defense arsenal (informative, not a gate) ────────────────────
+    n_cdef   = _int(cdef.get("n_anti_defense"))
+    cdef_sys = (cdef.get("systems_targeted") or "").strip()
+    notes: list[str] = []
+    if n_cdef > 0:
+        notes.append(
+            f"{n_cdef} anti-defense protein(s)"
+            + (f" vs {cdef_sys}" if cdef_sys else "")
+            + " — may broaden host range"
+        )
+
     # ── Verdict ──────────────────────────────────────────────────────────────
     if fails:
         verdict = _VERDICT_FAIL
@@ -188,7 +202,7 @@ def _score(cfg, sample_id, candidate_id, life, res, tax, qual) -> dict:
     else:
         verdict = _VERDICT_PASS
 
-    reasons = "; ".join(fails + cautions) if (fails or cautions) \
+    reasons = "; ".join(fails + cautions + notes) if (fails or cautions or notes) \
         else "strictly lytic, no AMR/virulence, genome complete"
 
     return {
@@ -206,6 +220,7 @@ def _score(cfg, sample_id, candidate_id, life, res, tax, qual) -> dict:
         "n_toxin_antitoxin": str(n_ta),
         "n_acr":            str(n_acr),
         "n_defense":        str(n_defense),
+        "n_counterdefense": str(n_cdef),
         "completeness":     "" if completeness is None else f"{completeness:.1f}",
         "genus":            genus,
         "reasons":          reasons,
@@ -279,6 +294,7 @@ _HEADERS = [
     "lifestyle", "lifestyle_gate", "amr_gate", "virulence_gate",
     "completeness_gate", "taxonomy_gate",
     "n_amr", "n_virulence", "n_toxin_antitoxin", "n_acr", "n_defense",
+    "n_counterdefense",
     "completeness", "genus", "reasons",
 ]
 

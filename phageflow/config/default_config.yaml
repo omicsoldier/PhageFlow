@@ -136,7 +136,19 @@ taxonomy:
   db:                     # taxmyPHAGE database directory (taxmyphage install)
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 10 — therapeutic suitability scorecard (synthesis; no new tools)
+# Module 10 — anti-defense (counter-defense) arsenal prediction
+# ─────────────────────────────────────────────────────────────────────────────
+counterdefense:
+  enabled: true           # screen proteins vs dbAPIS anti-defense families
+                          # (Yan et al. 2024, NAR 52:D419). Predicts which host
+                          # immune systems the phage can counter.
+  db:                     # dbAPIS HMM profiles (.hmm file or dir). Download from
+                          # https://bcb.unl.edu/dbAPIS . Auto-skips if unset or
+                          # if hmmsearch (HMMER) is not installed.
+  evalue: 1.0e-5          # hmmsearch reporting E-value threshold
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 11 — therapeutic suitability scorecard (synthesis; no new tools)
 # ─────────────────────────────────────────────────────────────────────────────
 therapeutic:
   enabled: true           # combine lifestyle + resistance + quality + taxonomy

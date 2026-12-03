@@ -46,6 +46,7 @@ _TOOLS: list[tuple[str, tuple[str, ...]]] = [
     ("bacphlip",    ("--version",)),
     ("phabox2",     ("--version",)),
     ("taxmyphage",  ("--version",)),
+    ("hmmsearch",   ("-h",)),           # HMMER — dbAPIS counter-defense search
 ]
 
 _HEADERS = ["category", "name", "value"]
@@ -103,6 +104,11 @@ def collect(cfg) -> list[dict]:
     tax_db = getattr(tc, "db", None) if tc is not None else None
     if tax_db:
         add("database", "taxmyphage", f"{tax_db} ({_db_version(Path(tax_db))})")
+
+    cd = getattr(cfg, "counterdefense", None)
+    cd_db = getattr(cd, "db", None) if cd is not None else None
+    if cd_db:
+        add("database", "dbapis", f"{cd_db} ({_db_version(Path(cd_db))})")
 
     return rows
 

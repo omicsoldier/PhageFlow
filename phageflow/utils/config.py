@@ -115,8 +115,16 @@ class LifestyleConfig:
 
 
 @dataclass
+class CounterDefenseConfig:
+    # Module 10 — anti-defense (counter-defense) arsenal prediction
+    enabled: bool           = True
+    db:      Optional[Path] = None    # dbAPIS HMM profiles (.hmm file or directory)
+    evalue:  float          = 1e-5    # hmmsearch reporting E-value threshold
+
+
+@dataclass
 class TherapeuticConfig:
-    # Module 10 — therapeutic suitability scorecard (pure synthesis, no new tools)
+    # Module 11 — therapeutic suitability scorecard (pure synthesis, no new tools)
     enabled:          bool  = True
     min_completeness: float = 90.0   # CheckV completeness (%) required for a PASS
     temperate_fails:  bool  = True   # temperate / lysogenic genome → unsuitable
@@ -171,6 +179,7 @@ class Config:
     annotate:     AnnotateConfig    = field(default_factory=AnnotateConfig)
     lifestyle:    LifestyleConfig   = field(default_factory=LifestyleConfig)
     taxonomy:     TaxonomyConfig    = field(default_factory=TaxonomyConfig)
+    counterdefense: CounterDefenseConfig = field(default_factory=CounterDefenseConfig)
     therapeutic:  TherapeuticConfig = field(default_factory=TherapeuticConfig)
 
     # ------------------------------------------------------------------
@@ -406,6 +415,14 @@ def load_config(
         cfg.taxonomy.taxmyphage = bool(tx.get("taxmyphage", cfg.taxonomy.taxmyphage))
         tax_db = tx.get("db")
         cfg.taxonomy.db         = _resolve(tax_db) if tax_db else None
+
+    # counter-defense
+    if raw.get("counterdefense"):
+        cd = raw["counterdefense"]
+        cfg.counterdefense.enabled = bool( cd.get("enabled", cfg.counterdefense.enabled))
+        cfg.counterdefense.evalue  = float(cd.get("evalue",  cfg.counterdefense.evalue))
+        cd_db = cd.get("db")
+        cfg.counterdefense.db      = _resolve(cd_db) if cd_db else None
 
     # therapeutic
     if raw.get("therapeutic"):
