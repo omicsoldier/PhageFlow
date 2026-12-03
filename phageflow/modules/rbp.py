@@ -1,4 +1,4 @@
-"""Module 11 — receptor-binding proteins (RBPs) and depolymerases.
+"""Module 12 — receptor-binding proteins (RBPs) and depolymerases.
 
 The proteins at the tip of the phage tail decide **which host it adsorbs to and
 how it breaches the cell surface**, so they are central to host-range and
@@ -35,7 +35,7 @@ from phageflow.utils.logger import console, log_info, log_ok, log_step, log_warn
 from phageflow.utils.tools import check_tool, mkdirs, resolve_hmm, run_silent
 from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
 
-STEP = "11_rbp"
+STEP = "12_rbp"
 
 # ── Function-signature vocabularies ────────────────────────────────────────────
 # Matched case-insensitively as substrings of the annotated product string.
@@ -87,7 +87,7 @@ def run(
     summary_tsv = rpt_dir / f"{candidate_id}_rbp_summary.tsv"
     log_f       = rpt_dir / f"{candidate_id}_rbp.log"
 
-    log_step(f"Module 11 — RBP + depolymerase  [{candidate_id}]")
+    log_step(f"Module 12 — RBP + depolymerase  [{candidate_id}]")
 
     rc = getattr(cfg, "rbp", None)
     if rc is not None and not getattr(rc, "enabled", True):
@@ -99,9 +99,9 @@ def run(
         return summary_tsv
 
     # ── Locate annotation (Phold preferred, Pharokka fallback) ───────────────
-    ann_dir = cfg.results("06_annotation") / sample_id / candidate_id
+    ann_dir = cfg.results("07_annotation") / sample_id / candidate_id
     if not ann_dir.exists():
-        legacy = cfg.results("06_annotation") / candidate_id
+        legacy = cfg.results("07_annotation") / candidate_id
         if legacy.exists():
             ann_dir = legacy
     if not ann_dir.exists():

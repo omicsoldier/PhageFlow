@@ -68,7 +68,7 @@ assembly:
   iterative_refinement: false   # run assembly-refine separately after quality
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 04 — Viral identification (geNomad)
+# Module 05 — Viral identification (geNomad)
 # ─────────────────────────────────────────────────────────────────────────────
 genomad:
   min_score: 0.7
@@ -88,7 +88,7 @@ genomad:
                                # set false only for lysogeny-focused analyses
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 05 — Genome quality and selection (CheckV)
+# Module 06 — Genome quality and selection (CheckV)
 # ─────────────────────────────────────────────────────────────────────────────
 checkv:
   min_completeness: 50
@@ -103,7 +103,7 @@ checkv:
   max_genome_copies: 1.5
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 06 — Annotation (Pharokka → Phold → Phynteny)
+# Module 07 — Annotation (Pharokka → Phold → Phynteny)
 # ─────────────────────────────────────────────────────────────────────────────
 annotate:
   phold_gpu: true
@@ -117,7 +117,7 @@ annotate:
   phynteny_model:         # optional model dir (phynteny install-models)
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 08 — Lifestyle prediction (lytic vs temperate)
+# Module 09 — Lifestyle prediction (lytic vs temperate)
 # ─────────────────────────────────────────────────────────────────────────────
 lifestyle:
   bacphlip: true          # BACPHLIP — HMMER/RandomForest on complete genomes
@@ -128,7 +128,7 @@ lifestyle:
   min_confidence: 0.5     # probability threshold for a high-confidence call
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 09 — ICTV taxonomy (taxmyPHAGE; dsDNA phages)
+# Module 10 — ICTV taxonomy (taxmyPHAGE; dsDNA phages)
 # ─────────────────────────────────────────────────────────────────────────────
 taxonomy:
   taxmyphage: true        # genus/species assignment per ICTV thresholds
@@ -136,7 +136,7 @@ taxonomy:
   db:                     # taxmyPHAGE database directory (taxmyphage install)
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 10 — anti-defense (counter-defense) arsenal prediction
+# Module 11 — anti-defense (counter-defense) arsenal prediction
 # ─────────────────────────────────────────────────────────────────────────────
 counterdefense:
   enabled: true           # screen proteins vs dbAPIS anti-defense families
@@ -148,7 +148,7 @@ counterdefense:
   evalue: 1.0e-5          # hmmsearch reporting E-value threshold
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 11 — receptor-binding proteins & depolymerases (host range / anti-capsule)
+# Module 12 — receptor-binding proteins & depolymerases (host range / anti-capsule)
 # ─────────────────────────────────────────────────────────────────────────────
 rbp:
   enabled: true           # classify annotated proteins into RBPs + depolymerases
@@ -158,7 +158,7 @@ rbp:
   evalue: 1.0e-5          # hmmsearch reporting E-value threshold (HMM step only)
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 12 — therapeutic suitability scorecard (synthesis; no new tools)
+# Module 14 — therapeutic suitability scorecard (synthesis; no new tools)
 # ─────────────────────────────────────────────────────────────────────────────
 therapeutic:
   enabled: true           # combine lifestyle + resistance + quality + taxonomy

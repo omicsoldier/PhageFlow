@@ -1,4 +1,4 @@
-"""PhageFlow Module 03b — Pre-assembly coverage profiling and validation.
+"""PhageFlow Module 04 — Coverage profiling and validation.
 
 Goal: map post-host-removal reads to the assembled contigs to compute
 per-contig coverage metrics before viral identification. Provides early
@@ -55,9 +55,9 @@ Coverage thresholds
 
 Output
 ------
-  results/03b_coverage/{sample_id}/
+  results/04_coverage/{sample_id}/
     {sample_id}_coverage.tsv   : per-contig coverage metrics
-  reports/03b_coverage/{sample_id}/
+  reports/04_coverage/{sample_id}/
     coverage_summary.tsv       : module-level statistics
     {sample_id}_coverage.log   : CoverM log
 """
@@ -78,7 +78,7 @@ from phageflow.utils.logger import (
 )
 from phageflow.utils.tools import require_tools, run_silent, mkdirs
 
-STEP  = "03b_coverage"
+STEP  = "04_coverage"
 TOOLS = ["coverm"]
 
 # Coverage thresholds
@@ -122,7 +122,7 @@ def run(
     coverage_tsv = out_dir / f"{sample_id}_coverage.tsv"
     log_f        = rpt_dir / f"{sample_id}_coverage.log"
 
-    log_step(f"Module 03b — coverage profiling  [{sample_id}]")
+    log_step(f"Module 04 — coverage profiling  [{sample_id}]")
     log_info(f"  Contigs : {contigs}")
     log_info(f"  R1      : {r1}")
     log_info(f"  R2      : {r2}")
@@ -176,7 +176,7 @@ def run(
     _print_completion_panel(
         sample_id, coverage_tsv, rpt_dir, stats, active_warnings,
     )
-    log_step(f"Module 03b completed ✓  [{sample_id}]")
+    log_step(f"Module 04 completed ✓  [{sample_id}]")
     return coverage_tsv
 
 

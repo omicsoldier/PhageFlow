@@ -8,17 +8,17 @@ Pipeline order
   01  qc              : adapter trimming, quality filter, poly-X removal
   02  host-removal    : remove host reads (bwa-mem2 or Kraken2)
   03  assembly        : SPAdes + MEGAHIT + cd-hit-est NR
-  03b coverage        : per-contig coverage profiling (CoverM)
-  04  viral-id        : geNomad viral classification
-  05  quality         : CheckV quality tiers + dereplication
-  06  annotate        : Pharokka + Phold + Phynteny per candidate
-  07  resistance      : AMR + virulence + ACR + defense screening
-  08  lifestyle       : lytic vs temperate prediction per candidate
-  09  taxonomy        : ICTV genus/species classification per candidate
-  10  counterdefense  : anti-defense arsenal prediction (dbAPIS) per candidate
-  11  rbp             : receptor-binding proteins + depolymerases per candidate
-  12  therapeutic     : therapeutic suitability scorecard (synthesis)
+  04  coverage        : per-contig coverage profiling (CoverM)
+  05  viral-id        : geNomad viral classification
+  06  quality         : CheckV quality tiers + dereplication
+  07  annotate        : Pharokka + Phold + Phynteny per candidate
+  08  resistance      : AMR + virulence + ACR + defense screening
+  09  lifestyle       : lytic vs temperate prediction per candidate
+  10  taxonomy        : ICTV genus/species classification per candidate
+  11  counterdefense  : anti-defense arsenal prediction (dbAPIS) per candidate
+  12  rbp             : receptor-binding proteins + depolymerases per candidate
   13  compare         : inter-candidate comparative genomics (run-level)
+  14  therapeutic     : therapeutic suitability scorecard (final synthesis)
 
 Resume support
 --------------
@@ -61,8 +61,8 @@ _MODULE_ORDER = [
     "taxonomy",
     "counterdefense",
     "rbp",
-    "therapeutic",
     "compare",
+    "therapeutic",
 ]
 
 
@@ -259,7 +259,7 @@ def _run_sample(
     else:
         contigs = cfg.results("03_assembly") / f"{sample_id}_contigs.fasta"
 
-    # ── 03b Coverage ──────────────────────────────────────────────────────────
+    # ── 04 Coverage ─────────────────────────────────────────────────────────────
     if not _skip("coverage"):
         from phageflow.modules.coverage import run as cov_run
         with _track("coverage", fatal=False):
@@ -279,7 +279,7 @@ def _run_sample(
                 cfg, sample_id=sample_id, contigs=contigs, force=force,
             )
     else:
-        virus_fna = cfg.results("04_viral_id") / f"{sample_id}_virus.fna"
+        virus_fna = cfg.results("05_viral_id") / f"{sample_id}_virus.fna"
 
     # ── 05 Quality ────────────────────────────────────────────────────────────
     if not _skip("quality"):
@@ -291,7 +291,7 @@ def _run_sample(
             )
     else:
         ann_ready = (
-            cfg.results("05_quality") / sample_id / "annotation_ready" / "phages"
+            cfg.results("06_quality") / sample_id / "annotation_ready" / "phages"
         )
 
     # Candidates for per-genome modules
@@ -378,16 +378,6 @@ def _run_sample(
                 except Exception as e:
                     log_warn(f"  [rbp] {genome.stem}: {e} — continuing")
 
-    # ── 12 Therapeutic suitability scorecard (per candidate) ───────────────────
-    if not _skip("therapeutic"):
-        from phageflow.modules.therapeutic import run as ther_run
-        with _track("therapeutic", fatal=False):
-            for genome in candidates:
-                try:
-                    ther_run(cfg, sample_id=sample_id, genome=genome, force=force)
-                except Exception as e:
-                    log_warn(f"  [therapeutic] {genome.stem}: {e} — continuing")
-
     # ── 13 Comparative genomics (run-level: all candidates at once) ────────────
     if not _skip("compare"):
         from phageflow.modules.compare import run as cmp_run
@@ -396,3 +386,13 @@ def _run_sample(
                 cmp_run(cfg, sample_id=sample_id, genomes=candidates, force=force)
             except Exception as e:
                 log_warn(f"  [compare] {sample_id}: {e} — continuing")
+
+    # ── 14 Therapeutic suitability scorecard (per candidate; final synthesis) ──
+    if not _skip("therapeutic"):
+        from phageflow.modules.therapeutic import run as ther_run
+        with _track("therapeutic", fatal=False):
+            for genome in candidates:
+                try:
+                    ther_run(cfg, sample_id=sample_id, genome=genome, force=force)
+                except Exception as e:
+                    log_warn(f"  [therapeutic] {genome.stem}: {e} — continuing")

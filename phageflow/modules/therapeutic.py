@@ -1,4 +1,4 @@
-"""Module 12 — therapeutic suitability scorecard.
+"""Module 14 — therapeutic suitability scorecard.
 
 Synthesises the signals PhageFlow already computes (lifestyle, resistance,
 quality, taxonomy) into a single, auditable per-candidate verdict on whether a
@@ -41,7 +41,7 @@ from phageflow.utils.logger import console, log_info, log_step, log_warn
 from phageflow.utils.tools import fasta_header_tags, mkdirs
 from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
 
-STEP = "12_therapeutic"
+STEP = "14_therapeutic"
 
 _VERDICT_PASS   = "PASS"
 _VERDICT_REVIEW = "REVIEW"
@@ -74,7 +74,7 @@ def run(
 
     summary_tsv = rpt_dir / f"{candidate_id}_therapeutic_summary.tsv"
 
-    log_step(f"Module 12 — therapeutic suitability  [{candidate_id}]")
+    log_step(f"Module 14 — therapeutic suitability  [{candidate_id}]")
 
     tc = getattr(cfg, "therapeutic", None)
     if tc is not None and not getattr(tc, "enabled", True):
@@ -90,15 +90,15 @@ def run(
         return summary_tsv
 
     # ── Gather upstream signals ─────────────────────────────────────────────
-    life = _lookup(cfg.reports("08_lifestyle") / "lifestyle_aggregate.tsv",
+    life = _lookup(cfg.reports("09_lifestyle") / "lifestyle_aggregate.tsv",
                    sample_id, candidate_id)
-    res  = _lookup(cfg.reports("07_resistance") / "resistance_aggregate.tsv",
+    res  = _lookup(cfg.reports("08_resistance") / "resistance_aggregate.tsv",
                    sample_id, candidate_id)
-    tax  = _lookup(cfg.reports("09_taxonomy") / "taxonomy_aggregate.tsv",
+    tax  = _lookup(cfg.reports("10_taxonomy") / "taxonomy_aggregate.tsv",
                    sample_id, candidate_id)
-    cdef = _lookup(cfg.reports("10_counterdefense") / "counterdefense_aggregate.tsv",
+    cdef = _lookup(cfg.reports("11_counterdefense") / "counterdefense_aggregate.tsv",
                    sample_id, candidate_id)
-    rbp  = _lookup(cfg.reports("11_rbp") / "rbp_aggregate.tsv",
+    rbp  = _lookup(cfg.reports("12_rbp") / "rbp_aggregate.tsv",
                    sample_id, candidate_id)
     qual = _parse_header(genome)
 

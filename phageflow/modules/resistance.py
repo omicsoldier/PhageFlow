@@ -1,11 +1,11 @@
-"""PhageFlow Module 07 — Resistance, virulence and defense element screening.
+"""PhageFlow Module 08 — Resistance, virulence and defense element screening.
 
 Goal: parse outputs from Pharokka (sequence-based) and Phold (structure-based)
 to identify AMR genes, virulence factors, anti-CRISPR proteins, defense systems,
 and toxin-antitoxin systems in annotation-ready phage genomes.
 
 No additional tools are required — all data is parsed from existing annotation
-outputs produced by Module 06 (annotate.py).
+outputs produced by Module 07 (annotate.py).
 
 Data sources
 ------------
@@ -79,7 +79,7 @@ from phageflow.utils.logger import (
 from phageflow.utils.tools import mkdirs
 from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
 
-STEP = "07_resistance"
+STEP = "08_resistance"
 
 # Confidence thresholds for reporting
 _EVALUE_THRESH    = 1e-5   # sequence-based (Pharokka)
@@ -103,7 +103,7 @@ def run(
 ) -> Path:
     """Screen a single annotation-ready candidate for resistance and virulence.
 
-    Parses Pharokka and Phold outputs from Module 06.
+    Parses Pharokka and Phold outputs from Module 07.
     No external tools required.
 
     Parameters
@@ -121,16 +121,16 @@ def run(
 
     summary_tsv = rpt_dir / f"{candidate_id}_resistance_summary.tsv"
 
-    log_step(f"Module 07 — resistance screening  [{candidate_id}]")
+    log_step(f"Module 08 — resistance screening  [{candidate_id}]")
 
     if summary_tsv.exists() and not force:
         log_info("  Already screened — skipping  (--force to re-run)")
         return summary_tsv
 
     # Locate annotation outputs
-    ann_dir = cfg.results("06_annotation") / sample_id / candidate_id
+    ann_dir = cfg.results("07_annotation") / sample_id / candidate_id
     if not ann_dir.exists():
-        legacy = cfg.results("06_annotation") / candidate_id   # legacy layout (before per-sample scoping)
+        legacy = cfg.results("07_annotation") / candidate_id   # legacy layout (before per-sample scoping)
         if (legacy / "pharokka").exists():
             ann_dir = legacy
     pharokka_dir = ann_dir / "pharokka"
@@ -209,7 +209,7 @@ def run(
         active_warnings,
     )
 
-    log_step(f"Module 07 completed ✓  [{candidate_id}]")
+    log_step(f"Module 08 completed ✓  [{candidate_id}]")
     return summary_tsv
 
 

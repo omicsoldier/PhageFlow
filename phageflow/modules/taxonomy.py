@@ -1,7 +1,7 @@
-"""PhageFlow Module 09 — ICTV taxonomic classification (taxmyPHAGE).
+"""PhageFlow Module 10 — ICTV taxonomic classification (taxmyPHAGE).
 
 Goal: assign each annotation-ready candidate to a **genus** and **species**
-following ICTV rules. geNomad (Module 04) gives a lenient, lineage-level call
+following ICTV rules. geNomad (Module 05) gives a lenient, lineage-level call
 only down to (around) family; taxmyPHAGE complements it with genus/species
 assignment against the ICTV reference set — the resolution expected for genome
 deposition and publication.
@@ -11,7 +11,7 @@ Tool: taxmyPHAGE (Millard et al. 2025, PHAGE 6:xxx)
   relatives, then BLASTn intergenomic similarity following the ICTV
   genus (70%) and species (95%) demarcation thresholds. The 95% species
   boundary is the same one PhageFlow already uses for dereplication in
-  Module 05 (Turner et al. 2021, Arch Virol 166:2633), so the two stages are
+  Module 06 (Turner et al. 2021, Arch Virol 166:2633), so the two stages are
   consistent.
 
 Scope
@@ -38,7 +38,7 @@ from phageflow.utils.logger import (
 from phageflow.utils.tools import check_tool, run_silent, mkdirs
 from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
 
-STEP = "09_taxonomy"
+STEP = "10_taxonomy"
 
 # taxmyPHAGE Summary_taxonomy.tsv columns (Query sequence header, Realm …
 # Family, Subfamily, Genus, Species, Full classification, Message). Matched
@@ -68,7 +68,7 @@ def run(
     summary_tsv = rpt_dir / f"{candidate_id}_taxonomy_summary.tsv"
     log_f       = rpt_dir / f"{candidate_id}_taxonomy.log"
 
-    log_step(f"Module 09 — taxonomy  [{candidate_id}]")
+    log_step(f"Module 10 — taxonomy  [{candidate_id}]")
 
     if not genome.exists():
         log_warn(f"  Genome not found: {genome}")
@@ -99,7 +99,7 @@ def run(
     upsert_aggregate(cfg.reports(STEP) / "taxonomy_aggregate.tsv", _HEADERS, row)
     _print_panel(candidate_id, rpt_dir, row, active_warnings)
 
-    log_step(f"Module 09 completed ✓  [{candidate_id}]")
+    log_step(f"Module 10 completed ✓  [{candidate_id}]")
     return summary_tsv
 
 

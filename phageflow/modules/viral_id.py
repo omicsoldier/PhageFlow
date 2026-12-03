@@ -1,4 +1,4 @@
-"""PhageFlow Module 04 — Viral contig identification (geNomad).
+"""PhageFlow Module 05 — Viral contig identification (geNomad).
 
 Goal: classify assembled contigs as viral, prokaryotic, or plasmid.
 No assumption is made about the composition of the input at this stage.
@@ -73,7 +73,7 @@ from phageflow.utils.logger import (
 )
 from phageflow.utils.tools import count_fasta, require_tools, run_silent, mkdirs
 
-STEP  = "04_viral_id"
+STEP  = "05_viral_id"
 TOOLS = ["genomad"]
 
 # ── Public entry point ────────────────────────────────────────────────────────
@@ -106,7 +106,7 @@ def run(
     virus_fna    = out_dir / f"{sample_id}_virus.fna"
     metadata_tsv = out_dir / f"{sample_id}_metadata.tsv"
 
-    log_step(f"Module 04 — viral identification  [{sample_id}]")
+    log_step(f"Module 05 — viral identification  [{sample_id}]")
     log_info(f"  Contigs : {contigs}")
 
     if virus_fna.exists() and virus_fna.stat().st_size > 0 and not force:
@@ -163,7 +163,7 @@ def run(
     _save_tsv({**stats, "sample": sample_id}, rpt_dir / "viral_id_summary.tsv")
     _print_completion_panel(sample_id, virus_fna, metadata_tsv,
                             rpt_dir, stats, active_warnings)
-    log_step(f"Module 04 completed ✓  [{sample_id}]")
+    log_step(f"Module 05 completed ✓  [{sample_id}]")
     return virus_fna, metadata_tsv
 
 # ── geNomad runner ────────────────────────────────────────────────────────────

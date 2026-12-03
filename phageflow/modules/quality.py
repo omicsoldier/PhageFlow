@@ -1,4 +1,4 @@
-"""PhageFlow Module 05 — Genome quality assessment and selection (CheckV).
+"""PhageFlow Module 06 — Genome quality assessment and selection (CheckV).
 
 Goal: evaluate viral contigs from viral_id, assign quality tiers based on
 completeness and genome integrity, dereplicate near-identical genomes, and
@@ -80,12 +80,12 @@ Coverage validation (read recruitment)
   validation; Nayfach et al. 2021 (Nat Biotechnol 39:578).
 
 Output layout
-  results/05_quality/{sample_id}/
+  results/06_quality/{sample_id}/
     annotation_ready/phages/   {naming_level}_candidate_{N:03d}.fasta
     annotation_ready/proviruses/
     drafts/                    {naming_level}_draft_{N:03d}.fasta
     checkv/                    raw CheckV output
-  reports/05_quality/{sample_id}/
+  reports/06_quality/{sample_id}/
     rename_map.tsv             contig→candidate + all metadata (critical link)
     quality_summary.tsv        module-level statistics
     coverage/                  read recruitment BAM + depth TSV
@@ -112,7 +112,7 @@ from phageflow.utils.logger import (
 )
 from phageflow.utils.tools import require_tools, run_silent, run_pipeline, q, mkdirs
 
-STEP  = "05_quality"
+STEP  = "06_quality"
 TOOLS = ["checkv"]
 
 # Quality tier constants
@@ -173,7 +173,7 @@ def run(
     log_f      = rpt_dir / f"{sample_id}_quality.log"
     mkdirs(out_dir, rpt_dir, checkv_dir, ann_phages, ann_prov, drafts_dir)
 
-    log_step(f"Module 05 — quality  [{sample_id}]")
+    log_step(f"Module 06 — quality  [{sample_id}]")
     log_info(f"  Viral FASTA : {virus_fna}")
 
     if not virus_fna.exists() or virus_fna.stat().st_size == 0:
@@ -182,7 +182,7 @@ def run(
 
     # Auto-discover metadata from viral_id step if not provided
     if metadata_tsv is None:
-        metadata_tsv = cfg.results("04_viral_id") / f"{sample_id}_metadata.tsv"
+        metadata_tsv = cfg.results("05_viral_id") / f"{sample_id}_metadata.tsv"
     if not Path(metadata_tsv).exists():
         log_warn(
             f"  viral_id metadata not found at {metadata_tsv}. "
@@ -279,7 +279,7 @@ def run(
     _print_completion_panel(
         sample_id, ann_phages, drafts_dir, rpt_dir, stats, active_warnings,
     )
-    log_step(f"Module 05 completed ✓  [{sample_id}]")
+    log_step(f"Module 06 completed ✓  [{sample_id}]")
     return ann_phages, drafts_dir
 
 # ── CheckV ────────────────────────────────────────────────────────────────────

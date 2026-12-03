@@ -1,4 +1,4 @@
-"""PhageFlow Module 08 — Lifestyle prediction (lytic vs temperate).
+"""PhageFlow Module 09 — Lifestyle prediction (lytic vs temperate).
 
 Goal: predict whether each annotation-ready phage candidate is **virulent
 (lytic)** or **temperate (lysogenic)**. This is a primary candidate-selection
@@ -20,7 +20,7 @@ Evidence sources (dual/triple-evidence, mirroring resistance.py)
    contigs, complementing BACPHLIP on MQ/LQ tiers.
    Shang et al. 2023, Brief Bioinform 24:bbac487.
 3. Integrase evidence — presence of an integrase / recombinase / excisionase
-   among the Pharokka PHROG annotations (Module 06) is a direct, mechanistic
+   among the Pharokka PHROG annotations (Module 07) is a direct, mechanistic
    marker of lysogeny and is combined as supporting evidence.
 
 Consensus
@@ -49,7 +49,7 @@ from phageflow.utils.logger import (
 from phageflow.utils.tools import check_tool, run_silent, mkdirs
 from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
 
-STEP = "08_lifestyle"
+STEP = "09_lifestyle"
 
 # Probability at/above which a predictor call is treated as "high confidence".
 _MIN_CONFIDENCE_DEFAULT = 0.5
@@ -99,7 +99,7 @@ def run(
     summary_tsv = rpt_dir / f"{candidate_id}_lifestyle_summary.tsv"
     log_f       = rpt_dir / f"{candidate_id}_lifestyle.log"
 
-    log_step(f"Module 08 — lifestyle prediction  [{candidate_id}]")
+    log_step(f"Module 09 — lifestyle prediction  [{candidate_id}]")
 
     if not genome.exists():
         log_warn(f"  Genome not found: {genome}")
@@ -158,7 +158,7 @@ def run(
     upsert_aggregate(cfg.reports(STEP) / "lifestyle_aggregate.tsv", _HEADERS, row)
     _print_panel(candidate_id, out_dir, rpt_dir, row, active_warnings)
 
-    log_step(f"Module 08 completed ✓  [{candidate_id}]")
+    log_step(f"Module 09 completed ✓  [{candidate_id}]")
     return summary_tsv
 
 
@@ -316,9 +316,9 @@ def _parse_phatyp(out_dir: Path) -> dict:
 
 def _integrase_evidence(cfg, sample_id: str, candidate_id: str) -> dict:
     """Scan Pharokka per-CDS annotations for lysogeny-associated functions."""
-    ann_dir = cfg.results("06_annotation") / sample_id / candidate_id
+    ann_dir = cfg.results("07_annotation") / sample_id / candidate_id
     if not ann_dir.exists():
-        legacy = cfg.results("06_annotation") / candidate_id
+        legacy = cfg.results("07_annotation") / candidate_id
         if (legacy / "pharokka").exists():
             ann_dir = legacy
     merged = ann_dir / "pharokka" / f"{candidate_id}_cds_final_merged_output.tsv"

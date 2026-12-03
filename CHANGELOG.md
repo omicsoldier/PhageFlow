@@ -13,12 +13,12 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   de-overlapped aligned regions; Moraru et al. 2020) and clusters them by single
   linkage at the ICTV species (95%) and genus (70%) thresholds, flagging a
   representative per species group so **cocktail design uses one phage per group**
-  instead of near-duplicates. Reuses the `blastn` already required by Module 05
+  instead of near-duplicates. Reuses the `blastn` already required by Module 06
   (no new dependency); auto-skipped with fewer than two candidates or without
   BLAST+. `--from-module compare` and the status tracker include it. Outputs
   `reports/13_compare/{sample}/compare_{clusters,similarity_matrix}.tsv` and a
   run-level `compare_summary.tsv`.
-- **receptor-binding proteins & depolymerases (Module 11)**: new `phageflow rbp`
+- **receptor-binding proteins & depolymerases (Module 12)**: new `phageflow rbp`
   command and pipeline stage that classifies the candidate's annotated proteins
   into **RBPs** (tail fibres/spikes, baseplate — strain-level host specificity;
   Boeckaerts et al. 2022) and **depolymerases** (capsule/biofilm-degrading
@@ -30,9 +30,9 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   context) to keep precision high. An optional PhageRBPdetect-style HMM set
   (`rbp.hmm_db`) adds profile RBP evidence via `hmmsearch`. Runs after
   `counterdefense`; `--from-module rbp` and the status tracker include it.
-  Outputs `reports/11_rbp/rbp_aggregate.tsv`, and `has_depolymerase` is surfaced
+  Outputs `reports/12_rbp/rbp_aggregate.tsv`, and `has_depolymerase` is surfaced
   as a positive note in the therapeutic scorecard.
-- **counter-defense arsenal (Module 10)**: new `phageflow counterdefense` command
+- **counter-defense arsenal (Module 11)**: new `phageflow counterdefense` command
   and pipeline stage predicting the phage's **anti-defense** arsenal — the proteins
   it uses to neutralise host anti-phage systems (restriction-modification,
   CRISPR-Cas, BREX, CBASS, Pycsar, Thoeris …), a direct predictor of host range.
@@ -42,9 +42,9 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   the host-facing `resistance` screen (07) with the phage's offensive capability.
   Optional and auto-skipped when `hmmsearch` or the dbAPIS database is absent;
   never fatal. Runs after `taxonomy`; `--from-module counterdefense` and the
-  status tracker include it. Outputs `reports/10_counterdefense/counterdefense_aggregate.tsv`,
+  status tracker include it. Outputs `reports/11_counterdefense/counterdefense_aggregate.tsv`,
   and the arsenal size is surfaced as a positive note in the therapeutic scorecard.
-- **therapeutic suitability scorecard (Module 12)**: new `phageflow therapeutic`
+- **therapeutic suitability scorecard (Module 14)**: new `phageflow therapeutic`
   command and final pipeline stage that synthesises the signals already computed
   (lifestyle, resistance, quality/CheckV completeness, taxonomy) into a single
   auditable **PASS / REVIEW / FAIL** verdict per candidate, with the reasons for
@@ -55,14 +55,14 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   Thresholds configurable under `therapeutic:` (`min_completeness`,
   `temperate_fails`, `amr_fails`, `virulence_fails`). Runs last (after `rbp`);
   `--from-module therapeutic` and the status tracker include it. Outputs
-  `reports/12_therapeutic/therapeutic_aggregate.tsv`.
-- **taxonomy (Module 09)**: new `phageflow taxonomy` command and pipeline stage
+  `reports/14_therapeutic/therapeutic_aggregate.tsv`.
+- **taxonomy (Module 10)**: new `phageflow taxonomy` command and pipeline stage
   assigning each dsDNA candidate to ICTV **genus/species** with taxmyPHAGE
   (Millard et al. 2025) — complementing geNomad's lenient family-level call. Runs
   after `lifestyle`; `--from-module taxonomy` and the status tracker include it.
   Optional and auto-skipped when `taxmyphage`/its database are absent; ssDNA and
   no-relative genomes report unclassified (never fatal). Outputs
-  `reports/09_taxonomy/taxonomy_aggregate.tsv`.
+  `reports/10_taxonomy/taxonomy_aggregate.tsv`.
 - **annotate (Tier 3 — Phynteny)**: the advertised Pharokka → Phold → **Phynteny**
   cascade is now actually implemented. Phynteny (Grigson et al. 2023) predicts a
   PHROG category for proteins still hypothetical after Tiers 1–2 using gene synteny.
@@ -70,13 +70,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   tool is absent, so stock installs are unaffected. The delta report gains a
   `t3_phynteny_category` column and `improved_at_tier = 3`; the empty `tier3` slot
   and its summary columns are now populated.
-- **lifestyle (Module 08)**: new `phageflow lifestyle` command and pipeline stage
+- **lifestyle (Module 09)**: new `phageflow lifestyle` command and pipeline stage
   predicting lytic vs temperate lifestyle per candidate — a phage-therapy biosafety
   criterion. Combines BACPHLIP (Hockenberry & Wilke 2021), PhaTYP/PhaBOX2
   (Shang et al. 2023, optional) and Pharokka integrase annotations into a consensus
   call with `temperate_flag`. Runs after `resistance`; `--from-module lifestyle`
   and the per-sample status tracker include it. Outputs
-  `reports/08_lifestyle/lifestyle_aggregate.tsv`.
+  `reports/09_lifestyle/lifestyle_aggregate.tsv`.
 - **provenance**: `phageflow run` now writes `reports/provenance.tsv` recording
   PhageFlow / Python / platform, the version of every external tool, and the
   reference-database paths and versions, for reproducible reporting
@@ -98,14 +98,14 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   `annotate` reads to set Pharokka `--coding_table`. CrAss-like phages (code 15,
   TGA=Trp) therefore silently fell back to code 11 and were mis-annotated. The tag
   is now written for single-contig candidates and bin-rescue members, so the
-  genetic code detected in Module 04 actually reaches Pharokka.
+  genetic code detected in Module 05 actually reaches Pharokka.
 - **coverage (breadth never computed)**: the module documented a per-contig
   breadth metric and a `min_breadth` threshold, but breadth was never calculated
   and `n_low_breadth` was always 0. Contig lengths are now read from the FASTA,
   breadth = covered_bases / length is computed, and contigs below 80% breadth are
   counted and warned about.
 - **annotate / resistance**: outputs are now scoped by sample
-  (`results/06_annotation/{sample}/{candidate}/`, same for `07_resistance`).
+  (`results/07_annotation/{sample}/{candidate}/`, same for `08_resistance`).
   Candidate IDs are numbered per sample, so in multi-sample runs
   `X_candidate_001` of the second sample overwrote — or, because of the
   skip-if-exists logic, silently reused — the first sample's annotation.
@@ -152,6 +152,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   release body), so the workflow could never run.
 
 ### Changed / performance
+- **final module numbering (01–14) — pipeline reordered**. `coverage` is promoted
+  from the `03b` sub-step to a full stage (**04**), shifting viral-id→05,
+  quality→06, annotate→07, resistance→08, lifestyle→09, taxonomy→10,
+  counterdefense→11, rbp→12. `compare` stays **13**, and the therapeutic
+  scorecard becomes the **final** stage (**14**), so the decision layer runs
+  *after* comparative genomics and can use its representative-per-cluster output.
+  This renames `results/NN_*` and `reports/NN_*` directories and the
+  `--from-module` values accordingly; CLI command names are unchanged. Done as
+  part of finalising the module set before release.
 - **leaner required-tool set — heavy/optional tools no longer block a run**.
   Module 01 (QC) now hard-requires only `fastp`; FastQC and MultiQC produce
   supplementary reports and are skipped with a warning when absent. Module 03
@@ -160,9 +169,9 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   MEGAHIT alone (the union/dereplication step already supports a single
   assembler). Behaviour is unchanged when all tools are present. This lets a
   minimal install run the backbone without pulling SPAdes or the QC reporters.
-- **conda environment**: BACPHLIP (Module 08, optional) removed from
+- **conda environment**: BACPHLIP (Module 09, optional) removed from
   `environment.yml`. Its bioconda build pins scikit-learn 0.23.1 (Python 3.6–3.8
-  only) and made the environment unsolvable on Python 3.11. Module 08 still
+  only) and made the environment unsolvable on Python 3.11. Module 09 still
   returns a lytic/temperate call from the integrase/lysogeny-gene marker in the
   Pharokka annotation, so no tool is required there; BACPHLIP and PhaTYP remain
   available as optional, separately-installed second opinions.

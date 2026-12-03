@@ -1,4 +1,4 @@
-"""Module 10 — anti-defense (counter-defense) arsenal prediction.
+"""Module 11 — anti-defense (counter-defense) arsenal prediction.
 
 Bacteria carry an expanding arsenal of anti-phage immune systems (restriction-
 modification, CRISPR-Cas, BREX, CBASS, Pycsar, Thoeris, Gabija, …). Phages, in
@@ -32,7 +32,7 @@ from phageflow.utils.logger import console, log_info, log_ok, log_step, log_warn
 from phageflow.utils.tools import check_tool, mkdirs, resolve_hmm, run_silent
 from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
 
-STEP = "10_counterdefense"
+STEP = "11_counterdefense"
 
 
 # ── Public entry point ────────────────────────────────────────────────────────
@@ -49,7 +49,7 @@ def run(
     ----------
     genome : nucleotide FASTA of one candidate (annotation_ready/phages/*.fasta);
              used only to derive the candidate id — the proteins come from the
-             Pharokka output of Module 06.
+             Pharokka output of Module 07.
 
     Returns
     -------
@@ -65,7 +65,7 @@ def run(
     summary_tsv = rpt_dir / f"{candidate_id}_counterdefense_summary.tsv"
     log_f       = rpt_dir / f"{candidate_id}_counterdefense.log"
 
-    log_step(f"Module 10 — counter-defense arsenal  [{candidate_id}]")
+    log_step(f"Module 11 — counter-defense arsenal  [{candidate_id}]")
 
     cd = getattr(cfg, "counterdefense", None)
     if cd is not None and not getattr(cd, "enabled", True):
@@ -97,7 +97,7 @@ def run(
                           _empty_row(sample_id, candidate_id, "no_db"))
         return summary_tsv
 
-    # ── Locate candidate proteins (Pharokka .faa from Module 06) ─────────────
+    # ── Locate candidate proteins (Pharokka .faa from Module 07) ─────────────
     faa = _find_proteins(cfg, sample_id, candidate_id)
     if faa is None:
         log_warn("  Predicted proteins (.faa) not found — run annotate first")
@@ -147,10 +147,10 @@ def run(
 
 def _find_proteins(cfg, sample_id: str, candidate_id: str) -> Path | None:
     """Return the Pharokka amino-acid FASTA for this candidate, if present."""
-    base = cfg.results("06_annotation") / sample_id / candidate_id
+    base = cfg.results("07_annotation") / sample_id / candidate_id
     candidates = [base / "pharokka" / f"{candidate_id}.faa"]
     # legacy layout (before per-sample scoping)
-    legacy = cfg.results("06_annotation") / candidate_id
+    legacy = cfg.results("07_annotation") / candidate_id
     candidates.append(legacy / "pharokka" / f"{candidate_id}.faa")
     for p in candidates:
         if p.exists() and p.stat().st_size > 0:

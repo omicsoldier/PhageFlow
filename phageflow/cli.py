@@ -575,7 +575,7 @@ def cmd_annotate(config, workdir, output_dir, reports_dir, threads, force, proje
                  sample_id, genome):
     """Structural and functional annotation (Pharokka → Phold → Phynteny)."""
     cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
-    # genome path: results/05_quality/{sample_id}/annotation_ready/phages/{candidate}.fasta
+    # genome path: results/06_quality/{sample_id}/annotation_ready/phages/{candidate}.fasta
     # Try to recover sample_id from path structure before falling back to stem.
     sid = sample_id or _sample_id_from_genome_path(genome)
     if not sample_id:
@@ -633,7 +633,7 @@ def _sample_id_from_genome_path(genome: str) -> str:
     type=click.Choice(
         ["qc", "host-removal", "assembly", "coverage", "viral-id",
          "quality", "annotate", "resistance", "lifestyle", "taxonomy",
-         "counterdefense", "rbp", "therapeutic", "compare"],
+         "counterdefense", "rbp", "compare", "therapeutic"],
         case_sensitive=False,
     ),
     help="Resume pipeline from this module (skip earlier steps).",
@@ -755,8 +755,8 @@ def cmd_resistance(config, workdir, output_dir, reports_dir, threads, force, pro
     cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
     sid = sample_id
     if not sid:
-        # Annotation outputs live in results/06_annotation/{sample}/{candidate}/
-        ann_root = cfg.results("06_annotation")
+        # Annotation outputs live in results/07_annotation/{sample}/{candidate}/
+        ann_root = cfg.results("07_annotation")
         hits = sorted(d.parent.name for d in ann_root.glob(f"*/{candidate_id}") if d.is_dir())
         if len(hits) == 1:
             sid = hits[0]
@@ -768,7 +768,7 @@ def cmd_resistance(config, workdir, output_dir, reports_dir, threads, force, pro
             )
             sys.exit(1)
         else:
-            sid = candidate_id  # legacy layout: results/06_annotation/{candidate}/
+            sid = candidate_id  # legacy layout: results/07_annotation/{candidate}/
     from phageflow.modules.resistance import run
     run(cfg, sample_id=sid, candidate_id=candidate_id, force=force)
 

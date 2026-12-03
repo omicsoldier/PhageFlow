@@ -1,4 +1,4 @@
-"""PhageFlow Module 06 — Phage genome annotation (Pharokka → Phold → Phynteny).
+"""PhageFlow Module 07 — Phage genome annotation (Pharokka → Phold → Phynteny).
 
 Goal: functionally annotate annotation-ready viral genomes using a
 three-tier pipeline that combines database-based gene calling,
@@ -80,7 +80,7 @@ from phageflow.utils.tools import (
     require_tools, run_silent, human_size, mkdirs, fasta_stats, check_tool,
 )
 
-STEP  = "06_annotation"
+STEP  = "07_annotation"
 TOOLS = ["pharokka.py", "phold"]
 
 # ── Phold parameters ──────────────────────────────────────────────────────────
@@ -148,7 +148,7 @@ def run(
     cdir     = out_dir / candidate_id
     mkdirs(cdir, rpt_base, rpt_dir)
 
-    log_step(f"Module 06 — annotation [{candidate_id}]")
+    log_step(f"Module 07 — annotation [{candidate_id}]")
 
     if not genome.exists():
         log_error(f"  Genome not found: {genome}")
@@ -274,7 +274,7 @@ def run(
         n_ctg,
     )
 
-    log_step(f"Module 06 completed ✓  [{candidate_id}]")
+    log_step(f"Module 07 completed ✓  [{candidate_id}]")
     log_ok(f"  GBK (Phold)     : {gbk_phold}")
     log_ok(f"  Delta report    : {delta_path}")
     log_ok(

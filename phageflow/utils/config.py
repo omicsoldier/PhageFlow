@@ -100,14 +100,14 @@ class AnnotateConfig:
 
 @dataclass
 class TaxonomyConfig:
-    # Module 09 — ICTV genus/species classification
+    # Module 10 — ICTV genus/species classification
     taxmyphage: bool           = True
     db:         Optional[Path] = None   # taxmyPHAGE database directory
 
 
 @dataclass
 class LifestyleConfig:
-    # Module 08 — lytic vs temperate prediction
+    # Module 09 — lytic vs temperate prediction
     bacphlip:       bool  = True
     phatyp:         bool  = True
     phatyp_db:      Optional[Path] = None   # PhaBOX2 database directory
@@ -116,7 +116,7 @@ class LifestyleConfig:
 
 @dataclass
 class CounterDefenseConfig:
-    # Module 10 — anti-defense (counter-defense) arsenal prediction
+    # Module 11 — anti-defense (counter-defense) arsenal prediction
     enabled: bool           = True
     db:      Optional[Path] = None    # dbAPIS HMM profiles (.hmm file or directory)
     evalue:  float          = 1e-5    # hmmsearch reporting E-value threshold
@@ -124,7 +124,7 @@ class CounterDefenseConfig:
 
 @dataclass
 class RbpConfig:
-    # Module 11 — receptor-binding proteins & depolymerases (host range / anti-capsule)
+    # Module 12 — receptor-binding proteins & depolymerases (host range / anti-capsule)
     enabled: bool           = True
     hmm_db:  Optional[Path] = None    # optional PhageRBPdetect-style HMMs (hmmsearch)
     evalue:  float          = 1e-5    # hmmsearch reporting E-value threshold
@@ -141,7 +141,7 @@ class CompareConfig:
 
 @dataclass
 class TherapeuticConfig:
-    # Module 12 — therapeutic suitability scorecard (pure synthesis, no new tools)
+    # Module 14 — therapeutic suitability scorecard (pure synthesis, no new tools)
     enabled:          bool  = True
     min_completeness: float = 90.0   # CheckV completeness (%) required for a PASS
     temperate_fails:  bool  = True   # temperate / lysogenic genome → unsuitable
