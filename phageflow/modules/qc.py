@@ -57,10 +57,16 @@ from rich.progress import (
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import log_step, log_info, log_ok, log_warn, console
-from phageflow.utils.tools import require_tools, run_silent, human_size, mkdirs
+from phageflow.utils.tools import check_tool, require_tools, run_silent, human_size, mkdirs
 
 STEP  = "01_qc"
-TOOLS = ["fastp", "fastqc", "multiqc"]
+# fastp is the only hard requirement: it does the trimming/filtering and emits
+# the metrics the rest of the pipeline consumes. FastQC and MultiQC only add
+# supplementary human-readable reports, so they are optional and skipped with a
+# warning when absent.
+REQUIRED_TOOLS = ["fastp"]
+OPTIONAL_TOOLS = ["fastqc", "multiqc"]
+TOOLS = REQUIRED_TOOLS + OPTIONAL_TOOLS
 
 _PASS_GOOD = 85.0
 _PASS_WARN = 75.0
@@ -193,7 +199,7 @@ def run(
         log_info("  Already processed — skipping  (--force to re-run)")
         return r1_out, r2_out
 
-    require_tools(*TOOLS)
+    require_tools(*REQUIRED_TOOLS)
     active_warnings: list[str] = []
 
     # Auto-detect read length and adjust parameters accordingly
@@ -299,6 +305,10 @@ def _run_fastp(
         raise
 
 def _run_fastqc(r1: Path, r2: Path, out_dir: Path, log_f: Path) -> None:
+    if not check_tool("fastqc"):
+        log_warn("  [FastQC] not installed — skipping per-read QC report (optional)")
+        return
+
     def _one(read: Path) -> None:
         if not read.exists():
             return
@@ -315,6 +325,9 @@ def _run_fastqc(r1: Path, r2: Path, out_dir: Path, log_f: Path) -> None:
             fut.result()
 
 def _run_multiqc(rpt_dir: Path, sample_id: str) -> None:
+    if not check_tool("multiqc"):
+        log_warn("  [MultiQC] not installed — skipping aggregate report (optional)")
+        return
     mqc_dir = rpt_dir / "multiqc"
     mkdirs(mqc_dir)
     try:

@@ -152,6 +152,20 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   release body), so the workflow could never run.
 
 ### Changed / performance
+- **leaner required-tool set — heavy/optional tools no longer block a run**.
+  Module 01 (QC) now hard-requires only `fastp`; FastQC and MultiQC produce
+  supplementary reports and are skipped with a warning when absent. Module 03
+  (assembly) now hard-requires only MEGAHIT + `cd-hit-est`; SPAdes is used as
+  the second assembler when installed and otherwise the run proceeds with
+  MEGAHIT alone (the union/dereplication step already supports a single
+  assembler). Behaviour is unchanged when all tools are present. This lets a
+  minimal install run the backbone without pulling SPAdes or the QC reporters.
+- **conda environment**: BACPHLIP (Module 08, optional) removed from
+  `environment.yml`. Its bioconda build pins scikit-learn 0.23.1 (Python 3.6–3.8
+  only) and made the environment unsolvable on Python 3.11. Module 08 still
+  returns a lytic/temperate call from the integrase/lysogeny-gene marker in the
+  Pharokka annotation, so no tool is required there; BACPHLIP and PhaTYP remain
+  available as optional, separately-installed second opinions.
 - **internal: shared TSV + helper layer (no behaviour change)**. The per-candidate
   summary writer and the keyed aggregate read-modify-write that each of the seven
   per-candidate modules (resistance, lifestyle, taxonomy, counterdefense, rbp,

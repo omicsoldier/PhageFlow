@@ -75,10 +75,16 @@ from phageflow.utils.config import Config
 from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, log_error, console,
 )
-from phageflow.utils.tools import require_tools, run_silent, human_size, mkdirs
+from phageflow.utils.tools import check_tool, require_tools, run_silent, human_size, mkdirs
 
 STEP  = "03_assembly"
-TOOLS = ["spades.py", "megahit", "cd-hit-est"]
+# MEGAHIT + cd-hit-est are the hard requirement. SPAdes is the second assembler
+# of the dual-assembler strategy; when it is not installed the module assembles
+# with MEGAHIT only (the union/dereplication step already handles a single
+# assembler), so SPAdes is optional rather than required.
+REQUIRED_TOOLS = ["megahit", "cd-hit-est"]
+OPTIONAL_TOOLS = ["spades.py"]
+TOOLS = OPTIONAL_TOOLS + REQUIRED_TOOLS
 
 # N50 warning: only meaningful for genomes expected to be >5 kb.
 # Small viral families (Microviridae ~3-6 kb, Inoviridae ~6-9 kb)
@@ -199,7 +205,7 @@ def run(
         log_info("  Already assembled — skipping  (--force to re-run)")
         return contigs_out
 
-    require_tools(*TOOLS)
+    require_tools(*REQUIRED_TOOLS)
     active_warnings: list[str] = []
 
     # Auto-detect read length and select optimal k-mer ranges
@@ -225,13 +231,18 @@ def run(
         task = progress.add_task("Initializing...", total=4)
 
         progress.update(task, description="[1/4] SPAdes  — standard mode + singletons")
-        spades_ok = _run_spades(
-            r1, r2, s1 if use_s1 else None,
-            spades_dir, log_f, cfg.threads, cfg.memory_gb, force,
-            kmers=spades_kmers,
-        )
-        if not spades_ok:
-            msg = "SPAdes failed — assembly will use MEGAHIT output only."
+        if check_tool("spades.py"):
+            spades_ok = _run_spades(
+                r1, r2, s1 if use_s1 else None,
+                spades_dir, log_f, cfg.threads, cfg.memory_gb, force,
+                kmers=spades_kmers,
+            )
+            if not spades_ok:
+                msg = "SPAdes failed — assembly will use MEGAHIT output only."
+                log_warn(f"  {msg}"); active_warnings.append(msg)
+        else:
+            spades_ok = False
+            msg = "SPAdes (spades.py) not installed — assembling with MEGAHIT only."
             log_warn(f"  {msg}"); active_warnings.append(msg)
         progress.advance(task)
 

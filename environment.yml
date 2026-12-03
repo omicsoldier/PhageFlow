@@ -53,12 +53,15 @@ dependencies:
   - dnaapler>=1.3
 
   # ── Module 08 — Lifestyle (lytic vs temperate) ───────────────────────────────
-  # BACPHLIP is installed via pip (below): its bioconda build pins
-  # scikit-learn 0.23.1, which is unsatisfiable on Python >=3.9 and makes the
-  # whole environment unsolvable. Module 08 treats it as optional and skips it
-  # gracefully when absent. PhaTYP (PhaBOX2) is also optional and pulls a heavy
-  # ML stack, so it is left to a dedicated install rather than this environment.
-  # (BACPHLIP's hmmsearch dependency is already provided by `hmmer`, below.)
+  # No dedicated tool is required here. Module 08 derives a lytic/temperate call
+  # from the integrase / lysogeny-gene marker already present in the Pharokka
+  # annotation (Module 06), which needs no extra install. The two optional
+  # probabilistic predictors are NOT bundled because both are problematic:
+  #   • BACPHLIP — its bioconda build pins scikit-learn 0.23.1 (Python 3.6–3.8
+  #     only), which makes the whole environment unsolvable; install it in a
+  #     separate env if desired (`pip install bacphlip`).
+  #   • PhaTYP (PhaBOX2) — pulls a heavy PyTorch stack and its own database.
+  # Module 08 skips either gracefully when absent.
 
   # ── Module 09 — ICTV taxonomy ────────────────────────────────────────────────
   - taxmyphage>=0.3       # genus/species per ICTV (Millard 2025); needs `taxmyphage install`
@@ -69,6 +72,3 @@ dependencies:
   # ── PhageFlow ─────────────────────────────────────────────────────────────────
   - pip:
     - -e ".[dev]"
-    # Module 08 (optional): BACPHLIP via pip to avoid the bioconda scikit-learn
-    # 0.23.1 pin. It runs on a modern scikit-learn; Module 08 skips it if absent.
-    - bacphlip>=0.9.6
