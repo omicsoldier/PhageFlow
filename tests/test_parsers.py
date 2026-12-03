@@ -638,3 +638,91 @@ def test_therapeutic_depolymerase_note_is_positive():
     assert r["verdict"] == "PASS"
     assert r["n_depolymerase"] == "2" and r["n_rbp"] == "4"
     assert "depolymerase" in r["reasons"] and "anti-capsule" in r["reasons"]
+
+
+# ── comparative genomics ────────────────────────────────────────────────────
+
+def test_compare_merged_len():
+    from phageflow.modules import compare
+    assert compare._merged_len([(1, 10), (5, 20), (100, 110)]) == 20 + 11
+    assert compare._merged_len([]) == 0
+    assert compare._merged_len([(1, 10), (11, 20)]) == 20   # adjacent intervals merge
+
+
+def test_compare_single_linkage_clusters():
+    from phageflow.modules import compare
+    cands = ["A", "B", "C", "D"]
+    sim = {
+        frozenset({"A", "B"}): 98.0, frozenset({"A", "C"}): 30.0,
+        frozenset({"B", "C"}): 29.0, frozenset({"C", "D"}): 10.0,
+        frozenset({"A", "D"}): 5.0,  frozenset({"B", "D"}): 6.0,
+    }
+    sp = compare._single_linkage(cands, sim, 95.0)
+    assert sp["A"] == sp["B"] and sp["A"] != sp["C"]
+    assert len(set(sp.values())) == 3           # {A,B}, {C}, {D}
+
+
+def test_compare_representative_is_most_complete():
+    from phageflow.modules import compare
+    cands = ["A", "B", "C"]
+    sim = {frozenset({"A", "B"}): 99.0, frozenset({"A", "C"}): 1.0, frozenset({"B", "C"}): 1.0}
+    sp = compare._single_linkage(cands, sim, 95.0)
+    gn = compare._single_linkage(cands, sim, 70.0)
+    meta = {"A": {"completeness": 80.0, "length": 40000},
+            "B": {"completeness": 99.0, "length": 41000},
+            "C": {"completeness": 100.0, "length": 30000}}
+    rows = {r["candidate_id"]: r for r in compare._cluster_rows("S1", cands, sp, gn, meta)}
+    assert rows["B"]["representative"] == "YES"   # B beats A on completeness
+    assert rows["A"]["representative"] == "NO"
+    assert rows["A"]["n_redundant_with"] == "1"
+    assert rows["C"]["representative"] == "YES" and rows["C"]["n_redundant_with"] == "0"
+
+
+def test_compare_similarity_from_hsps():
+    from phageflow.modules import compare
+    seqid2cand = {"c0__0": "A", "c1__0": "B"}
+    cand_len = {"A": 100, "B": 100}
+    # A vs B: 80 bp aligned at 100% identity, both directions reported.
+    rows = [
+        ("c0__0", "c1__0", "100.0", "80", "1", "80"),
+        ("c1__0", "c0__0", "100.0", "80", "1", "80"),
+    ]
+    sim = compare._similarity_from_hsps(rows, seqid2cand, cand_len)
+    # aln_frac = (80 + 80) / (100 + 100) = 0.8 ; ani = 100 → 80.0
+    assert sim[frozenset({"A", "B"})] == 80.0
+    # overlapping HSPs on the query must not double-count coverage
+    rows2 = [
+        ("c0__0", "c1__0", "100.0", "50", "1", "50"),
+        ("c0__0", "c1__0", "100.0", "50", "25", "74"),   # overlaps 25–50
+        ("c1__0", "c0__0", "100.0", "74", "1", "74"),
+    ]
+    sim2 = compare._similarity_from_hsps(rows2, seqid2cand, cand_len)
+    # covered A = merge(1-50, 25-74) = 74 ; covered B = 74 ; (74+74)/200 = 0.74 → 74.0
+    assert sim2[frozenset({"A", "B"})] == 74.0
+
+
+def test_compare_collect_lengths_and_seqids(tmp_path: Path):
+    from phageflow.modules import compare
+    g1 = tmp_path / "cand_001.fasta"
+    g1.write_text(">cand_001 [completeness=95.0%] [length=20]\nACGTACGTAC\nGTACGTACGT\n")
+    g2 = tmp_path / "cand_002.fasta"
+    g2.write_text(">c1\nAAAA\n>c2\nTTTTTT\n")
+    s2c, clen, cmeta, combined = compare._collect([g1, g2])
+    assert clen == {"cand_001": 20, "cand_002": 10}
+    assert cmeta["cand_001"]["completeness"] == 95.0
+    assert set(s2c.values()) == {"cand_001", "cand_002"}
+    assert combined.count(">") == 3
+
+
+def test_compare_skips_with_one_candidate(tmp_path: Path):
+    from phageflow.modules import compare
+    from phageflow.utils.config import Config
+    cfg = Config()
+    cfg._output_dir = tmp_path / "o"
+    cfg._reports_dir = tmp_path / "o" / "reports"
+    g = tmp_path / "only.fasta"
+    g.write_text(">only\nACGT\n")
+    out = compare.run(cfg, sample_id="S1", genomes=[g], force=True)
+    import csv as _csv
+    rows = list(_csv.DictReader(open(out), delimiter="\t"))
+    assert len(rows) == 1 and rows[0]["representative"] == "YES"

@@ -167,3 +167,13 @@ therapeutic:
   temperate_fails: true   # temperate / lysogenic genome → FAIL (not therapeutic)
   amr_fails: true         # any antimicrobial-resistance gene → FAIL
   virulence_fails: true   # any virulence factor → FAIL
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 13 — inter-candidate comparative genomics (redundancy / cocktail design)
+# ─────────────────────────────────────────────────────────────────────────────
+compare:
+  enabled: true           # VIRIDIC-style intergenomic similarity between the
+                          # sample's candidates (blastn; no new dependency)
+  species_threshold: 95.0 # ICTV species demarcation — same group = redundant
+  genus_threshold: 70.0   # ICTV genus demarcation
+  min_candidates: 2       # need ≥2 candidates to compare (auto-skips otherwise)

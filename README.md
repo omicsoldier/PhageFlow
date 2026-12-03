@@ -34,6 +34,7 @@
 | 10 | Counter-defense arsenal | `counterdefense` | dbAPIS · HMMER |
 | 11 | RBP & depolymerases | `rbp` | Phold/Pharokka signatures (+ optional HMMs) |
 | 12 | Therapeutic scorecard | `therapeutic` | synthesis (no new tools) |
+| 13 | Comparative genomics | `compare` | blastn (VIRIDIC-style, no new tools) |
 
 > Run end-to-end with `phageflow run`, or invoke any step on its own. Each step is
 > independently re-runnable (`--force`) and resumable (`--from-module`).
@@ -124,8 +125,10 @@ full methodology and parameters behind each.
     │    10   counterdefense anti-defense arsenal      dbAPIS · HMMER
     │    11   rbp           RBPs + depolymerases       Phold/Pharokka signatures
     │    12   therapeutic   suitability verdict        synthesis → PASS/REVIEW/FAIL
+    │    13   compare       inter-candidate similarity blastn → redundancy clusters
     ▼
   OUTPUT ·· annotated, biosafety-screened phage genomes + therapeutic scorecard
+           + cocktail-ready redundancy clustering
 ```
 
 **Composition-agnostic by design:** steps 01–03 make no assumption that the input
@@ -768,13 +771,41 @@ exclusion, **REVIEW** if only cautions apply, and **PASS** when strictly lytic,
 free of AMR/virulence, and a complete, placeable genome.
 
 - Adds **no new dependency** — reads the run-level aggregates and the candidate
-  FASTA header, so it is instant and always runs (last stage).
+  FASTA header, so it is instant and always runs (the final per-candidate stage).
 - Thresholds and which criteria are disqualifying are set under `therapeutic:`.
 - Per-candidate `therapeutic_summary.tsv` + run-level `therapeutic_aggregate.tsv`
   (verdict, per-gate status, counts, reasons).
 
 > **Not a clinical decision.** Lysogeny and host range must still be confirmed
 > experimentally before any therapeutic use.
+
+### Module 13: Inter-Candidate Comparative Genomics
+
+**Command**: `phageflow compare` | **Tools**: blastn (already required by Module 05)
+
+PhageFlow's distinguishing use-case is recovering **several phage genomes from a
+single sample**. Once each is characterised, the decision question becomes: are
+two candidates near-identical (**redundant** in a cocktail) or genuinely distinct
+(**complementary**)? This run-level stage answers it for the sample's own
+candidates.
+
+- Computes a VIRIDIC-style **intergenomic-similarity matrix** between candidates
+  with `blastn` (alignment fraction × ANI over aligned regions, de-overlapped on
+  query coordinates; Moraru et al. 2020, *Viruses* 12:1268) and clusters them by
+  single linkage at the ICTV **species (95%)** and **genus (70%)** thresholds.
+- Each species-level cluster gets one **representative** (most complete, then
+  longest); the rest are flagged redundant — so a cocktail uses one phage per
+  group rather than near-duplicates.
+- Run-level (one pass over all candidates), **auto-skipped** with fewer than two
+  candidates or no BLAST+. Reuses the `blastn` from Module 05, so **no new
+  dependency**.
+- Outputs `compare_similarity_matrix.tsv` (pairwise %), `compare_clusters.tsv`
+  (per-candidate species/genus cluster + representative flag) and a run-level
+  `compare_summary.tsv` (candidates / distinct groups / redundant per sample).
+
+> Scope: compares candidates **to each other** for redundancy/cocktail design.
+> For publication-grade ICTV placement against reference phages, use Module 09
+> (taxmyPHAGE).
 
 ---
 
@@ -898,6 +929,17 @@ free of AMR/virulence, and a complete, placeable genome.
 
 ---
 
+### Comparative genomics (`compare:`)
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `enabled` | true | Build the inter-candidate similarity matrix + clusters |
+| `species_threshold` | 95.0 | ICTV species demarcation (% intergenomic) — same group = redundant |
+| `genus_threshold` | 70.0 | ICTV genus demarcation (% intergenomic) |
+| `min_candidates` | 2 | Minimum candidates to compare (auto-skips below) |
+
+---
+
 ## Output Structure
 
 ```
@@ -968,9 +1010,14 @@ free of AMR/virulence, and a complete, placeable genome.
     ├── 11_rbp/
     │   ├── rbp_aggregate.tsv               ← RBP + depolymerase counts, has_depolymerase
     │   └── {sample}/{candidate_id}/{candidate_id}_rbp_summary.tsv
-    └── 12_therapeutic/
-        ├── therapeutic_aggregate.tsv       ← PASS/REVIEW/FAIL verdict, all candidates
-        └── {sample}/{candidate_id}/{candidate_id}_therapeutic_summary.tsv
+    ├── 12_therapeutic/
+    │   ├── therapeutic_aggregate.tsv       ← PASS/REVIEW/FAIL verdict, all candidates
+    │   └── {sample}/{candidate_id}/{candidate_id}_therapeutic_summary.tsv
+    └── 13_compare/
+        ├── compare_summary.tsv             ← candidates / distinct groups / redundant per sample
+        └── {sample}/
+            ├── compare_similarity_matrix.tsv  ← pairwise intergenomic %
+            └── compare_clusters.tsv           ← species/genus cluster + representative
 ```
 
 ### Key files for downstream use
@@ -988,6 +1035,7 @@ free of AMR/virulence, and a complete, placeable genome.
 | `reports/10_counterdefense/counterdefense_aggregate.tsv` | Anti-defense arsenal + host systems targeted |
 | `reports/11_rbp/rbp_aggregate.tsv` | RBP + depolymerase counts, `has_depolymerase` |
 | `reports/12_therapeutic/therapeutic_aggregate.tsv` | **Therapeutic verdict (PASS/REVIEW/FAIL) + reasons** |
+| `reports/13_compare/{sample}/compare_clusters.tsv` | Redundancy clusters + cocktail representatives |
 | `reports/provenance.tsv` | Tool + database versions for the run |
 
 ---
@@ -1011,6 +1059,7 @@ Commands:
   counterdefense  Anti-defense arsenal prediction (dbAPIS + HMMER)
   rbp           Receptor-binding proteins & depolymerases
   therapeutic   Therapeutic suitability scorecard (PASS/REVIEW/FAIL)
+  compare       Inter-candidate comparative genomics (cocktail design)
   run           Execute full pipeline for one or more samples
   download-databases  Download all reference databases + write user config
   config        Copy default config.yaml template
@@ -1034,7 +1083,7 @@ Options (run only):
   --host-file        Local host FASTA or folder of FASTAs
   --from-module      Resume from module: qc|host-removal|assembly|coverage|
                      viral-id|quality|annotate|resistance|lifestyle|taxonomy|
-                     counterdefense|rbp|therapeutic
+                     counterdefense|rbp|therapeutic|compare
 ```
 
 ---

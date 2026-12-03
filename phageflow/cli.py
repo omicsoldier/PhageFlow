@@ -369,6 +369,7 @@ def cli():
       counterdefense  Anti-defense arsenal prediction (dbAPIS)
       rbp             Receptor-binding proteins & depolymerases
       therapeutic     Therapeutic suitability scorecard (synthesis)
+      compare         Inter-candidate comparative genomics (cocktail design)
 
     \b
     Or run everything at once:
@@ -632,7 +633,7 @@ def _sample_id_from_genome_path(genome: str) -> str:
     type=click.Choice(
         ["qc", "host-removal", "assembly", "coverage", "viral-id",
          "quality", "annotate", "resistance", "lifestyle", "taxonomy",
-         "counterdefense", "rbp", "therapeutic"],
+         "counterdefense", "rbp", "therapeutic", "compare"],
         case_sensitive=False,
     ),
     help="Resume pipeline from this module (skip earlier steps).",
@@ -896,6 +897,44 @@ def cmd_therapeutic(config, workdir, output_dir, reports_dir, threads, force, pr
         log_info(f"  sample-id : {sid}  (inferred from path)")
     from phageflow.modules.therapeutic import run
     run(cfg, sample_id=sid, genome=Path(genome), force=force)
+
+
+# ---------------------------------------------------------------------------
+# compare
+# ---------------------------------------------------------------------------
+@cli.command("compare")
+@common_options
+@click.option("--sample-id", default=None,
+              help="Sample identifier (derived from --genomes-dir path when omitted).")
+@click.option(
+    "--genomes-dir", default=None, type=click.Path(exists=True, file_okay=False),
+    help="Directory of candidate FASTAs (e.g. annotation_ready/phages/).",
+)
+@click.option(
+    "--genome", "genome_paths", multiple=True, type=click.Path(exists=True),
+    help="Candidate genome FASTA; repeat for several (alternative to --genomes-dir).",
+)
+def cmd_compare(config, workdir, output_dir, reports_dir, threads, force, project,
+                sample_id, genomes_dir, genome_paths):
+    """Inter-candidate comparative genomics (redundancy / cocktail design).
+
+    Computes a VIRIDIC-style intergenomic-similarity matrix between a sample's
+    candidate genomes and clusters them at the ICTV species/genus thresholds, so
+    near-identical (redundant) candidates are separated from complementary ones.
+    Provide the candidates with --genomes-dir or repeated --genome. Uses blastn
+    (auto-skips if unavailable or fewer than two candidates).
+    """
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    genomes: list[Path] = [Path(g) for g in genome_paths]
+    if genomes_dir:
+        genomes += sorted(Path(genomes_dir).glob("*.fasta"))
+    if not genomes:
+        raise click.UsageError("Provide --genomes-dir or at least one --genome.")
+    sid = sample_id or _sample_id_from_genome_path(str(genomes[0]))
+    if not sample_id:
+        log_info(f"  sample-id : {sid}  (inferred from path)")
+    from phageflow.modules.compare import run
+    run(cfg, sample_id=sid, genomes=genomes, force=force)
 
 
 # ---------------------------------------------------------------------------

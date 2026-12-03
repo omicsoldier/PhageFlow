@@ -59,6 +59,7 @@ def _install_stubs(monkeypatch, tmp_path: Path, fail_on: str | None = None):
     _stub(monkeypatch, "counterdefense", make("counterdefense", lambda s, kw: None))
     _stub(monkeypatch, "rbp", make("rbp", lambda s, kw: None))
     _stub(monkeypatch, "therapeutic", make("therapeutic", lambda s, kw: None))
+    _stub(monkeypatch, "compare", make("compare", lambda s, kw: None))
     return calls
 
 

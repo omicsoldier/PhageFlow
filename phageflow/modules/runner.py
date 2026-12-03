@@ -18,6 +18,7 @@ Pipeline order
   10  counterdefense  : anti-defense arsenal prediction (dbAPIS) per candidate
   11  rbp             : receptor-binding proteins + depolymerases per candidate
   12  therapeutic     : therapeutic suitability scorecard (synthesis)
+  13  compare         : inter-candidate comparative genomics (run-level)
 
 Resume support
 --------------
@@ -61,6 +62,7 @@ _MODULE_ORDER = [
     "counterdefense",
     "rbp",
     "therapeutic",
+    "compare",
 ]
 
 
@@ -297,7 +299,7 @@ def _run_sample(
     if not candidates:
         log_warn(f"  [{sample_id}] No annotation_ready candidates — skipping per-candidate modules")
         for module in ("annotate", "resistance", "lifestyle", "taxonomy",
-                       "counterdefense", "rbp", "therapeutic"):
+                       "counterdefense", "rbp", "therapeutic", "compare"):
             if not _skip(module):
                 _status.mark(cfg.reports_dir, sample_id, module, "skipped",
                              notes="no annotation_ready candidates")
@@ -385,3 +387,12 @@ def _run_sample(
                     ther_run(cfg, sample_id=sample_id, genome=genome, force=force)
                 except Exception as e:
                     log_warn(f"  [therapeutic] {genome.stem}: {e} — continuing")
+
+    # ── 13 Comparative genomics (run-level: all candidates at once) ────────────
+    if not _skip("compare"):
+        from phageflow.modules.compare import run as cmp_run
+        with _track("compare", fatal=False):
+            try:
+                cmp_run(cfg, sample_id=sample_id, genomes=candidates, force=force)
+            except Exception as e:
+                log_warn(f"  [compare] {sample_id}: {e} — continuing")

@@ -6,6 +6,18 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **inter-candidate comparative genomics (Module 13)**: new `phageflow compare`
+  command and final, run-level pipeline stage for PhageFlow's multi-phage
+  recovery use-case. Computes a **VIRIDIC-style intergenomic-similarity matrix**
+  between a sample's own candidates with `blastn` (alignment fraction × ANI over
+  de-overlapped aligned regions; Moraru et al. 2020) and clusters them by single
+  linkage at the ICTV species (95%) and genus (70%) thresholds, flagging a
+  representative per species group so **cocktail design uses one phage per group**
+  instead of near-duplicates. Reuses the `blastn` already required by Module 05
+  (no new dependency); auto-skipped with fewer than two candidates or without
+  BLAST+. `--from-module compare` and the status tracker include it. Outputs
+  `reports/13_compare/{sample}/compare_{clusters,similarity_matrix}.tsv` and a
+  run-level `compare_summary.tsv`.
 - **receptor-binding proteins & depolymerases (Module 11)**: new `phageflow rbp`
   command and pipeline stage that classifies the candidate's annotated proteins
   into **RBPs** (tail fibres/spikes, baseplate — strain-level host specificity;

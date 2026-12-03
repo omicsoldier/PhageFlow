@@ -131,6 +131,15 @@ class RbpConfig:
 
 
 @dataclass
+class CompareConfig:
+    # Module 13 — inter-candidate comparative genomics (redundancy / cocktail design)
+    enabled:           bool  = True
+    species_threshold: float = 95.0   # ICTV species demarcation (intergenomic %)
+    genus_threshold:   float = 70.0   # ICTV genus demarcation (intergenomic %)
+    min_candidates:    int   = 2      # need ≥2 genomes to compare
+
+
+@dataclass
 class TherapeuticConfig:
     # Module 12 — therapeutic suitability scorecard (pure synthesis, no new tools)
     enabled:          bool  = True
@@ -190,6 +199,7 @@ class Config:
     counterdefense: CounterDefenseConfig = field(default_factory=CounterDefenseConfig)
     rbp:          RbpConfig         = field(default_factory=RbpConfig)
     therapeutic:  TherapeuticConfig = field(default_factory=TherapeuticConfig)
+    compare:      CompareConfig     = field(default_factory=CompareConfig)
 
     # ------------------------------------------------------------------
     # Directory resolution
@@ -449,5 +459,13 @@ def load_config(
         cfg.therapeutic.temperate_fails  = bool( th.get("temperate_fails",  cfg.therapeutic.temperate_fails))
         cfg.therapeutic.amr_fails        = bool( th.get("amr_fails",        cfg.therapeutic.amr_fails))
         cfg.therapeutic.virulence_fails  = bool( th.get("virulence_fails",  cfg.therapeutic.virulence_fails))
+
+    # compare
+    if raw.get("compare"):
+        cp = raw["compare"]
+        cfg.compare.enabled           = bool( cp.get("enabled",           cfg.compare.enabled))
+        cfg.compare.species_threshold = float(cp.get("species_threshold", cfg.compare.species_threshold))
+        cfg.compare.genus_threshold   = float(cp.get("genus_threshold",   cfg.compare.genus_threshold))
+        cfg.compare.min_candidates    = int(  cp.get("min_candidates",    cfg.compare.min_candidates))
 
     return cfg
