@@ -23,6 +23,32 @@ def test_coverm_header_trimmed_mean_not_confused_with_mean(tmp_path: Path):
     assert abs(m["cv"] - 0.2) < 1e-9
 
 
+def test_coverage_breadth_computed_from_contig_length(tmp_path: Path):
+    prefix = "s_contigs.fasta/s_R1.fastq.gz"
+    tsv = tmp_path / "cov.tsv"
+    tsv.write_text(
+        f"Contig\t{prefix} Mean\t{prefix} Trimmed Mean\t{prefix} Covered Bases\t{prefix} Variance\n"
+        "c1\t100.0\t90.0\t7000\t400.0\n"      # 7000 / 10000 = 0.70 breadth (< 0.80)
+        "c2\t100.0\t90.0\t9500\t400.0\n"      # 9500 / 10000 = 0.95 breadth (ok)
+    )
+    fasta = tmp_path / "contigs.fasta"
+    fasta.write_text(
+        ">c1 some description\n" + "A" * 10000 + "\n"
+        ">c2\n" + "A" * 10000 + "\n"
+    )
+
+    metrics = coverage._parse_coverage(tsv, fasta)
+    by = {m["contig"]: m for m in metrics}
+    assert by["c1"]["length"] == 10000
+    assert abs(by["c1"]["breadth"] - 0.70) < 1e-9
+    assert abs(by["c2"]["breadth"] - 0.95) < 1e-9
+
+    warns: list = []
+    stats = coverage._evaluate_coverage(metrics, warns)
+    assert stats["n_low_breadth"] == "1"          # only c1 is below 80%
+
+
+
 # ── qc ────────────────────────────────────────────────────────────────────────
 
 def test_fastp_json_and_summary_tsv(tmp_path: Path):
@@ -154,6 +180,60 @@ def test_parse_taxonomy():
     t = viral_id._parse_taxonomy("Viruses;Duplodnaviria;Heunggongvirae;Uroviricota;Caudoviricetes")
     assert t == {"family": "Unknown", "finest": "Caudoviricetes", "naming_level": "Caudoviricetes"}
     assert viral_id._parse_taxonomy("")["naming_level"] == "Phage"
+
+
+def test_virsorter2_scores_parsing(tmp_path: Path):
+    tsv = tmp_path / "final-viral-score.tsv"
+    tsv.write_text(
+        "seqname\tdsDNAphage\tssDNA\tmax_score\tmax_score_group\tlength\thallmark\tviral\tcellular\n"
+        "SPAdes|NODE_1||full\t0.98\t0.1\t0.98\tdsDNAphage\t40000\t5\t0.9\t0.1\n"
+        "SPAdes|NODE_1||1_partial\t0.80\t0.1\t0.80\tdsDNAphage\t20000\t2\t0.8\t0.2\n"
+        "MEGAHIT|k141_2||full\t0.2\t0.75\t0.75\tssDNA\t5000\t1\t0.7\t0.3\n"
+    )
+    hits = viral_id._parse_virsorter2_scores(tsv)
+    # base contig id = part before '||'; fragments collapse to the highest score
+    assert set(hits) == {"SPAdes|NODE_1", "MEGAHIT|k141_2"}
+    assert hits["SPAdes|NODE_1"]["score"] == 0.98
+    assert hits["MEGAHIT|k141_2"]["group"] == "ssDNA"
+
+
+def test_apply_consensus_tiers():
+    hits = {
+        "A": {"status": "main"},     # geNomad main + VS2 → high
+        "B": {"status": "main"},     # geNomad main, no VS2 → medium
+        "C": {"status": "rescued"},  # geNomad rescued + VS2 → medium
+        "D": {"status": "rescued"},  # geNomad rescued, no VS2 → low
+    }
+    vs2 = {"A": {"score": 0.9, "group": "dsDNAphage"},
+           "C": {"score": 0.6, "group": "ssDNA"}}
+    counts = viral_id._apply_consensus(hits, vs2)
+    assert hits["A"]["viral_confidence"] == "high"
+    assert hits["B"]["viral_confidence"] == "medium"
+    assert hits["C"]["viral_confidence"] == "medium"
+    assert hits["D"]["viral_confidence"] == "low"
+    assert counts["high"] == 1 and counts["medium"] == 2 and counts["low"] == 1
+    assert counts["vs2_confirmed"] == 2
+    assert hits["A"]["vs2_called"] == "yes" and hits["A"]["vs2_score"] == "0.900"
+    assert hits["B"]["vs2_called"] == "no"
+
+
+def test_apply_consensus_genomad_only():
+    hits = {"A": {"status": "main"}, "B": {"status": "rescued"}}
+    counts = viral_id._apply_consensus(hits, None)
+    assert all(v["viral_confidence"] == "genomad_only" for v in hits.values())
+    assert counts["genomad_only"] == 2
+    assert hits["A"]["vs2_called"] == "NA"
+
+
+def test_apply_consensus_provirus_matches_parent_contig():
+    # geNomad provirus seq_name carries a |provirus suffix; VS2 scores the
+    # whole parent contig, so the consensus must match it to the parent id.
+    hits = {"contig7|provirus_1_5000": {"status": "main"}}
+    vs2 = {"contig7": {"score": 0.8, "group": "dsDNAphage"}}
+    counts = viral_id._apply_consensus(hits, vs2)
+    assert hits["contig7|provirus_1_5000"]["viral_confidence"] == "high"
+    assert hits["contig7|provirus_1_5000"]["vs2_called"] == "yes"
+    assert counts["vs2_confirmed"] == 1
 
 
 # ── utils ─────────────────────────────────────────────────────────────────────
@@ -370,3 +450,334 @@ def test_taxonomy_skipped_when_tool_missing(tmp_path: Path, monkeypatch):
         Config(), tmp_path / "log", False, warns,
     )
     assert res["status"] == "missing_tool" and warns
+
+
+def test_coverage_parse_with_prebuilt_lengths(tmp_path: Path):
+    prefix = "s_contigs.fasta/s_R1.fastq.gz"
+    tsv = tmp_path / "cov.tsv"
+    tsv.write_text(
+        f"Contig\t{prefix} Mean\t{prefix} Trimmed Mean\t{prefix} Covered Bases\t{prefix} Variance\n"
+        "c1\t50.0\t48.0\t4000\t100.0\n"
+    )
+    # Prebuilt lengths avoid re-scanning the FASTA (the run() optimization path).
+    (m,) = coverage._parse_coverage(tsv, lengths={"c1": 5000})
+    assert m["length"] == 5000
+    assert abs(m["breadth"] - 0.8) < 1e-9
+
+
+# ── therapeutic suitability scorecard ──────────────────────────────────────
+
+def test_therapeutic_parse_header(tmp_path: Path):
+    from phageflow.modules import therapeutic
+    g = tmp_path / "cand.fasta"
+    g.write_text(">cand  [original=c1]  [genetic_code=11]  [length=50000]  "
+                 "[completeness=97.3%]  [topology=DTR]  [checkv=Complete]\nACGT\n")
+    h = therapeutic._parse_header(g)
+    assert abs(h["completeness"] - 97.3) < 1e-9
+    assert h["topology"] == "DTR"
+    assert h["checkv"] == "Complete"
+    # Bin-rescue candidate with a plain header → no tags, no crash
+    g2 = tmp_path / "bin.fasta"
+    g2.write_text(">contig_1 some original header\nACGT\n")
+    assert therapeutic._parse_header(g2) == {}
+
+
+def test_therapeutic_lookup(tmp_path: Path):
+    from phageflow.modules import therapeutic
+    agg = tmp_path / "res.tsv"
+    agg.write_text("sample_id\tcandidate_id\tn_amr\n"
+                   "S1\tcand_a\t0\nS1\tcand_b\t3\n")
+    assert therapeutic._lookup(agg, "S1", "cand_b")["n_amr"] == "3"
+    assert therapeutic._lookup(agg, "S1", "missing") == {}
+    assert therapeutic._lookup(tmp_path / "absent.tsv", "S1", "cand_a") == {}
+
+
+def _score(**kw):
+    from phageflow.modules import therapeutic
+    from phageflow.utils.config import Config
+    life = kw.get("life", {"final_call": "lytic", "temperate_flag": "NO"})
+    res  = kw.get("res", {"n_amr": "0", "n_virulence": "0", "n_toxin_antitoxin": "0",
+                          "n_acr": "0", "n_defense": "0"})
+    tax  = kw.get("tax", {"status": "classified", "genus": "Tequatrovirus"})
+    qual = kw.get("qual", {"completeness": 99.0})
+    cdef = kw.get("cdef", {})
+    rbp  = kw.get("rbp", {})
+    cfg  = kw.get("cfg", Config())
+    return therapeutic._score(cfg, "S1", "cand", life, res, tax, qual, cdef, rbp)
+
+
+def test_therapeutic_verdict_pass():
+    assert _score()["verdict"] == "PASS"
+
+
+def test_therapeutic_verdict_fail_on_temperate():
+    r = _score(life={"final_call": "temperate", "temperate_flag": "YES"})
+    assert r["verdict"] == "FAIL"
+    assert "temperate" in r["reasons"]
+
+
+def test_therapeutic_verdict_fail_on_amr():
+    r = _score(res={"n_amr": "2", "n_virulence": "0", "n_toxin_antitoxin": "0",
+                    "n_acr": "0", "n_defense": "0"})
+    assert r["verdict"] == "FAIL" and "AMR" in r["reasons"]
+
+
+def test_therapeutic_verdict_review_on_incomplete_genome():
+    r = _score(qual={"completeness": 70.0})
+    assert r["verdict"] == "REVIEW" and "completeness" in r["reasons"]
+
+
+def test_therapeutic_missing_upstream_is_review_not_crash():
+    # No lifestyle/resistance/taxonomy rows and no completeness → cautions only.
+    r = _score(life={}, res={}, tax={}, qual={})
+    assert r["verdict"] == "REVIEW"
+    assert r["lifestyle_gate"] == "unknown"
+
+
+def test_therapeutic_temperate_not_disqualifying_when_configured():
+    from phageflow.utils.config import Config
+    cfg = Config()
+    cfg.therapeutic.temperate_fails = False
+    r = _score(cfg=cfg, life={"final_call": "temperate", "temperate_flag": "YES"})
+    # Temperate no longer a hard fail → downgraded to REVIEW
+    assert r["verdict"] == "REVIEW"
+
+
+def test_therapeutic_counterdefense_note_is_informative_not_gating():
+    # A clean PASS candidate with anti-defense hits stays PASS, but the arsenal
+    # is surfaced in the reasons as a positive note.
+    r = _score(cdef={"n_anti_defense": "3", "systems_targeted": "CRISPR-Cas; RM"})
+    assert r["verdict"] == "PASS"
+    assert r["n_counterdefense"] == "3"
+    assert "anti-defense" in r["reasons"] and "host range" in r["reasons"]
+
+
+# ── counter-defense (dbAPIS) ───────────────────────────────────────────────
+
+def test_counterdefense_parse_tblout_best_hit_per_protein(tmp_path: Path):
+    from phageflow.modules import counterdefense
+    tbl = tmp_path / "hits.tbl"
+    tbl.write_text(
+        "# target name  acc  query name  acc ...\n"
+        "P1  -  AcrIIA4  APIS1  1e-30  120.0  0.1\n"
+        "P1  -  AcrIIA2  APIS2  1e-10   60.0  0.1\n"
+        "P2  -  ArdA     APIS3  1e-20   90.0  0.1\n"
+    )
+    hits = counterdefense._parse_tblout(tbl, {"AcrIIA4": "CRISPR-Cas"})
+    assert len(hits) == 2
+    by = {h["protein"]: h for h in hits}
+    assert by["P1"]["family"] == "AcrIIA4"               # lowest E-value wins
+    assert by["P1"]["immune_system"] == "CRISPR-Cas"
+    assert by["P2"]["immune_system"] == ""               # unmapped family → blank
+    assert hits[0]["evalue"] <= hits[1]["evalue"]        # sorted
+
+
+def test_counterdefense_summarise_counts_unique():
+    from phageflow.modules import counterdefense
+    hits = [
+        {"protein": "P1", "family": "AcrIIA4", "immune_system": "CRISPR-Cas", "evalue": 1e-30, "score": 1},
+        {"protein": "P2", "family": "ArdA", "immune_system": "RM", "evalue": 1e-20, "score": 1},
+    ]
+    row = counterdefense._summarise("S1", "cand", hits)
+    assert row["n_anti_defense"] == "2" and row["n_families"] == "2"
+    assert "CRISPR-Cas" in row["systems_targeted"] and "RM" in row["systems_targeted"]
+
+
+def test_counterdefense_resolve_hmm(tmp_path: Path):
+    from phageflow.utils.tools import resolve_hmm
+    prefer = ("dbAPIS.hmm", "dbapis.hmm", "all.hmm")
+    assert resolve_hmm(None, prefer=prefer) is None
+    d = tmp_path / "db"
+    d.mkdir()
+    (d / "dbAPIS.hmm").write_text("HMMER3/f\n")
+    assert resolve_hmm(d, prefer=prefer) == d / "dbAPIS.hmm"
+    assert resolve_hmm(d / "dbAPIS.hmm", prefer=prefer) == d / "dbAPIS.hmm"
+    assert resolve_hmm(tmp_path / "missing", prefer=prefer) is None
+
+
+def test_counterdefense_load_family_map(tmp_path: Path):
+    from phageflow.modules import counterdefense
+    d = tmp_path / "db"
+    d.mkdir()
+    hmm = d / "dbAPIS.hmm"
+    hmm.write_text("x")
+    (d / "family_info.tsv").write_text(
+        "family\timmune_system\nAcrIIA4\tCRISPR-Cas\nArdA\tRestriction-modification\n")
+    m = counterdefense._load_family_map(hmm)
+    assert m["AcrIIA4"] == "CRISPR-Cas"
+    assert m["ArdA"] == "Restriction-modification"
+
+
+def test_counterdefense_skips_without_tool(tmp_path: Path, monkeypatch):
+    from phageflow.modules import counterdefense
+    from phageflow.utils.config import Config
+    monkeypatch.setattr(counterdefense, "check_tool", lambda name: False)
+    cfg = Config()
+    cfg._output_dir = tmp_path / "o"
+    cfg._reports_dir = tmp_path / "o" / "reports"
+    g = tmp_path / "cand.fasta"
+    g.write_text(">cand\nACGT\n")
+    out = counterdefense.run(cfg, sample_id="S1", genome=g, force=True)
+    import csv as _csv
+    r = list(_csv.DictReader(open(out), delimiter="\t"))[0]
+    assert r["status"] == "no_hmmsearch" and r["n_anti_defense"] == "0"
+
+
+# ── RBP + depolymerase ──────────────────────────────────────────────────────
+
+def test_rbp_classify_rbp_and_depolymerase():
+    from phageflow.modules import rbp
+    cds = [
+        {"locus": "C1", "product": "tail fiber protein", "source": "phold", "confidence": "high"},
+        {"locus": "C2", "product": "tailspike protein; pectin lyase domain", "source": "phold", "confidence": "high"},
+        {"locus": "C3", "product": "capsule depolymerase", "source": "phold", "confidence": "medium"},
+        {"locus": "C4", "product": "DNA polymerase", "source": "phold", "confidence": "high"},
+        {"locus": "C5", "product": "hydrolase", "source": "phold", "confidence": "low"},
+        {"locus": "C6", "product": "baseplate wedge subunit", "source": "phold", "confidence": "high"},
+    ]
+    hits = rbp._classify(cds)
+    by = {h["locus"]: h["classes"] for h in hits}
+    assert by == {"C1": "RBP", "C2": "RBP+depolymerase", "C3": "depolymerase", "C6": "RBP"}
+    assert "C4" not in by and "C5" not in by   # polymerase + bare hydrolase excluded
+
+
+def test_rbp_depolymerase_requires_tail_context_for_weak_terms():
+    from phageflow.modules import rbp
+    assert rbp._is_depolymerase("pectate lyase")[0] is True          # strong
+    assert rbp._is_depolymerase("sialidase")[0] is True              # strong
+    assert rbp._is_depolymerase("tailspike with hydrolase domain")[0] is True
+    assert rbp._is_depolymerase("alpha/beta hydrolase")[0] is False  # weak, no context
+
+
+def test_rbp_summarise_counts():
+    from phageflow.modules import rbp
+    hits = [
+        {"locus": "C1", "classes": "RBP"},
+        {"locus": "C2", "classes": "RBP+depolymerase"},
+        {"locus": "C3", "classes": "depolymerase"},
+    ]
+    row = rbp._summarise("S1", "cand", hits)
+    assert row["n_rbp"] == "2" and row["n_depolymerase"] == "2"
+    assert row["has_depolymerase"] == "YES"
+
+
+def test_rbp_load_cds_prefers_phold(tmp_path: Path):
+    from phageflow.modules import rbp
+    ann = tmp_path / "ann"
+    (ann / "phold").mkdir(parents=True)
+    (ann / "pharokka").mkdir(parents=True)
+    (ann / "phold" / "cand_per_cds_predictions.tsv").write_text(
+        "cds_id\tproduct\tannotation_confidence\nC1\ttail fiber protein\thigh\n")
+    (ann / "pharokka" / "cand_cds_final_merged_output.tsv").write_text(
+        "gene\tannot\nCX\ttail spike\n")
+    loaded = rbp._load_cds(ann, "cand")
+    assert [c["locus"] for c in loaded] == ["C1"] and loaded[0]["source"] == "phold"
+
+
+def test_rbp_skips_without_annotation(tmp_path: Path):
+    from phageflow.modules import rbp
+    from phageflow.utils.config import Config
+    cfg = Config()
+    cfg._output_dir = tmp_path / "o"
+    cfg._reports_dir = tmp_path / "o" / "reports"
+    g = tmp_path / "cand.fasta"
+    g.write_text(">cand\nACGT\n")
+    out = rbp.run(cfg, sample_id="S1", genome=g, force=True)
+    import csv as _csv
+    r = list(_csv.DictReader(open(out), delimiter="\t"))[0]
+    assert r["status"] == "no_annotation" and r["n_rbp"] == "0"
+
+
+def test_therapeutic_depolymerase_note_is_positive():
+    r = _score(rbp={"n_rbp": "4", "n_depolymerase": "2"})
+    assert r["verdict"] == "PASS"
+    assert r["n_depolymerase"] == "2" and r["n_rbp"] == "4"
+    assert "depolymerase" in r["reasons"] and "anti-capsule" in r["reasons"]
+
+
+# ── comparative genomics ────────────────────────────────────────────────────
+
+def test_compare_merged_len():
+    from phageflow.modules import compare
+    assert compare._merged_len([(1, 10), (5, 20), (100, 110)]) == 20 + 11
+    assert compare._merged_len([]) == 0
+    assert compare._merged_len([(1, 10), (11, 20)]) == 20   # adjacent intervals merge
+
+
+def test_compare_single_linkage_clusters():
+    from phageflow.modules import compare
+    cands = ["A", "B", "C", "D"]
+    sim = {
+        frozenset({"A", "B"}): 98.0, frozenset({"A", "C"}): 30.0,
+        frozenset({"B", "C"}): 29.0, frozenset({"C", "D"}): 10.0,
+        frozenset({"A", "D"}): 5.0,  frozenset({"B", "D"}): 6.0,
+    }
+    sp = compare._single_linkage(cands, sim, 95.0)
+    assert sp["A"] == sp["B"] and sp["A"] != sp["C"]
+    assert len(set(sp.values())) == 3           # {A,B}, {C}, {D}
+
+
+def test_compare_representative_is_most_complete():
+    from phageflow.modules import compare
+    cands = ["A", "B", "C"]
+    sim = {frozenset({"A", "B"}): 99.0, frozenset({"A", "C"}): 1.0, frozenset({"B", "C"}): 1.0}
+    sp = compare._single_linkage(cands, sim, 95.0)
+    gn = compare._single_linkage(cands, sim, 70.0)
+    meta = {"A": {"completeness": 80.0, "length": 40000},
+            "B": {"completeness": 99.0, "length": 41000},
+            "C": {"completeness": 100.0, "length": 30000}}
+    rows = {r["candidate_id"]: r for r in compare._cluster_rows("S1", cands, sp, gn, meta)}
+    assert rows["B"]["representative"] == "YES"   # B beats A on completeness
+    assert rows["A"]["representative"] == "NO"
+    assert rows["A"]["n_redundant_with"] == "1"
+    assert rows["C"]["representative"] == "YES" and rows["C"]["n_redundant_with"] == "0"
+
+
+def test_compare_similarity_from_hsps():
+    from phageflow.modules import compare
+    seqid2cand = {"c0__0": "A", "c1__0": "B"}
+    cand_len = {"A": 100, "B": 100}
+    # A vs B: 80 bp aligned at 100% identity, both directions reported.
+    rows = [
+        ("c0__0", "c1__0", "100.0", "80", "1", "80"),
+        ("c1__0", "c0__0", "100.0", "80", "1", "80"),
+    ]
+    sim = compare._similarity_from_hsps(rows, seqid2cand, cand_len)
+    # aln_frac = (80 + 80) / (100 + 100) = 0.8 ; ani = 100 → 80.0
+    assert sim[frozenset({"A", "B"})] == 80.0
+    # overlapping HSPs on the query must not double-count coverage
+    rows2 = [
+        ("c0__0", "c1__0", "100.0", "50", "1", "50"),
+        ("c0__0", "c1__0", "100.0", "50", "25", "74"),   # overlaps 25–50
+        ("c1__0", "c0__0", "100.0", "74", "1", "74"),
+    ]
+    sim2 = compare._similarity_from_hsps(rows2, seqid2cand, cand_len)
+    # covered A = merge(1-50, 25-74) = 74 ; covered B = 74 ; (74+74)/200 = 0.74 → 74.0
+    assert sim2[frozenset({"A", "B"})] == 74.0
+
+
+def test_compare_collect_lengths_and_seqids(tmp_path: Path):
+    from phageflow.modules import compare
+    g1 = tmp_path / "cand_001.fasta"
+    g1.write_text(">cand_001 [completeness=95.0%] [length=20]\nACGTACGTAC\nGTACGTACGT\n")
+    g2 = tmp_path / "cand_002.fasta"
+    g2.write_text(">c1\nAAAA\n>c2\nTTTTTT\n")
+    s2c, clen, cmeta, combined = compare._collect([g1, g2])
+    assert clen == {"cand_001": 20, "cand_002": 10}
+    assert cmeta["cand_001"]["completeness"] == 95.0
+    assert set(s2c.values()) == {"cand_001", "cand_002"}
+    assert combined.count(">") == 3
+
+
+def test_compare_skips_with_one_candidate(tmp_path: Path):
+    from phageflow.modules import compare
+    from phageflow.utils.config import Config
+    cfg = Config()
+    cfg._output_dir = tmp_path / "o"
+    cfg._reports_dir = tmp_path / "o" / "reports"
+    g = tmp_path / "only.fasta"
+    g.write_text(">only\nACGT\n")
+    out = compare.run(cfg, sample_id="S1", genomes=[g], force=True)
+    import csv as _csv
+    rows = list(_csv.DictReader(open(out), delimiter="\t"))
+    assert len(rows) == 1 and rows[0]["representative"] == "YES"

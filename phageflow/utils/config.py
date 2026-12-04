@@ -73,6 +73,18 @@ class GenomadConfig:
 
 
 @dataclass
+class VirSorter2Config:
+    # Module 05 — orthogonal viral identification for consensus (optional)
+    # Off by default so stock installs are unaffected. When enabled and the
+    # `virsorter` tool + database are available, geNomad calls are cross-checked
+    # against VirSorter2 to assign a per-contig viral_confidence (high/medium/low).
+    enabled:   bool           = False
+    db:        Optional[Path] = None    # VirSorter2 database (virsorter setup -d ...)
+    min_score: float          = 0.5     # VirSorter2 --min-score (default 0.5)
+    groups:    str            = "dsDNAphage,ssDNA"  # --include-groups
+
+
+@dataclass
 class CheckvConfig:
     min_completeness:    float = 50.0
     min_viral_genes:     int   = 1
@@ -100,18 +112,53 @@ class AnnotateConfig:
 
 @dataclass
 class TaxonomyConfig:
-    # Module 09 — ICTV genus/species classification
+    # Module 10 — ICTV genus/species classification
     taxmyphage: bool           = True
     db:         Optional[Path] = None   # taxmyPHAGE database directory
 
 
 @dataclass
 class LifestyleConfig:
-    # Module 08 — lytic vs temperate prediction
+    # Module 09 — lytic vs temperate prediction
     bacphlip:       bool  = True
     phatyp:         bool  = True
     phatyp_db:      Optional[Path] = None   # PhaBOX2 database directory
     min_confidence: float = 0.5             # threshold for high-confidence calls
+
+
+@dataclass
+class CounterDefenseConfig:
+    # Module 11 — anti-defense (counter-defense) arsenal prediction
+    enabled: bool           = True
+    db:      Optional[Path] = None    # dbAPIS HMM profiles (.hmm file or directory)
+    evalue:  float          = 1e-5    # hmmsearch reporting E-value threshold
+
+
+@dataclass
+class RbpConfig:
+    # Module 12 — receptor-binding proteins & depolymerases (host range / anti-capsule)
+    enabled: bool           = True
+    hmm_db:  Optional[Path] = None    # optional PhageRBPdetect-style HMMs (hmmsearch)
+    evalue:  float          = 1e-5    # hmmsearch reporting E-value threshold
+
+
+@dataclass
+class CompareConfig:
+    # Module 13 — inter-candidate comparative genomics (redundancy / cocktail design)
+    enabled:           bool  = True
+    species_threshold: float = 95.0   # ICTV species demarcation (intergenomic %)
+    genus_threshold:   float = 70.0   # ICTV genus demarcation (intergenomic %)
+    min_candidates:    int   = 2      # need ≥2 genomes to compare
+
+
+@dataclass
+class TherapeuticConfig:
+    # Module 14 — therapeutic suitability scorecard (pure synthesis, no new tools)
+    enabled:          bool  = True
+    min_completeness: float = 90.0   # CheckV completeness (%) required for a PASS
+    temperate_fails:  bool  = True   # temperate / lysogenic genome → unsuitable
+    amr_fails:        bool  = True   # any AMR gene → unsuitable
+    virulence_fails:  bool  = True   # any virulence factor → unsuitable
 
 
 @dataclass
@@ -157,10 +204,15 @@ class Config:
     assembly:     AssemblyConfig    = field(default_factory=AssemblyConfig)
     host_removal: HostRemovalConfig = field(default_factory=HostRemovalConfig)
     genomad:      GenomadConfig     = field(default_factory=GenomadConfig)
+    virsorter2:   VirSorter2Config  = field(default_factory=VirSorter2Config)
     checkv:       CheckvConfig      = field(default_factory=CheckvConfig)
     annotate:     AnnotateConfig    = field(default_factory=AnnotateConfig)
     lifestyle:    LifestyleConfig   = field(default_factory=LifestyleConfig)
     taxonomy:     TaxonomyConfig    = field(default_factory=TaxonomyConfig)
+    counterdefense: CounterDefenseConfig = field(default_factory=CounterDefenseConfig)
+    rbp:          RbpConfig         = field(default_factory=RbpConfig)
+    therapeutic:  TherapeuticConfig = field(default_factory=TherapeuticConfig)
+    compare:      CompareConfig     = field(default_factory=CompareConfig)
 
     # ------------------------------------------------------------------
     # Directory resolution
@@ -355,6 +407,15 @@ def load_config(
         cfg.genomad.composition              = g.get("composition",   cfg.genomad.composition)
         cfg.genomad.lenient_taxonomy         = bool(g.get("lenient_taxonomy", cfg.genomad.lenient_taxonomy))
 
+    # virsorter2 (optional orthogonal viral identification for consensus)
+    if raw.get("virsorter2"):
+        vs = raw["virsorter2"]
+        cfg.virsorter2.enabled   = bool( vs.get("enabled",   cfg.virsorter2.enabled))
+        cfg.virsorter2.min_score = float(vs.get("min_score", cfg.virsorter2.min_score))
+        cfg.virsorter2.groups    = vs.get("groups", cfg.virsorter2.groups)
+        vs_db = vs.get("db")
+        cfg.virsorter2.db        = _resolve(vs_db) if vs_db else None
+
     # checkv
     if raw.get("checkv"):
         c = raw["checkv"]
@@ -395,5 +456,38 @@ def load_config(
         cfg.taxonomy.taxmyphage = bool(tx.get("taxmyphage", cfg.taxonomy.taxmyphage))
         tax_db = tx.get("db")
         cfg.taxonomy.db         = _resolve(tax_db) if tax_db else None
+
+    # counter-defense
+    if raw.get("counterdefense"):
+        cd = raw["counterdefense"]
+        cfg.counterdefense.enabled = bool( cd.get("enabled", cfg.counterdefense.enabled))
+        cfg.counterdefense.evalue  = float(cd.get("evalue",  cfg.counterdefense.evalue))
+        cd_db = cd.get("db")
+        cfg.counterdefense.db      = _resolve(cd_db) if cd_db else None
+
+    # rbp / depolymerase
+    if raw.get("rbp"):
+        rb = raw["rbp"]
+        cfg.rbp.enabled = bool( rb.get("enabled", cfg.rbp.enabled))
+        cfg.rbp.evalue  = float(rb.get("evalue",  cfg.rbp.evalue))
+        rb_db = rb.get("hmm_db")
+        cfg.rbp.hmm_db  = _resolve(rb_db) if rb_db else None
+
+    # therapeutic
+    if raw.get("therapeutic"):
+        th = raw["therapeutic"]
+        cfg.therapeutic.enabled          = bool( th.get("enabled",          cfg.therapeutic.enabled))
+        cfg.therapeutic.min_completeness = float(th.get("min_completeness", cfg.therapeutic.min_completeness))
+        cfg.therapeutic.temperate_fails  = bool( th.get("temperate_fails",  cfg.therapeutic.temperate_fails))
+        cfg.therapeutic.amr_fails        = bool( th.get("amr_fails",        cfg.therapeutic.amr_fails))
+        cfg.therapeutic.virulence_fails  = bool( th.get("virulence_fails",  cfg.therapeutic.virulence_fails))
+
+    # compare
+    if raw.get("compare"):
+        cp = raw["compare"]
+        cfg.compare.enabled           = bool( cp.get("enabled",           cfg.compare.enabled))
+        cfg.compare.species_threshold = float(cp.get("species_threshold", cfg.compare.species_threshold))
+        cfg.compare.genus_threshold   = float(cp.get("genus_threshold",   cfg.compare.genus_threshold))
+        cfg.compare.min_candidates    = int(  cp.get("min_candidates",    cfg.compare.min_candidates))
 
     return cfg

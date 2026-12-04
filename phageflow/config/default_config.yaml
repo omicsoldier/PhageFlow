@@ -68,7 +68,7 @@ assembly:
   iterative_refinement: false   # run assembly-refine separately after quality
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 04 — Viral identification (geNomad)
+# Module 05 — Viral identification (geNomad)
 # ─────────────────────────────────────────────────────────────────────────────
 genomad:
   min_score: 0.7
@@ -88,7 +88,24 @@ genomad:
                                # set false only for lysogeny-focused analyses
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 05 — Genome quality and selection (CheckV)
+# Module 05 — Orthogonal viral identification (VirSorter2) — OPTIONAL consensus
+# ─────────────────────────────────────────────────────────────────────────────
+# Cross-checks geNomad calls against VirSorter2 (Guo et al. 2021, Microbiome 9:37),
+# an independent random-forest classifier, to assign a per-contig viral_confidence
+# (high / medium / low). geNomad still defines the viral set; VirSorter2 is a
+# confirming vote. Off by default and auto-skipped when the tool or database are
+# absent, so stock installs are unaffected.
+#   enabled: true  +  db: <path>   to activate.
+#   Install:  conda install -c bioconda virsorter=2
+#   Database: virsorter setup -d <db> -j 4
+virsorter2:
+  enabled: false
+  db: null                     # VirSorter2 database directory (virsorter setup -d ...)
+  min_score: 0.5               # VirSorter2 --min-score (default 0.5)
+  groups: dsDNAphage,ssDNA     # --include-groups (phage-relevant groups)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 06 — Genome quality and selection (CheckV)
 # ─────────────────────────────────────────────────────────────────────────────
 checkv:
   min_completeness: 50
@@ -103,7 +120,7 @@ checkv:
   max_genome_copies: 1.5
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 06 — Annotation (Pharokka → Phold → Phynteny)
+# Module 07 — Annotation (Pharokka → Phold → Phynteny)
 # ─────────────────────────────────────────────────────────────────────────────
 annotate:
   phold_gpu: true
@@ -117,7 +134,7 @@ annotate:
   phynteny_model:         # optional model dir (phynteny install-models)
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 08 — Lifestyle prediction (lytic vs temperate)
+# Module 09 — Lifestyle prediction (lytic vs temperate)
 # ─────────────────────────────────────────────────────────────────────────────
 lifestyle:
   bacphlip: true          # BACPHLIP — HMMER/RandomForest on complete genomes
@@ -128,9 +145,52 @@ lifestyle:
   min_confidence: 0.5     # probability threshold for a high-confidence call
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 09 — ICTV taxonomy (taxmyPHAGE; dsDNA phages)
+# Module 10 — ICTV taxonomy (taxmyPHAGE; dsDNA phages)
 # ─────────────────────────────────────────────────────────────────────────────
 taxonomy:
   taxmyphage: true        # genus/species assignment per ICTV thresholds
                           # (Millard et al. 2025). Auto-skips if not installed.
   db:                     # taxmyPHAGE database directory (taxmyphage install)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 11 — anti-defense (counter-defense) arsenal prediction
+# ─────────────────────────────────────────────────────────────────────────────
+counterdefense:
+  enabled: true           # screen proteins vs dbAPIS anti-defense families
+                          # (Yan et al. 2024, NAR 52:D419). Predicts which host
+                          # immune systems the phage can counter.
+  db:                     # dbAPIS HMM profiles (.hmm file or dir). Download from
+                          # https://bcb.unl.edu/dbAPIS . Auto-skips if unset or
+                          # if hmmsearch (HMMER) is not installed.
+  evalue: 1.0e-5          # hmmsearch reporting E-value threshold
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 12 — receptor-binding proteins & depolymerases (host range / anti-capsule)
+# ─────────────────────────────────────────────────────────────────────────────
+rbp:
+  enabled: true           # classify annotated proteins into RBPs + depolymerases
+                          # (reuses Phold/Pharokka annotations; no new heavy dep)
+  hmm_db:                 # optional PhageRBPdetect-style HMM profiles (hmmsearch)
+                          # (Boeckaerts et al. 2022). Adds profile RBP evidence.
+  evalue: 1.0e-5          # hmmsearch reporting E-value threshold (HMM step only)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 14 — therapeutic suitability scorecard (synthesis; no new tools)
+# ─────────────────────────────────────────────────────────────────────────────
+therapeutic:
+  enabled: true           # combine lifestyle + resistance + quality + taxonomy
+                          # into one PASS / REVIEW / FAIL verdict per candidate
+  min_completeness: 90.0  # CheckV completeness (%) required for a PASS verdict
+  temperate_fails: true   # temperate / lysogenic genome → FAIL (not therapeutic)
+  amr_fails: true         # any antimicrobial-resistance gene → FAIL
+  virulence_fails: true   # any virulence factor → FAIL
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 13 — inter-candidate comparative genomics (redundancy / cocktail design)
+# ─────────────────────────────────────────────────────────────────────────────
+compare:
+  enabled: true           # VIRIDIC-style intergenomic similarity between the
+                          # sample's candidates (blastn; no new dependency)
+  species_threshold: 95.0 # ICTV species demarcation — same group = redundant
+  genus_threshold: 70.0   # ICTV genus demarcation
+  min_candidates: 2       # need ≥2 candidates to compare (auto-skips otherwise)

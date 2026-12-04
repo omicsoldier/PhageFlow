@@ -6,13 +6,74 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- **taxonomy (Module 09)**: new `phageflow taxonomy` command and pipeline stage
+- **consensus viral identification (Module 05, optional)**: geNomad calls can now
+  be cross-checked against **VirSorter2** (Guo et al. 2021, *Microbiome* 9:37), an
+  orthogonal random-forest classifier, to assign a per-contig `viral_confidence`
+  (high / medium / low; `genomad_only` when VirSorter2 is not run). geNomad still
+  defines the viral set — VirSorter2 is a confirming vote that never adds or
+  removes contigs — so the step reduces false positives without destabilising
+  downstream naming. Off by default (`virsorter2.enabled: false`) and
+  auto-skipped when the `virsorter` tool or its database are absent, so stock
+  installs are unaffected. Adds `viral_confidence`, `vs2_called`, `vs2_score`,
+  `vs2_group` to the per-contig metadata and per-tier counts (+ `n_vs2_only`) to
+  the run summary. Configured under the new `virsorter2:` section.
+- **inter-candidate comparative genomics (Module 13)**: new `phageflow compare`
+  command and final, run-level pipeline stage for PhageFlow's multi-phage
+  recovery use-case. Computes a **VIRIDIC-style intergenomic-similarity matrix**
+  between a sample's own candidates with `blastn` (alignment fraction × ANI over
+  de-overlapped aligned regions; Moraru et al. 2020) and clusters them by single
+  linkage at the ICTV species (95%) and genus (70%) thresholds, flagging a
+  representative per species group so **cocktail design uses one phage per group**
+  instead of near-duplicates. Reuses the `blastn` already required by Module 06
+  (no new dependency); auto-skipped with fewer than two candidates or without
+  BLAST+. `--from-module compare` and the status tracker include it. Outputs
+  `reports/13_compare/{sample}/compare_{clusters,similarity_matrix}.tsv` and a
+  run-level `compare_summary.tsv`.
+- **receptor-binding proteins & depolymerases (Module 12)**: new `phageflow rbp`
+  command and pipeline stage that classifies the candidate's annotated proteins
+  into **RBPs** (tail fibres/spikes, baseplate — strain-level host specificity;
+  Boeckaerts et al. 2022) and **depolymerases** (capsule/biofilm-degrading
+  tailspike enzymes — a therapeutic trait against encapsulated pathogens such as
+  *Klebsiella*). Reuses the structure-informed Phold annotations (falling back to
+  Pharokka) with function-signature rules, so it needs **no new heavy
+  dependency** and always runs once a genome is annotated; depolymerase calls
+  require an unambiguous enzymatic signature (or a weak term in a tail/structural
+  context) to keep precision high. An optional PhageRBPdetect-style HMM set
+  (`rbp.hmm_db`) adds profile RBP evidence via `hmmsearch`. Runs after
+  `counterdefense`; `--from-module rbp` and the status tracker include it.
+  Outputs `reports/12_rbp/rbp_aggregate.tsv`, and `has_depolymerase` is surfaced
+  as a positive note in the therapeutic scorecard.
+- **counter-defense arsenal (Module 11)**: new `phageflow counterdefense` command
+  and pipeline stage predicting the phage's **anti-defense** arsenal — the proteins
+  it uses to neutralise host anti-phage systems (restriction-modification,
+  CRISPR-Cas, BREX, CBASS, Pycsar, Thoeris …), a direct predictor of host range.
+  Searches the candidate's Pharokka proteins against the **dbAPIS** families
+  (Yan et al. 2024, *Nucleic Acids Res* 52:D419) with HMMER (`hmmsearch`) and
+  reports the families present and the host systems they antagonise. Complements
+  the host-facing `resistance` screen (07) with the phage's offensive capability.
+  Optional and auto-skipped when `hmmsearch` or the dbAPIS database is absent;
+  never fatal. Runs after `taxonomy`; `--from-module counterdefense` and the
+  status tracker include it. Outputs `reports/11_counterdefense/counterdefense_aggregate.tsv`,
+  and the arsenal size is surfaced as a positive note in the therapeutic scorecard.
+- **therapeutic suitability scorecard (Module 14)**: new `phageflow therapeutic`
+  command and final pipeline stage that synthesises the signals already computed
+  (lifestyle, resistance, quality/CheckV completeness, taxonomy) into a single
+  auditable **PASS / REVIEW / FAIL** verdict per candidate, with the reasons for
+  every flag. Encodes the standard genome-based exclusion criteria for phage-
+  therapy candidates — strictly lytic, no AMR genes, no virulence factors, and a
+  complete, placeable genome. Adds **no new external tools or databases** (reads
+  the run-level aggregates and the candidate FASTA header), so it always runs.
+  Thresholds configurable under `therapeutic:` (`min_completeness`,
+  `temperate_fails`, `amr_fails`, `virulence_fails`). Runs last (after `rbp`);
+  `--from-module therapeutic` and the status tracker include it. Outputs
+  `reports/14_therapeutic/therapeutic_aggregate.tsv`.
+- **taxonomy (Module 10)**: new `phageflow taxonomy` command and pipeline stage
   assigning each dsDNA candidate to ICTV **genus/species** with taxmyPHAGE
   (Millard et al. 2025) — complementing geNomad's lenient family-level call. Runs
   after `lifestyle`; `--from-module taxonomy` and the status tracker include it.
   Optional and auto-skipped when `taxmyphage`/its database are absent; ssDNA and
   no-relative genomes report unclassified (never fatal). Outputs
-  `reports/09_taxonomy/taxonomy_aggregate.tsv`.
+  `reports/10_taxonomy/taxonomy_aggregate.tsv`.
 - **annotate (Tier 3 — Phynteny)**: the advertised Pharokka → Phold → **Phynteny**
   cascade is now actually implemented. Phynteny (Grigson et al. 2023) predicts a
   PHROG category for proteins still hypothetical after Tiers 1–2 using gene synteny.
@@ -20,13 +81,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   tool is absent, so stock installs are unaffected. The delta report gains a
   `t3_phynteny_category` column and `improved_at_tier = 3`; the empty `tier3` slot
   and its summary columns are now populated.
-- **lifestyle (Module 08)**: new `phageflow lifestyle` command and pipeline stage
+- **lifestyle (Module 09)**: new `phageflow lifestyle` command and pipeline stage
   predicting lytic vs temperate lifestyle per candidate — a phage-therapy biosafety
   criterion. Combines BACPHLIP (Hockenberry & Wilke 2021), PhaTYP/PhaBOX2
   (Shang et al. 2023, optional) and Pharokka integrase annotations into a consensus
   call with `temperate_flag`. Runs after `resistance`; `--from-module lifestyle`
   and the per-sample status tracker include it. Outputs
-  `reports/08_lifestyle/lifestyle_aggregate.tsv`.
+  `reports/09_lifestyle/lifestyle_aggregate.tsv`.
 - **provenance**: `phageflow run` now writes `reports/provenance.tsv` recording
   PhageFlow / Python / platform, the version of every external tool, and the
   reference-database paths and versions, for reproducible reporting
@@ -43,8 +104,30 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   distinguishes "not found" from "unknown".
 
 ### Fixed
+- **therapeutic taxonomy gate (false "unclassified")**: Module 14 compared the
+  taxonomy status against `"classified"`, a value the taxonomy module never
+  writes (it emits `ok` / `missing_*` / `error`). A candidate validly placed to
+  family but without a genus was flagged "taxonomically unclassified" and
+  downgraded PASS → REVIEW. The gate now checks `status == "ok"`.
+- **VirSorter2 consensus vs geNomad proviruses**: `_apply_consensus` and the
+  `n_vs2_only` tally keyed off the exact geNomad `seq_name`, so (with provirus
+  detection enabled) integrated proviruses named `<contig>|provirus_x_y` never
+  matched VirSorter2's whole-contig score — they were denied confirmation and
+  miscounted as VS2-only. Proviruses are now matched to their parent contig's
+  VirSorter2 score. Default runs (`disable_find_proviruses: true`) are unaffected.
+- **quality → annotate (CrAss-like genetic code)**: annotation-ready candidate
+  FASTA headers written by `quality` were missing the `[genetic_code=N]` tag that
+  `annotate` reads to set Pharokka `--coding_table`. CrAss-like phages (code 15,
+  TGA=Trp) therefore silently fell back to code 11 and were mis-annotated. The tag
+  is now written for single-contig candidates and bin-rescue members, so the
+  genetic code detected in Module 05 actually reaches Pharokka.
+- **coverage (breadth never computed)**: the module documented a per-contig
+  breadth metric and a `min_breadth` threshold, but breadth was never calculated
+  and `n_low_breadth` was always 0. Contig lengths are now read from the FASTA,
+  breadth = covered_bases / length is computed, and contigs below 80% breadth are
+  counted and warned about.
 - **annotate / resistance**: outputs are now scoped by sample
-  (`results/06_annotation/{sample}/{candidate}/`, same for `07_resistance`).
+  (`results/07_annotation/{sample}/{candidate}/`, same for `08_resistance`).
   Candidate IDs are numbered per sample, so in multi-sample runs
   `X_candidate_001` of the second sample overwrote — or, because of the
   skip-if-exists logic, silently reused — the first sample's annotation.
@@ -89,6 +172,45 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   `--isolate`/`--no-mercy` modes that are not used.
 - **release workflow**: the YAML was invalid (unindented code fences inside the
   release body), so the workflow could never run.
+
+### Changed / performance
+- **final module numbering (01–14) — pipeline reordered**. `coverage` is promoted
+  from the `03b` sub-step to a full stage (**04**), shifting viral-id→05,
+  quality→06, annotate→07, resistance→08, lifestyle→09, taxonomy→10,
+  counterdefense→11, rbp→12. `compare` stays **13**, and the therapeutic
+  scorecard becomes the **final** stage (**14**), so the decision layer runs
+  *after* comparative genomics and can use its representative-per-cluster output.
+  This renames `results/NN_*` and `reports/NN_*` directories and the
+  `--from-module` values accordingly; CLI command names are unchanged. Done as
+  part of finalising the module set before release.
+- **leaner required-tool set — heavy/optional tools no longer block a run**.
+  Module 01 (QC) now hard-requires only `fastp`; FastQC and MultiQC produce
+  supplementary reports and are skipped with a warning when absent. Module 03
+  (assembly) now hard-requires only MEGAHIT + `cd-hit-est`; SPAdes is used as
+  the second assembler when installed and otherwise the run proceeds with
+  MEGAHIT alone (the union/dereplication step already supports a single
+  assembler). Behaviour is unchanged when all tools are present. This lets a
+  minimal install run the backbone without pulling SPAdes or the QC reporters.
+- **conda environment**: BACPHLIP (Module 09, optional) removed from
+  `environment.yml`. Its bioconda build pins scikit-learn 0.23.1 (Python 3.6–3.8
+  only) and made the environment unsolvable on Python 3.11. Module 09 still
+  returns a lytic/temperate call from the integrase/lysogeny-gene marker in the
+  Pharokka annotation, so no tool is required there; BACPHLIP and PhaTYP remain
+  available as optional, separately-installed second opinions.
+- **internal: shared TSV + helper layer (no behaviour change)**. The per-candidate
+  summary writer and the keyed aggregate read-modify-write that each of the seven
+  per-candidate modules (resistance, lifestyle, taxonomy, counterdefense, rbp,
+  therapeutic) and the run-level `compare` module had re-implemented are now a
+  single pair of helpers in `phageflow/utils/tsv.py` (`write_row_tsv`,
+  `upsert_aggregate`). FASTA `[key=value]` header parsing (`fasta_header_tags`),
+  HMM database resolution (`resolve_hmm`) and sequence counting (`count_fasta`)
+  are consolidated in `phageflow/utils/tools.py`; the duplicate copies in the
+  modules were removed. Outputs are byte-for-byte identical.
+- **viral-id / coverage**: the assembly contigs FASTA was scanned twice per run
+  (once for a log line, once for a metric). Each module now scans it once and
+  reuses the result — `viral-id` passes the input count into result processing,
+  and `coverage` builds the contig-length map a single time for both the count
+  log and breadth. Removes a redundant full-file pass on large assemblies.
 
 ### Changed / workflow
 - `phageflow run` writes `reports/pipeline_status.tsv` (running / completed /

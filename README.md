@@ -21,16 +21,20 @@
 
 | # | Step | Command | Key tools |
 |:-:|------|---------|-----------|
-| 01 | Quality control | `qc` | fastp · FastQC · MultiQC |
+| 01 | Quality control | `qc` | fastp (FastQC · MultiQC optional) |
 | 02 | Host removal | `host-removal` | bwa-mem2 / Kraken2 |
 | 03 | Assembly | `assembly` | SPAdes · MEGAHIT · cd-hit-est |
-| 03b | Coverage profiling | `coverage` | CoverM |
-| 04 | Viral identification | `viral-id` | geNomad |
-| 05 | Quality & selection | `quality` | CheckV |
-| 06 | Annotation | `annotate` | Pharokka → Phold → Phynteny |
-| 07 | Resistance & biosafety | `resistance` | CARD · VFDB · DefenseFinder |
-| 08 | Lifestyle prediction | `lifestyle` | BACPHLIP · PhaTYP |
-| 09 | ICTV taxonomy | `taxonomy` | taxmyPHAGE |
+| 04 | Coverage profiling | `coverage` | CoverM |
+| 05 | Viral identification | `viral-id` | geNomad (+ VirSorter2 consensus, opt.) |
+| 06 | Quality & selection | `quality` | CheckV |
+| 07 | Annotation | `annotate` | Pharokka → Phold → Phynteny |
+| 08 | Resistance & biosafety | `resistance` | CARD · VFDB · DefenseFinder |
+| 09 | Lifestyle prediction | `lifestyle` | integrase marker · PhaTYP (optional) |
+| 10 | ICTV taxonomy | `taxonomy` | taxmyPHAGE |
+| 11 | Counter-defense arsenal | `counterdefense` | dbAPIS · HMMER |
+| 12 | RBP & depolymerases | `rbp` | Phold/Pharokka signatures (+ optional HMMs) |
+| 13 | Comparative genomics | `compare` | blastn (VIRIDIC-style, no new tools) |
+| 14 | Therapeutic scorecard | `therapeutic` | synthesis (final, no new tools) |
 
 > Run end-to-end with `phageflow run`, or invoke any step on its own. Each step is
 > independently re-runnable (`--force`) and resumable (`--from-module`).
@@ -70,7 +74,7 @@
 
 ## Overview
 
-PhageFlow recovers complete and high-quality (HQ) phage genomes from Illumina paired-end sequencing. It supports **purified phage preparations**, **mixed virome samples**, and **environmental metagenomes**. No prior knowledge of sample composition is required — PhageFlow makes no assumptions about the non-host fraction until viral identification (Module 04).
+PhageFlow recovers complete and high-quality (HQ) phage genomes from Illumina paired-end sequencing. It supports **purified phage preparations**, **mixed virome samples**, and **environmental metagenomes**. No prior knowledge of sample composition is required — PhageFlow makes no assumptions about the non-host fraction until viral identification (Module 05).
 
 **Design principles:**
 
@@ -107,23 +111,30 @@ full methodology and parameters behind each.
     │
     ▼  ── ASSEMBLY ─────────────────────────────────────────────────────
     │    03   assembly      de novo contigs            SPAdes · MEGAHIT · cd-hit
-    │    03b  coverage      per-contig depth metrics   CoverM
+    │    04   coverage      per-contig depth metrics   CoverM
     │
     ▼  ── VIRAL GENOME RECOVERY ────────────────────────────────────────
-    │    04   viral-id      classify viral contigs     geNomad
-    │    05   quality       CheckV tiers + dereplicate  CheckV
+    │    05   viral-id      classify viral contigs     geNomad
+    │    06   quality       CheckV tiers + dereplicate  CheckV
     │
     ▼  ── CHARACTERISATION ·· per candidate genome ─────────────────────
-    │    06   annotate      genes + function           Pharokka → Phold → Phynteny
-    │    07   resistance    AMR · virulence · defense   → biosafety_flag
-    │    08   lifestyle     lytic vs temperate         BACPHLIP · PhaTYP
-    │    09   taxonomy      ICTV genus / species       taxmyPHAGE
+    │    07   annotate      genes + function           Pharokka → Phold → Phynteny
+    │    08   resistance    AMR · virulence · defense   → biosafety_flag
+    │    09   lifestyle     lytic vs temperate         integrase · PhaTYP (opt.)
+    │    10   taxonomy      ICTV genus / species       taxmyPHAGE
+    │    11   counterdefense anti-defense arsenal      dbAPIS · HMMER
+    │    12   rbp           RBPs + depolymerases       Phold/Pharokka signatures
+    │
+    ▼  ── COMPARATIVE & DECISION ───────────────────────────────────────
+    │    13   compare       inter-candidate similarity blastn → redundancy clusters
+    │    14   therapeutic   suitability verdict        synthesis → PASS/REVIEW/FAIL
     ▼
-  OUTPUT ·· annotated, biosafety-screened phage genomes
+  OUTPUT ·· annotated, biosafety-screened phage genomes + therapeutic scorecard
+           + cocktail-ready redundancy clustering
 ```
 
 **Composition-agnostic by design:** steps 01–03 make no assumption that the input
-is viral — the non-host fraction is only interpreted as viral from step 04 onward.
+is viral — the non-host fraction is only interpreted as viral from step 05 onward.
 
 ---
 
@@ -343,11 +354,11 @@ phageflow viral-id \
     -o results/
 
 phageflow quality \
-    --virus-fna results/04_viral_id/sample_virus.fna \
+    --virus-fna results/05_viral_id/sample_virus.fna \
     -o results/
 
 phageflow annotate \
-    --genome results/05_quality/sample/annotation_ready/phages/Ackermannviridae_candidate_001.fasta \
+    --genome results/06_quality/sample/annotation_ready/phages/Ackermannviridae_candidate_001.fasta \
     -o results/
 
 phageflow resistance \
@@ -456,7 +467,7 @@ k_max < read_length (Bankevich et al. 2012; Li et al. 2015).
 
 ---
 
-### Module 03b: Coverage Profiling
+### Module 04: Coverage Profiling
 
 **Command**: `phageflow coverage` | **Tools**: CoverM
 
@@ -477,9 +488,9 @@ Per-contig coverage metrics before viral identification. Diagnostic only — no 
 
 ---
 
-### Module 04: Viral Identification
+### Module 05: Viral Identification
 
-**Command**: `phageflow viral-id` | **Tools**: geNomad
+**Command**: `phageflow viral-id` | **Tools**: geNomad (+ VirSorter2, optional)
 
 #### Score thresholds
 
@@ -502,9 +513,37 @@ Rescue threshold reduced to 3 kb (from 10 kb) to capture complete Microviridae
 | `disable_find_proviruses` | true | Post-host-removal contigs: provirus detection → false positives |
 | `min_score` | 0.7 | ~97% precision (Camargo et al. 2023, Suppl Fig 2) |
 
+#### Consensus with VirSorter2 (optional)
+
+geNomad defines the viral set. When `virsorter2.enabled: true` and the `virsorter`
+tool + database are available, each call is cross-checked against **VirSorter2**
+(Guo et al. 2021, *Microbiome* 9:37) — an independent random-forest classifier —
+and tagged with a `viral_confidence`:
+
+| Confidence | Condition |
+|------------|-----------|
+| **high** | geNomad main-tier **and** VirSorter2 agree |
+| **medium** | geNomad main-tier alone, **or** geNomad rescued + VirSorter2 agree |
+| **low** | geNomad rescued-tier with no VirSorter2 support |
+| genomad_only | VirSorter2 not run (no consensus available) |
+
+Agreement between orthogonal algorithmic families is the standard way to cut the
+false positives that dominate viral identification. VirSorter2 is a **confirming
+vote only** — it never adds or removes contigs from the set, so the step is fully
+optional and auto-skipped when absent. The `viral_confidence`, `vs2_called`,
+`vs2_score` and `vs2_group` columns are added to `{sample}_metadata.tsv`, and the
+run summary reports the per-tier counts plus `n_vs2_only` (contigs VirSorter2
+called that geNomad did not). Enable with:
+
+```yaml
+virsorter2:
+  enabled: true
+  db: databases/virsorter2_db   # virsorter setup -d <db> -j 4
+```
+
 ---
 
-### Module 05: Genome Quality Assessment
+### Module 06: Genome Quality Assessment
 
 **Command**: `phageflow quality` | **Tools**: CheckV · blastn · minimap2
 
@@ -541,7 +580,7 @@ geNomad predicts topology from sequence composition.
 
 ---
 
-### Module 06: Structural Annotation
+### Module 07: Structural Annotation
 
 **Command**: `phageflow annotate` | **Tools**: Pharokka · Phold · dnaapler · Phynteny (optional)
 
@@ -551,7 +590,7 @@ geNomad predicts topology from sequence composition.
 - Gene calling: PHANOTATE (single-contig) or prodigal-gv (multi-contig)
 - Database search: MMseqs2 + PyHMMER vs PHROGs
 - Reorientation: dnaapler (single-contig only — finds terL, sets canonical origin)
-- Genetic code: read from genome FASTA header `[genetic_code=N]` (set by Module 04)
+- Genetic code: read from genome FASTA header `[genetic_code=N]` (set by Module 05)
   CrAss-like phages use code 15 (TGA=Trp); passed as `--coding_table` to Pharokka
 
 **Tier 2 — Phold** (structure-based):
@@ -586,11 +625,11 @@ applies structure-based annotation only where Pharokka found no evidence.
 
 ---
 
-### Module 07: Resistance and Biosafety Screening
+### Module 08: Resistance and Biosafety Screening
 
 **Command**: `phageflow resistance` | **Tools**: none (parses Pharokka + Phold outputs)
 
-No additional tools required. Parses existing annotation outputs from Module 06.
+No additional tools required. Parses existing annotation outputs from Module 07.
 
 #### Data sources
 
@@ -617,7 +656,7 @@ toxin-antitoxin are informational (relevant for phage-host interaction interpret
 
 ---
 
-### Module 08: Lifestyle Prediction (lytic vs temperate)
+### Module 09: Lifestyle Prediction (lytic vs temperate)
 
 **Command**: `phageflow lifestyle` | **Tools**: BACPHLIP (+ HMMER); PhaTYP / PhaBOX2 (optional)
 
@@ -656,18 +695,18 @@ identity is biologically meaningful (Pawluk et al. 2016, Science 351:aad8405).
 
 ---
 
-### Module 09: ICTV Taxonomy (genus / species)
+### Module 10: ICTV Taxonomy (genus / species)
 
 **Command**: `phageflow taxonomy` | **Tools**: taxmyPHAGE (optional; MASH + BLASTn)
 
-geNomad (Module 04) assigns a lenient lineage only down to ~family. taxmyPHAGE
+geNomad (Module 05) assigns a lenient lineage only down to ~family. taxmyPHAGE
 resolves each **dsDNA** candidate to **genus** and **species** against the ICTV
 reference set — the resolution expected for genome deposition and publication.
 
 - MASH screen finds the closest ICTV-classified relatives, then BLASTn
   intergenomic similarity applies the ICTV genus (70%) and species (95%)
   demarcation thresholds (Millard et al. 2025). The 95% species boundary matches
-  the ANI threshold PhageFlow already uses for dereplication in Module 05.
+  the ANI threshold PhageFlow already uses for dereplication in Module 06.
 - Optional and **auto-skipped** when `taxmyphage` is not installed or no database
   is configured. Install with `conda install -c bioconda taxmyphage && taxmyphage install`,
   then point `taxonomy.db` at the database.
@@ -675,6 +714,128 @@ reference set — the resolution expected for genome deposition and publication.
   close ICTV relative are reported unclassified — never a pipeline failure.
 - Per-candidate `taxonomy_summary.tsv` + run-level `taxonomy_aggregate.tsv`
   (realm → species, full classification, message).
+
+### Module 11: Counter-Defense Arsenal (anti-defense)
+
+**Command**: `phageflow counterdefense` | **Tools**: HMMER (`hmmsearch`) + dbAPIS (optional)
+
+Bacteria defend themselves with an expanding set of anti-phage systems
+(restriction-modification, CRISPR-Cas, BREX, CBASS, Pycsar, Thoeris, Gabija …);
+phages carry **anti-defense** proteins that neutralise them. The arsenal a phage
+encodes is a direct predictor of **which hosts it can productively infect** — a
+first-order question for therapy. Where Module 08 screens for traits that make a
+phage *unsafe*, this module screens for its *offensive* capability against host
+immunity.
+
+- Searches the candidate's predicted proteins (Pharokka `.faa` from Module 07)
+  against the **dbAPIS** anti-prokaryotic immune-system families with
+  `hmmsearch` (Yan et al. 2024, *Nucleic Acids Res* 52:D419).
+- Reports, per candidate, the anti-defense families present and — when the
+  dbAPIS family metadata is available next to the HMM file — the host immune
+  systems each one antagonises.
+- Optional and **auto-skipped** when `hmmsearch` is absent or no dbAPIS database
+  is configured (`counterdefense.db`). Download dbAPIS from
+  <https://bcb.unl.edu/dbAPIS>. Never fails the pipeline.
+- Per-candidate `counterdefense_summary.tsv` + run-level
+  `counterdefense_aggregate.tsv` (families, systems targeted). The arsenal size
+  is surfaced as a positive note in the therapeutic scorecard (Module 14).
+
+> A larger arsenal suggests a broader host range; confirm infectivity
+> experimentally (host-range assays).
+
+### Module 12: Receptor-Binding Proteins & Depolymerases
+
+**Command**: `phageflow rbp` | **Tools**: none required (optional HMMER + PhageRBPdetect HMMs)
+
+The tip of the phage tail decides **which host it adsorbs to and how it breaches
+the surface** — the two most therapy-relevant structural traits:
+
+- **Receptor-binding proteins (RBPs)** — tail fibres, tailspikes, baseplate
+  components — set strain-level host specificity (Boeckaerts et al. 2022,
+  *Sci Rep* 12:1676).
+- **Depolymerases** — usually tailspike enzymes with a polysaccharide
+  lyase/hydrolase domain — degrade capsule, exopolysaccharide and biofilm, a
+  prized trait against encapsulated pathogens such as *Klebsiella pneumoniae*
+  (Latka et al. 2017; Pires et al. 2016).
+
+- Reuses the **structure-informed** annotations from Module 07 (Phold → Foldseek,
+  falling back to Pharokka) and classifies each CDS by protein-function
+  signature, so it needs **no new heavy dependency** and always runs once a
+  genome is annotated. Depolymerase calls require an unambiguous enzymatic
+  signature, or a weak enzymatic term fused to a tail/structural context, to
+  keep precision high.
+- An optional HMM set (e.g. PhageRBPdetect profiles) supplied via `rbp.hmm_db`
+  adds sequence-profile RBP evidence through `hmmsearch`; skipped silently when
+  absent.
+- Per-candidate `rbp_summary.tsv` + run-level `rbp_aggregate.tsv` (RBP /
+  depolymerase counts, `has_depolymerase`, loci). The depolymerase flag is
+  surfaced as a positive note in the therapeutic scorecard (Module 14).
+
+> Predictions from annotation; confirm depolymerase activity and host range with
+> capsule-degradation and host-range assays.
+
+### Module 13: Inter-Candidate Comparative Genomics
+
+**Command**: `phageflow compare` | **Tools**: blastn (already required by Module 06)
+
+PhageFlow's distinguishing use-case is recovering **several phage genomes from a
+single sample**. Once each is characterised, the decision question becomes: are
+two candidates near-identical (**redundant** in a cocktail) or genuinely distinct
+(**complementary**)? This run-level stage answers it for the sample's own
+candidates.
+
+- Computes a VIRIDIC-style **intergenomic-similarity matrix** between candidates
+  with `blastn` (alignment fraction × ANI over aligned regions, de-overlapped on
+  query coordinates; Moraru et al. 2020, *Viruses* 12:1268) and clusters them by
+  single linkage at the ICTV **species (95%)** and **genus (70%)** thresholds.
+- Each species-level cluster gets one **representative** (most complete, then
+  longest); the rest are flagged redundant — so a cocktail uses one phage per
+  group rather than near-duplicates.
+- Run-level (one pass over all candidates), **auto-skipped** with fewer than two
+  candidates or no BLAST+. Reuses the `blastn` from Module 06, so **no new
+  dependency**.
+- Outputs `compare_similarity_matrix.tsv` (pairwise %), `compare_clusters.tsv`
+  (per-candidate species/genus cluster + representative flag) and a run-level
+  `compare_summary.tsv` (candidates / distinct groups / redundant per sample).
+
+> Scope: compares candidates **to each other** for redundancy/cocktail design.
+> For publication-grade ICTV placement against reference phages, use Module 10
+> (taxmyPHAGE).
+
+### Module 14: Therapeutic Suitability Scorecard
+
+**Command**: `phageflow therapeutic` | **Tools**: none (synthesis of upstream results)
+
+The characterisation modules each answer one question; deciding whether a
+candidate is a plausible **phage-therapy** isolate means cross-referencing all of
+them. This **final** module does that automatically, turning the lifestyle,
+resistance, quality, taxonomy and comparative-genomics outputs into one
+**PASS / REVIEW / FAIL** verdict per candidate with an explicit reason for every
+flag — decision support, not a clinical decision.
+
+It encodes the standard genome-based exclusion criteria for therapeutic phages:
+
+| Gate | Source | FAIL when |
+|------|--------|-----------|
+| Strictly lytic | `lifestyle` | temperate / integrase present (`temperate_fails`) |
+| No AMR genes | `resistance` | any CARD hit (`amr_fails`) |
+| No virulence factors | `resistance` | any VFDB hit (`virulence_fails`) |
+| Genome complete | `quality` (CheckV) | completeness < `min_completeness` → REVIEW |
+| Taxonomically placeable | `taxonomy` | unclassified → REVIEW (possible novel phage) |
+
+Toxin-antitoxin, anti-CRISPR and defense-system counts are surfaced as
+cautions/notes rather than hard gates. A verdict is **FAIL** on any hard
+exclusion, **REVIEW** if only cautions apply, and **PASS** when strictly lytic,
+free of AMR/virulence, and a complete, placeable genome.
+
+- Adds **no new dependency** — reads the run-level aggregates and the candidate
+  FASTA header, so it is instant and runs **last**, after comparative genomics.
+- Thresholds and which criteria are disqualifying are set under `therapeutic:`.
+- Per-candidate `therapeutic_summary.tsv` + run-level `therapeutic_aggregate.tsv`
+  (verdict, per-gate status, counts, reasons).
+
+> **Not a clinical decision.** Lysogeny and host range must still be confirmed
+> experimentally before any therapeutic use.
 
 ---
 
@@ -718,6 +879,19 @@ reference set — the resolution expected for genome deposition and publication.
 | `lenient_taxonomy` | true | Resolve below family rank |
 | `disable_find_proviruses` | true | Skip provirus detection on post-host-removal contigs |
 | `min_virus_hallmarks` | 0 | Primary filter is score + rescue_length |
+
+### Orthogonal consensus (`virsorter2:`)
+
+Optional cross-check of geNomad calls against VirSorter2 to assign a per-contig
+`viral_confidence` (see Module 05). Off by default; stock installs are
+unaffected. Needs the `virsorter` tool **and** a database to activate.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `enabled` | false | Turn the consensus on (also requires tool + `db`) |
+| `db` | — | VirSorter2 database directory (`virsorter setup -d <db> -j 4`) |
+| `min_score` | 0.5 | VirSorter2 `--min-score` |
+| `groups` | dsDNAphage,ssDNA | VirSorter2 `--include-groups` |
 
 ### Quality Assessment (`checkv:`)
 
@@ -766,6 +940,49 @@ reference set — the resolution expected for genome deposition and publication.
 
 ---
 
+### Counter-defense (`counterdefense:`)
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `enabled` | true | Screen proteins vs dbAPIS anti-defense families |
+| `db` | — | dbAPIS HMM profiles (`.hmm` file or directory) |
+| `evalue` | 1e-5 | `hmmsearch` reporting E-value threshold |
+
+---
+
+### RBP & depolymerases (`rbp:`)
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `enabled` | true | Classify annotated proteins into RBPs + depolymerases |
+| `hmm_db` | — | Optional PhageRBPdetect-style HMM profiles (`.hmm` file/dir) |
+| `evalue` | 1e-5 | `hmmsearch` E-value threshold (HMM step only) |
+
+---
+
+### Therapeutic scorecard (`therapeutic:`)
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `enabled` | true | Emit the per-candidate PASS/REVIEW/FAIL verdict |
+| `min_completeness` | 90.0 | CheckV completeness (%) required for a PASS |
+| `temperate_fails` | true | Temperate / lysogenic genome → FAIL |
+| `amr_fails` | true | Any antimicrobial-resistance gene → FAIL |
+| `virulence_fails` | true | Any virulence factor → FAIL |
+
+---
+
+### Comparative genomics (`compare:`)
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `enabled` | true | Build the inter-candidate similarity matrix + clusters |
+| `species_threshold` | 95.0 | ICTV species demarcation (% intergenomic) — same group = redundant |
+| `genus_threshold` | 70.0 | ICTV genus demarcation (% intergenomic) |
+| `min_candidates` | 2 | Minimum candidates to compare (auto-skips below) |
+
+---
+
 ## Output Structure
 
 ```
@@ -782,65 +999,86 @@ reference set — the resolution expected for genome deposition and publication.
 │   │   ├── {sample}_spades/contigs.fasta
 │   │   ├── {sample}_megahit/{sample}.contigs.fa
 │   │   └── {sample}_contigs.fasta          ← NR combined contigs
-│   ├── 03b_coverage/{sample}/
+│   ├── 04_coverage/{sample}/
 │   │   └── {sample}_coverage.tsv           ← per-contig metrics
-│   ├── 04_viral_id/
+│   ├── 05_viral_id/
 │   │   ├── {sample}_virus.fna              ← viral contigs
 │   │   └── {sample}_metadata.tsv           ← topology + genetic_code
-│   ├── 05_quality/{sample}/
+│   ├── 06_quality/{sample}/
 │   │   ├── annotation_ready/phages/
 │   │   │   └── {naming_level}_candidate_NNN.fasta
 │   │   ├── drafts/
 │   │   └── checkv/
-│   ├── 06_annotation/{sample}/{candidate_id}/
+│   ├── 07_annotation/{sample}/{candidate_id}/
 │   │   ├── pharokka/                       ← Tier 1 (GBK + TSVs)
 │   │   ├── phold/                          ← Tier 2 (canonical GBK)
 │   │   └── plots/                          ← genome map (PNG + SVG)
-│   ├── 07_resistance/{sample}/{candidate_id}/
+│   ├── 08_resistance/{sample}/{candidate_id}/
 │   │   ├── {candidate_id}_amr.tsv
 │   │   ├── {candidate_id}_virulence.tsv
 │   │   ├── {candidate_id}_acr.tsv
 │   │   ├── {candidate_id}_defense.tsv
 │   │   └── {candidate_id}_toxin_antitoxin.tsv
-│   ├── 08_lifestyle/{sample}/{candidate_id}/  ← BACPHLIP / PhaTYP outputs
-│   └── 09_taxonomy/{sample}/{candidate_id}/   ← taxmyPHAGE outputs
+│   ├── 09_lifestyle/{sample}/{candidate_id}/  ← integrase marker / PhaTYP (optional) outputs
+│   ├── 10_taxonomy/{sample}/{candidate_id}/   ← taxmyPHAGE outputs
+│   ├── 11_counterdefense/{sample}/{candidate_id}/ ← dbAPIS hmmsearch table + hits
+│   └── 12_rbp/{sample}/{candidate_id}/        ← RBP/depolymerase detail + HMM table
+│   (Module 14 writes reports only — no results/ payload)
 └── reports/
     ├── pipeline_status.tsv                 ← per-sample/module progress (phageflow status)
     ├── provenance.tsv                      ← tool + database versions (reproducibility)
     ├── 01_qc/{sample}/qc_summary.tsv
     ├── 02_host_removal/{sample}/host_removal_summary.tsv
     ├── 03_assembly/{sample}/assembly_summary.tsv
-    ├── 03b_coverage/{sample}/coverage_summary.tsv
-    ├── 04_viral_id/{sample}/viral_id_summary.tsv
-    ├── 05_quality/{sample}/
+    ├── 04_coverage/{sample}/coverage_summary.tsv
+    ├── 05_viral_id/{sample}/viral_id_summary.tsv
+    ├── 06_quality/{sample}/
     │   └── rename_map.tsv                  ← critical metadata link
-    ├── 06_annotation/
+    ├── 07_annotation/
     │   ├── annotation_summary.tsv          ← aggregate (all candidates)
     │   └── {sample}/{candidate_id}/
     │       └── {candidate_id}_delta_report.tsv
-    ├── 07_resistance/
+    ├── 08_resistance/
     │   ├── resistance_aggregate.tsv        ← all candidates
     │   └── {sample}/{candidate_id}/{candidate_id}_resistance_summary.tsv
-    ├── 08_lifestyle/
+    ├── 09_lifestyle/
     │   ├── lifestyle_aggregate.tsv         ← lytic/temperate calls, all candidates
     │   └── {sample}/{candidate_id}/{candidate_id}_lifestyle_summary.tsv
-    └── 09_taxonomy/
-        ├── taxonomy_aggregate.tsv          ← ICTV genus/species, all candidates
-        └── {sample}/{candidate_id}/{candidate_id}_taxonomy_summary.tsv
+    ├── 10_taxonomy/
+    │   ├── taxonomy_aggregate.tsv          ← ICTV genus/species, all candidates
+    │   └── {sample}/{candidate_id}/{candidate_id}_taxonomy_summary.tsv
+    ├── 11_counterdefense/
+    │   ├── counterdefense_aggregate.tsv    ← anti-defense families + systems targeted
+    │   └── {sample}/{candidate_id}/{candidate_id}_counterdefense_summary.tsv
+    ├── 12_rbp/
+    │   ├── rbp_aggregate.tsv               ← RBP + depolymerase counts, has_depolymerase
+    │   └── {sample}/{candidate_id}/{candidate_id}_rbp_summary.tsv
+    ├── 13_compare/
+    │   ├── compare_summary.tsv             ← candidates / distinct groups / redundant per sample
+    │   └── {sample}/
+    │       ├── compare_similarity_matrix.tsv  ← pairwise intergenomic %
+    │       └── compare_clusters.tsv           ← species/genus cluster + representative
+    └── 14_therapeutic/
+        ├── therapeutic_aggregate.tsv       ← PASS/REVIEW/FAIL verdict, all candidates
+        └── {sample}/{candidate_id}/{candidate_id}_therapeutic_summary.tsv
 ```
 
 ### Key files for downstream use
 
 | File | Description |
 |------|-------------|
-| `results/05_quality/{sample}/annotation_ready/phages/*.fasta` | Annotation-ready genomes |
-| `reports/05_quality/{sample}/rename_map.tsv` | Full metadata per contig |
-| `results/06_annotation/{sample}/{candidate}/phold/{candidate}.gbk` | Canonical annotated GBK |
-| `reports/06_annotation/annotation_summary.tsv` | Annotation statistics |
-| `reports/06_annotation/{sample}/{candidate}/{candidate}_delta_report.tsv` | Per-CDS provenance |
-| `reports/07_resistance/resistance_aggregate.tsv` | Biosafety summary all candidates |
-| `reports/08_lifestyle/lifestyle_aggregate.tsv` | Lytic/temperate calls + `temperate_flag` |
-| `reports/09_taxonomy/taxonomy_aggregate.tsv` | ICTV genus/species per candidate |
+| `results/06_quality/{sample}/annotation_ready/phages/*.fasta` | Annotation-ready genomes |
+| `reports/06_quality/{sample}/rename_map.tsv` | Full metadata per contig |
+| `results/07_annotation/{sample}/{candidate}/phold/{candidate}.gbk` | Canonical annotated GBK |
+| `reports/07_annotation/annotation_summary.tsv` | Annotation statistics |
+| `reports/07_annotation/{sample}/{candidate}/{candidate}_delta_report.tsv` | Per-CDS provenance |
+| `reports/08_resistance/resistance_aggregate.tsv` | Biosafety summary all candidates |
+| `reports/09_lifestyle/lifestyle_aggregate.tsv` | Lytic/temperate calls + `temperate_flag` |
+| `reports/10_taxonomy/taxonomy_aggregate.tsv` | ICTV genus/species per candidate |
+| `reports/11_counterdefense/counterdefense_aggregate.tsv` | Anti-defense arsenal + host systems targeted |
+| `reports/12_rbp/rbp_aggregate.tsv` | RBP + depolymerase counts, `has_depolymerase` |
+| `reports/14_therapeutic/therapeutic_aggregate.tsv` | **Therapeutic verdict (PASS/REVIEW/FAIL) + reasons** |
+| `reports/13_compare/{sample}/compare_clusters.tsv` | Redundancy clusters + cocktail representatives |
 | `reports/provenance.tsv` | Tool + database versions for the run |
 
 ---
@@ -861,6 +1099,10 @@ Commands:
   resistance    AMR + virulence + ACR + defense screening
   lifestyle     Lytic vs temperate prediction (BACPHLIP + PhaTYP)
   taxonomy      ICTV genus/species classification (taxmyPHAGE)
+  counterdefense  Anti-defense arsenal prediction (dbAPIS + HMMER)
+  rbp           Receptor-binding proteins & depolymerases
+  therapeutic   Therapeutic suitability scorecard (PASS/REVIEW/FAIL)
+  compare       Inter-candidate comparative genomics (cocktail design)
   run           Execute full pipeline for one or more samples
   download-databases  Download all reference databases + write user config
   config        Copy default config.yaml template
@@ -883,14 +1125,94 @@ Options (run only):
   --accessions       NCBI genome accession(s) for host removal (comma-separated)
   --host-file        Local host FASTA or folder of FASTAs
   --from-module      Resume from module: qc|host-removal|assembly|coverage|
-                     viral-id|quality|annotate|resistance|lifestyle|taxonomy
+                     viral-id|quality|annotate|resistance|lifestyle|taxonomy|
+                     counterdefense|rbp|compare|therapeutic
 ```
+
+---
+
+## Project Status, Testing & Roadmap
+
+### What is implemented and validated
+
+All 14 modules are implemented and wired into the `run` orchestrator with
+per-candidate error isolation, `--from-module` resume, and a
+`pipeline_status.tsv` tracker. The Python layer is continuously validated:
+
+| Check | Status |
+|-------|--------|
+| Unit + parser tests (`pytest`) | ✅ 102 passing |
+| Lint (`ruff`) | ✅ clean |
+| Module imports / byte-compile | ✅ 20/20 modules |
+| CLI wiring (every subcommand `--help`) | ✅ 17/17 commands |
+| Config ↔ bundled YAML drift guard | ✅ all sections |
+
+> **End-to-end runs** require the external bioinformatics tools and reference
+> databases (geNomad, SPAdes/MEGAHIT, CheckV, Pharokka/Phold, blastn, HMMER, …).
+> Install them with the provided `environment.yml` and run on a machine with the
+> databases in place; the unit suite above does **not** need any tool or DB.
+
+### Required vs optional tools (graceful-skip matrix)
+
+The backbone runs on a minimal tool set; optional tools enrich the output and
+are **auto-skipped with a warning** when absent, never aborting the pipeline.
+
+| Module | Hard requirement | Optional (auto-skip) |
+|--------|------------------|----------------------|
+| 01 QC | `fastp` | FastQC, MultiQC |
+| 02 Host removal | bwa-mem2 **or** Kraken2 | — |
+| 03 Assembly | MEGAHIT, cd-hit-est | SPAdes (second assembler) |
+| 04 Coverage | CoverM | — |
+| 05 Viral ID | geNomad | VirSorter2 (consensus) |
+| 06 Quality | CheckV | blastn, minimap2 (coverage validation) |
+| 07 Annotation | Pharokka, Phold | Phynteny |
+| 08 Resistance | — (parses Module 07) | — |
+| 09 Lifestyle | — | BACPHLIP, PhaTYP/PhaBOX2 |
+| 10 Taxonomy | — | taxmyPHAGE |
+| 11 Counter-defense | — | hmmsearch + dbAPIS |
+| 12 RBP/depolymerase | — (parses Module 07) | hmmsearch + PhageRBPdetect HMMs |
+| 13 Compare | — | blastn (needs ≥2 candidates) |
+| 14 Therapeutic | — (pure synthesis) | — |
+
+### Known limitations
+
+- **Therapeutic scorecard is decision support only** — lysogeny and host range
+  must be confirmed experimentally before any therapeutic use.
+- **VirSorter2 is a confirming vote**, never a source: contigs VS2 calls but
+  geNomad does not are reported (`n_vs2_only`) but **not** added to the viral
+  set (they carry no geNomad metadata). geNomad proviruses are matched to their
+  parent contig's VS2 score.
+- **Module 13 similarity** is a VIRIDIC-style re-implementation (aligned
+  identity via blastn) for *within-sample* redundancy/cocktail reasoning — it is
+  not a substitute for ICTV placement (use Module 10, taxmyPHAGE).
+- `BACPHLIP` is not in the conda environment (its pinned scikit-learn 0.23.1
+  conflicts with Python ≥3.11); install it separately with `pip install bacphlip`
+  if lifestyle BACPHLIP evidence is wanted. The built-in integrase marker is the
+  always-available fallback.
+
+### Roadmap / pending work
+
+Planned, not yet implemented — each awaits explicit go-ahead:
+
+- [ ] **iPHoP host prediction** — to be added as the *final* module, only on
+  explicit request (kept out for now to avoid its large DB + runtime cost).
+- [ ] **metaviralSPAdes in Module 03** for metagenome/virome samples, alongside
+  the current MEGAHIT + SPAdes union.
+- [ ] **Read-backed assembly reconciliation** — use Module 04 coverage to
+  arbitrate between the SPAdes and MEGAHIT assemblies per contig.
+- [ ] **Vclust** as a scalable alternative to the blastn comparison in Module 13
+  for large candidate sets.
+- [ ] **Multi-evidence consensus layer ("Nivel A")** — a run-level synthesis that
+  combines viral_confidence, quality tier, lifestyle and taxonomy into a single
+  ranked candidate table.
+- [ ] **`download-databases` wiring** for the optional DBs (VirSorter2, dbAPIS,
+  PhageRBPdetect HMMs, taxmyPHAGE, PhaBOX2) so they install in one command.
 
 ---
 
 ## Scientific Basis
 
-**No composition assumptions before Module 04**
+**No composition assumptions before Module 05**
 Modules 01–03 treat reads as unknown composition. The non-host fraction may be viral,
 plasmid, bacterial (residual), or chimeric. Viral identification is performed after
 assembly, not before — this ensures that even highly divergent phages with no database

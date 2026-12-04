@@ -42,6 +42,11 @@ _TOOLS: list[tuple[str, tuple[str, ...]]] = [
     ("mash",        ("--version",)),
     ("pharokka.py", ("--version",)),
     ("phold",       ("--version",)),
+    ("phynteny",    ("--version",)),
+    ("bacphlip",    ("--version",)),
+    ("phabox2",     ("--version",)),
+    ("taxmyphage",  ("--version",)),
+    ("hmmsearch",   ("-h",)),           # HMMER — dbAPIS counter-defense search
 ]
 
 _HEADERS = ["category", "name", "value"]
@@ -87,6 +92,23 @@ def collect(cfg) -> list[dict]:
             p = getattr(dbs, key, None)
             if p:
                 add("database", key, f"{p} ({_db_version(Path(p))})")
+
+    # Databases configured on the newer per-candidate modules live outside the
+    # central ``databases`` block, so capture them here too.
+    lc = getattr(cfg, "lifestyle", None)
+    phatyp_db = getattr(lc, "phatyp_db", None) if lc is not None else None
+    if phatyp_db:
+        add("database", "phatyp", f"{phatyp_db} ({_db_version(Path(phatyp_db))})")
+
+    tc = getattr(cfg, "taxonomy", None)
+    tax_db = getattr(tc, "db", None) if tc is not None else None
+    if tax_db:
+        add("database", "taxmyphage", f"{tax_db} ({_db_version(Path(tax_db))})")
+
+    cd = getattr(cfg, "counterdefense", None)
+    cd_db = getattr(cd, "db", None) if cd is not None else None
+    if cd_db:
+        add("database", "dbapis", f"{cd_db} ({_db_version(Path(cd_db))})")
 
     return rows
 

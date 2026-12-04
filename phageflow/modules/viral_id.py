@@ -1,8 +1,22 @@
-"""PhageFlow Module 04 — Viral contig identification (geNomad).
+"""PhageFlow Module 05 — Viral contig identification (geNomad [+ VirSorter2]).
 
 Goal: classify assembled contigs as viral, prokaryotic, or plasmid.
 No assumption is made about the composition of the input at this stage.
 Contigs from Module 03 may include viral, bacterial, and chimeric sequences.
+
+Consensus identification (optional)
+  geNomad defines the viral set. When ``virsorter2.enabled`` is set and the
+  ``virsorter`` tool + database are available, each call is cross-checked
+  against VirSorter2 (Guo et al. 2021, Microbiome 9:37) — an orthogonal
+  random-forest classifier — and assigned a ``viral_confidence``:
+    high   = geNomad main-tier AND VirSorter2 agree
+    medium = geNomad main-tier alone, OR geNomad rescued + VirSorter2 agree
+    low    = geNomad rescued-tier with no VirSorter2 support
+  Agreement between independent algorithmic families is the standard way to
+  cut the false positives that dominate viral identification. VirSorter2 is a
+  confirming vote only — it never adds or removes contigs from the set, so the
+  step is fully optional and auto-skipped when absent (geNomad-only → the
+  confidence is reported as ``genomad_only``).
 
 Tool: geNomad end-to-end (Camargo et al. 2023, Nat Biotechnol 41:1783)
   geNomad combines a neural network sequence classifier with a marker
@@ -71,9 +85,9 @@ from phageflow.utils.config import Config
 from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, log_error, console,
 )
-from phageflow.utils.tools import require_tools, run_silent, mkdirs
+from phageflow.utils.tools import check_tool, count_fasta, require_tools, run_silent, mkdirs
 
-STEP  = "04_viral_id"
+STEP  = "05_viral_id"
 TOOLS = ["genomad"]
 
 # ── Public entry point ────────────────────────────────────────────────────────
@@ -106,8 +120,8 @@ def run(
     virus_fna    = out_dir / f"{sample_id}_virus.fna"
     metadata_tsv = out_dir / f"{sample_id}_metadata.tsv"
 
-    log_step(f"Module 04 — viral identification  [{sample_id}]")
-    log_info(f"  Contigs : {contigs}  ({_count_fasta(contigs):,} sequences)")
+    log_step(f"Module 05 — viral identification  [{sample_id}]")
+    log_info(f"  Contigs : {contigs}")
 
     if virus_fna.exists() and virus_fna.stat().st_size > 0 and not force:
         log_info("  Already classified — skipping  (--force to re-run)")
@@ -132,6 +146,13 @@ def run(
     require_tools(*TOOLS)
     active_warnings: list[str] = []
 
+    # Single pass over the assembly FASTA; reused by _process_results below.
+    n_input = count_fasta(contigs)
+    log_info(f"  Input   : {n_input:,} sequences")
+
+    vs2_enabled = bool(getattr(cfg, "virsorter2", None) and cfg.virsorter2.enabled)
+    n_steps = 3 if vs2_enabled else 2
+
     with Progress(
         SpinnerColumn(spinner_name="dots2"),
         TextColumn("[bold cyan]{task.description:<60}"),
@@ -141,25 +162,35 @@ def run(
         console=console,
         transient=True,
     ) as progress:
-        task = progress.add_task("Initializing...", total=2)
+        task = progress.add_task("Initializing...", total=n_steps)
 
         # ── Step 1: geNomad classification ────────────────────────────────────
-        progress.update(task, description="[1/2] geNomad  — end-to-end classification")
+        progress.update(task, description=f"[1/{n_steps}] geNomad  — end-to-end classification")
         _run_genomad(contigs, genomad_dir, Path(db), cfg, log_f, force)
         progress.advance(task)
 
-        # ── Step 2: Parse + filter + write outputs ────────────────────────────
-        progress.update(task, description="[2/2] Parsing results — topology · genetic code · taxonomy")
+        # ── Step 2 (optional): VirSorter2 orthogonal identification ────────────
+        vs2_hits: dict | None = None
+        if vs2_enabled:
+            progress.update(task, description=f"[2/{n_steps}] VirSorter2 — orthogonal classification")
+            vs2_hits = _run_and_parse_virsorter2(
+                contigs, rpt_dir, cfg, log_f, force, active_warnings,
+            )
+            progress.advance(task)
+
+        # ── Final step: Parse + filter + consensus + write outputs ─────────────
+        progress.update(task, description=f"[{n_steps}/{n_steps}] Parsing + consensus — topology · code · taxonomy")
         stats = _process_results(
             contigs, genomad_dir, virus_fna, metadata_tsv,
-            cfg, sample_id, active_warnings,
+            cfg, sample_id, active_warnings, n_total=n_input,
+            vs2_hits=vs2_hits,
         )
         progress.advance(task)
 
     _save_tsv({**stats, "sample": sample_id}, rpt_dir / "viral_id_summary.tsv")
     _print_completion_panel(sample_id, virus_fna, metadata_tsv,
                             rpt_dir, stats, active_warnings)
-    log_step(f"Module 04 completed ✓  [{sample_id}]")
+    log_step(f"Module 05 completed ✓  [{sample_id}]")
     return virus_fna, metadata_tsv
 
 # ── geNomad runner ────────────────────────────────────────────────────────────
@@ -221,7 +252,159 @@ def _run_genomad(
     run_silent(cmd, log_file=log_f)
     log_ok("  [geNomad] classification complete")
 
-# ── Output processing ─────────────────────────────────────────────────────────
+# ── VirSorter2 (orthogonal identifier for consensus) ──────────────────────────
+
+def _run_and_parse_virsorter2(
+    contigs:         Path,
+    rpt_dir:         Path,
+    cfg:             Config,
+    log_f:           Path,
+    force:           bool,
+    active_warnings: list[str],
+) -> dict | None:
+    """Run VirSorter2 as a second, independent viral identifier.
+
+    VirSorter2 (Guo et al. 2021, Microbiome 9:37) uses random-forest classifiers
+    over an orthogonal feature set to geNomad's marker + neural-network approach.
+    Agreement between the two raises confidence in a viral call and reduces
+    false positives (the dominant error mode in viral identification).
+
+    Returns ``{base_contig_id: {"score": float, "group": str}}`` for the contigs
+    VirSorter2 calls viral, or ``None`` when the step is skipped (tool or
+    database missing, or the tool failed). Never fatal — geNomad alone still
+    defines the viral set.
+    """
+    vs = cfg.virsorter2
+    if not check_tool("virsorter"):
+        msg = ("VirSorter2 (virsorter) not installed — consensus skipped "
+               "(conda install -c bioconda virsorter=2)")
+        log_warn(f"  [VirSorter2] {msg}")
+        active_warnings.append(msg)
+        return None
+    if not vs.db or not Path(vs.db).exists():
+        msg = "VirSorter2 database not set (virsorter2.db) — consensus skipped"
+        log_warn(f"  [VirSorter2] {msg}")
+        active_warnings.append(msg)
+        return None
+
+    vs2_dir   = rpt_dir / "virsorter2"
+    score_tsv = vs2_dir / "final-viral-score.tsv"
+    if score_tsv.exists() and not force:
+        log_info("  [VirSorter2] output already exists — reusing")
+        return _parse_virsorter2_scores(score_tsv)
+
+    mkdirs(vs2_dir)
+    cmd = [
+        "virsorter", "run",
+        "-w", str(vs2_dir),
+        "-i", str(contigs),
+        "--db-dir", str(vs.db),
+        "--min-score", str(vs.min_score),
+        "--include-groups", vs.groups,
+        "-j", str(cfg.threads),
+        "--keep-original-seq",
+        "all",
+    ]
+    log_info(
+        f"  [VirSorter2] groups={vs.groups} min-score={vs.min_score}"
+    )
+    try:
+        run_silent(cmd, log_file=log_f)
+    except Exception as e:  # noqa: BLE001 - never fatal
+        msg = f"VirSorter2 failed ({e}) — consensus skipped (geNomad only)"
+        log_warn(f"  [VirSorter2] {msg}")
+        active_warnings.append(msg)
+        return None
+
+    if not score_tsv.exists():
+        msg = "VirSorter2 produced no score table — consensus skipped"
+        log_warn(f"  [VirSorter2] {msg}")
+        active_warnings.append(msg)
+        return None
+
+    hits = _parse_virsorter2_scores(score_tsv)
+    log_ok(f"  [VirSorter2] {len(hits):,} viral contig(s) called "
+           f"(min-score {vs.min_score})")
+    return hits
+
+
+def _parse_virsorter2_scores(path: Path) -> dict:
+    """Parse VirSorter2 ``final-viral-score.tsv`` → {base_contig: {score, group}}.
+
+    VirSorter2 appends ``||full`` / ``||<n>_partial`` to each seqname; the base
+    contig id (which matches geNomad's seq_name) is the part before ``||``. A
+    contig can appear as several fragments — keep the highest ``max_score``.
+    """
+    best: dict = {}
+    if not path.exists():
+        return best
+    with open(path, newline="") as f:
+        reader = csv.DictReader(f, delimiter="\t")
+        for row in reader:
+            seq = (row.get("seqname") or "").strip()
+            if not seq:
+                continue
+            base = seq.split("||", 1)[0]
+            try:
+                score = float(row.get("max_score", 0) or 0)
+            except (ValueError, TypeError):
+                score = 0.0
+            group = (row.get("max_score_group") or "").strip()
+            prev = best.get(base)
+            if prev is None or score > prev["score"]:
+                best[base] = {"score": score, "group": group}
+    return best
+
+
+def _parent_contig(seq: str) -> str:
+    """Return the parent contig id of a geNomad seq_name.
+
+    When provirus detection is enabled, geNomad names integrated proviruses
+    ``<contig>|provirus_<start>_<end>``; VirSorter2 scores the whole parent
+    contig, so its base id is the part before ``|provirus``. Whole-contig
+    viruses have no such suffix and are returned unchanged.
+    """
+    return seq.split("|provirus", 1)[0]
+
+
+def _apply_consensus(viral_hits: dict, vs2_hits: dict | None) -> dict:
+    """Annotate each geNomad viral hit with VirSorter2 agreement + a confidence.
+
+    Confidence tiers (geNomad defines the set; VirSorter2 is a confirming vote):
+      high         : geNomad main-tier AND VirSorter2 also calls it
+      medium       : geNomad main-tier alone, OR geNomad rescued + VS2 confirms
+      low          : geNomad rescued-tier and VS2 does not confirm
+      genomad_only : VirSorter2 not run (no consensus available)
+
+    A geNomad provirus is matched to its parent contig's VirSorter2 score, since
+    VS2 scores whole contigs rather than excised proviruses.
+
+    Returns a count per tier plus ``vs2_confirmed`` (hits VS2 agreed on).
+    """
+    counts = {"high": 0, "medium": 0, "low": 0, "genomad_only": 0, "vs2_confirmed": 0}
+    vs2_enabled = vs2_hits is not None
+    for seq, info in viral_hits.items():
+        vs2 = (vs2_hits.get(seq) or vs2_hits.get(_parent_contig(seq))) \
+            if vs2_enabled else None
+        called = vs2 is not None
+        info["vs2_called"] = ("yes" if called else "no") if vs2_enabled else "NA"
+        info["vs2_score"]  = f"{vs2['score']:.3f}" if called else ""
+        info["vs2_group"]  = vs2["group"] if called else ""
+
+        if not vs2_enabled:
+            conf = "genomad_only"
+        elif info["status"] == "main" and called:
+            conf = "high"
+        elif info["status"] == "main" or (info["status"] == "rescued" and called):
+            conf = "medium"
+        else:   # rescued and not VS2-confirmed
+            conf = "low"
+
+        info["viral_confidence"] = conf
+        counts[conf] = counts.get(conf, 0) + 1
+        if called:
+            counts["vs2_confirmed"] += 1
+    return counts
 
 def _process_results(
     contigs:      Path,
@@ -231,8 +414,14 @@ def _process_results(
     cfg:          Config,
     sample_id:    str,
     active_warnings: list[str],
+    n_total:      int | None = None,
+    vs2_hits:     dict | None = None,
 ) -> dict:
-    """Parse geNomad outputs, filter, extract FASTAs, write metadata TSV."""
+    """Parse geNomad outputs, filter, extract FASTAs, write metadata TSV.
+
+    When ``vs2_hits`` is provided (VirSorter2 ran), each viral call is annotated
+    with a VirSorter2 agreement flag and a ``viral_confidence`` tier.
+    """
 
     # Locate geNomad output files
     virus_summary_f, virus_genes_f = _find_genomad_outputs(genomad_dir)
@@ -263,10 +452,30 @@ def _process_results(
         if info.get("genetic_code", 0) == 0 and seq in codes_from_genes:
             info["genetic_code"] = codes_from_genes[seq]
 
+    # Consensus with VirSorter2 (annotates each hit with vs2_* + viral_confidence)
+    consensus = _apply_consensus(viral_hits, vs2_hits)
+    n_vs2_only = 0
+    if vs2_hits is not None:
+        # A VS2 contig is "geNomad-called" if it is a viral hit directly or is
+        # the parent contig of a geNomad provirus (which VS2 scores whole).
+        genomad_contigs = {_parent_contig(s) for s in viral_hits}
+        n_vs2_only = sum(1 for s in vs2_hits if s not in genomad_contigs)
+        log_ok(
+            f"  [consensus] high={consensus['high']}  medium={consensus['medium']}  "
+            f"low={consensus['low']}  (VS2-confirmed={consensus['vs2_confirmed']})"
+        )
+        if n_vs2_only:
+            msg = (f"{n_vs2_only} contig(s) called by VirSorter2 but not geNomad "
+                   "— not added to the viral set (no geNomad metadata); review the "
+                   "VirSorter2 table if recall is critical")
+            log_info(f"  [consensus] {msg}")
+            active_warnings.append(msg)
+
     # Count tiers
     n_main    = sum(1 for v in viral_hits.values() if v["status"] == "main")
     n_rescued = sum(1 for v in viral_hits.values() if v["status"] == "rescued")
-    n_total   = _count_fasta(contigs)
+    if n_total is None:
+        n_total = count_fasta(contigs)
 
     log_ok(
         f"  [filter] {len(viral_hits):,} viral contigs "
@@ -320,6 +529,12 @@ def _process_results(
         "n_known_family":  str(n_known_family),
         "has_crasslike":   str(has_crasslike),
         "topologies":      topo_str,
+        "virsorter2":      "on" if vs2_hits is not None else "off",
+        "n_conf_high":     str(consensus["high"]),
+        "n_conf_medium":   str(consensus["medium"]),
+        "n_conf_low":      str(consensus["low"]),
+        "n_vs2_confirmed": str(consensus["vs2_confirmed"]),
+        "n_vs2_only":      str(n_vs2_only),
     }
 
 # ── geNomad output discovery ──────────────────────────────────────────────────
@@ -524,6 +739,7 @@ def _extract_viral_fastas(
 _META_HEADERS = [
     "seq_name", "length", "virus_score", "n_hallmarks",
     "topology", "genetic_code", "family", "finest", "naming_level", "taxonomy", "status",
+    "viral_confidence", "vs2_called", "vs2_score", "vs2_group",
 ]
 
 def _write_metadata(hits: dict, path: Path) -> None:
@@ -552,20 +768,13 @@ def _write_metadata(hits: dict, path: Path) -> None:
                 "naming_level": info.get("naming_level", info["family"] if info["family"] != "Unknown" else "Phage"),
                 "taxonomy":    info["taxonomy"],
                 "status":      info["status"],
+                "viral_confidence": info.get("viral_confidence", "genomad_only"),
+                "vs2_called":  info.get("vs2_called", "NA"),
+                "vs2_score":   info.get("vs2_score", ""),
+                "vs2_group":   info.get("vs2_group", ""),
             })
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
-
-def _count_fasta(path: Path) -> int:
-    """Count sequences in a FASTA file."""
-    if not path.exists() or path.stat().st_size == 0:
-        return 0
-    n = 0
-    with open(path) as f:
-        for line in f:
-            if line.startswith(">"):
-                n += 1
-    return n
 
 def _collect_families(hits: dict) -> list[tuple[str, int]]:
     """Return sorted list of (family, count) by frequency."""
@@ -619,6 +828,14 @@ def _print_completion_panel(
         f"  [cyan]Naming level   :[/cyan] {top_naming}",
         f"  [cyan]Topology       :[/cyan] {topos}",
     ]
+    if stats.get("virsorter2") == "on":
+        lines.append(
+            "  [cyan]Consensus      :[/cyan] "
+            f"[bold green]high={stats.get('n_conf_high', '0')}[/bold green]  "
+            f"medium={stats.get('n_conf_medium', '0')}  "
+            f"[dim]low={stats.get('n_conf_low', '0')}[/dim]  "
+            f"[dim](geNomad+VirSorter2; VS2-only not in set={stats.get('n_vs2_only', '0')})[/dim]"
+        )
     if crasslike:
         lines.append(
             "  [yellow]⚡ CrAss-like detected[/yellow]  "
@@ -646,6 +863,8 @@ def _print_completion_panel(
 _TSV_HEADERS = [
     "sample", "n_input_contigs", "n_viral", "n_main", "n_rescued",
     "top_family", "top_naming_level", "n_known_family", "has_crasslike", "topologies",
+    "virsorter2", "n_conf_high", "n_conf_medium", "n_conf_low",
+    "n_vs2_confirmed", "n_vs2_only",
 ]
 
 def _save_tsv(row: dict, path: Path) -> None:

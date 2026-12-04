@@ -8,11 +8,17 @@ Pipeline order
   01  qc              : adapter trimming, quality filter, poly-X removal
   02  host-removal    : remove host reads (bwa-mem2 or Kraken2)
   03  assembly        : SPAdes + MEGAHIT + cd-hit-est NR
-  03b coverage        : per-contig coverage profiling (CoverM)
-  04  viral-id        : geNomad viral classification
-  05  quality         : CheckV quality tiers + dereplication
-  06  annotate        : Pharokka + Phold per candidate
-  07  resistance      : AMR + virulence + ACR + defense screening
+  04  coverage        : per-contig coverage profiling (CoverM)
+  05  viral-id        : geNomad viral classification
+  06  quality         : CheckV quality tiers + dereplication
+  07  annotate        : Pharokka + Phold + Phynteny per candidate
+  08  resistance      : AMR + virulence + ACR + defense screening
+  09  lifestyle       : lytic vs temperate prediction per candidate
+  10  taxonomy        : ICTV genus/species classification per candidate
+  11  counterdefense  : anti-defense arsenal prediction (dbAPIS) per candidate
+  12  rbp             : receptor-binding proteins + depolymerases per candidate
+  13  compare         : inter-candidate comparative genomics (run-level)
+  14  therapeutic     : therapeutic suitability scorecard (final synthesis)
 
 Resume support
 --------------
@@ -53,6 +59,10 @@ _MODULE_ORDER = [
     "resistance",
     "lifestyle",
     "taxonomy",
+    "counterdefense",
+    "rbp",
+    "compare",
+    "therapeutic",
 ]
 
 
@@ -249,7 +259,7 @@ def _run_sample(
     else:
         contigs = cfg.results("03_assembly") / f"{sample_id}_contigs.fasta"
 
-    # ── 03b Coverage ──────────────────────────────────────────────────────────
+    # ── 04 Coverage ─────────────────────────────────────────────────────────────
     if not _skip("coverage"):
         from phageflow.modules.coverage import run as cov_run
         with _track("coverage", fatal=False):
@@ -269,7 +279,7 @@ def _run_sample(
                 cfg, sample_id=sample_id, contigs=contigs, force=force,
             )
     else:
-        virus_fna = cfg.results("04_viral_id") / f"{sample_id}_virus.fna"
+        virus_fna = cfg.results("05_viral_id") / f"{sample_id}_virus.fna"
 
     # ── 05 Quality ────────────────────────────────────────────────────────────
     if not _skip("quality"):
@@ -281,20 +291,21 @@ def _run_sample(
             )
     else:
         ann_ready = (
-            cfg.results("05_quality") / sample_id / "annotation_ready" / "phages"
+            cfg.results("06_quality") / sample_id / "annotation_ready" / "phages"
         )
 
     # Candidates for per-genome modules
     candidates = sorted(ann_ready.glob("*.fasta")) if ann_ready.exists() else []
     if not candidates:
-        log_warn(f"  [{sample_id}] No annotation_ready candidates — skipping annotate + resistance")
-        for module in ("annotate", "resistance"):
+        log_warn(f"  [{sample_id}] No annotation_ready candidates — skipping per-candidate modules")
+        for module in ("annotate", "resistance", "lifestyle", "taxonomy",
+                       "counterdefense", "rbp", "therapeutic", "compare"):
             if not _skip(module):
                 _status.mark(cfg.reports_dir, sample_id, module, "skipped",
                              notes="no annotation_ready candidates")
         return
 
-    log_info(f"  [{sample_id}] {len(candidates)} candidate(s) → annotate + resistance")
+    log_info(f"  [{sample_id}] {len(candidates)} candidate(s) → annotate → … → therapeutic")
 
     # ── 06 Annotate (per candidate) ───────────────────────────────────────────
     if not _skip("annotate"):
@@ -346,3 +357,42 @@ def _run_sample(
                     tax_run(cfg, sample_id=sample_id, genome=genome, force=force)
                 except Exception as e:
                     log_warn(f"  [taxonomy] {genome.stem}: {e} — continuing")
+
+    # ── 10 Counter-defense arsenal (per candidate) ─────────────────────────────
+    if not _skip("counterdefense"):
+        from phageflow.modules.counterdefense import run as cdef_run
+        with _track("counterdefense", fatal=False):
+            for genome in candidates:
+                try:
+                    cdef_run(cfg, sample_id=sample_id, genome=genome, force=force)
+                except Exception as e:
+                    log_warn(f"  [counterdefense] {genome.stem}: {e} — continuing")
+
+    # ── 11 RBP + depolymerase detection (per candidate) ────────────────────────
+    if not _skip("rbp"):
+        from phageflow.modules.rbp import run as rbp_run
+        with _track("rbp", fatal=False):
+            for genome in candidates:
+                try:
+                    rbp_run(cfg, sample_id=sample_id, genome=genome, force=force)
+                except Exception as e:
+                    log_warn(f"  [rbp] {genome.stem}: {e} — continuing")
+
+    # ── 13 Comparative genomics (run-level: all candidates at once) ────────────
+    if not _skip("compare"):
+        from phageflow.modules.compare import run as cmp_run
+        with _track("compare", fatal=False):
+            try:
+                cmp_run(cfg, sample_id=sample_id, genomes=candidates, force=force)
+            except Exception as e:
+                log_warn(f"  [compare] {sample_id}: {e} — continuing")
+
+    # ── 14 Therapeutic suitability scorecard (per candidate; final synthesis) ──
+    if not _skip("therapeutic"):
+        from phageflow.modules.therapeutic import run as ther_run
+        with _track("therapeutic", fatal=False):
+            for genome in candidates:
+                try:
+                    ther_run(cfg, sample_id=sample_id, genome=genome, force=force)
+                except Exception as e:
+                    log_warn(f"  [therapeutic] {genome.stem}: {e} — continuing")

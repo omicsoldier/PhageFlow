@@ -1,11 +1,11 @@
-"""PhageFlow Module 07 — Resistance, virulence and defense element screening.
+"""PhageFlow Module 08 — Resistance, virulence and defense element screening.
 
 Goal: parse outputs from Pharokka (sequence-based) and Phold (structure-based)
 to identify AMR genes, virulence factors, anti-CRISPR proteins, defense systems,
 and toxin-antitoxin systems in annotation-ready phage genomes.
 
 No additional tools are required — all data is parsed from existing annotation
-outputs produced by Module 06 (annotate.py).
+outputs produced by Module 07 (annotate.py).
 
 Data sources
 ------------
@@ -77,8 +77,9 @@ from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, console,
 )
 from phageflow.utils.tools import mkdirs
+from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
 
-STEP = "07_resistance"
+STEP = "08_resistance"
 
 # Confidence thresholds for reporting
 _EVALUE_THRESH    = 1e-5   # sequence-based (Pharokka)
@@ -102,7 +103,7 @@ def run(
 ) -> Path:
     """Screen a single annotation-ready candidate for resistance and virulence.
 
-    Parses Pharokka and Phold outputs from Module 06.
+    Parses Pharokka and Phold outputs from Module 07.
     No external tools required.
 
     Parameters
@@ -120,16 +121,16 @@ def run(
 
     summary_tsv = rpt_dir / f"{candidate_id}_resistance_summary.tsv"
 
-    log_step(f"Module 07 — resistance screening  [{candidate_id}]")
+    log_step(f"Module 08 — resistance screening  [{candidate_id}]")
 
     if summary_tsv.exists() and not force:
         log_info("  Already screened — skipping  (--force to re-run)")
         return summary_tsv
 
     # Locate annotation outputs
-    ann_dir = cfg.results("06_annotation") / sample_id / candidate_id
+    ann_dir = cfg.results("07_annotation") / sample_id / candidate_id
     if not ann_dir.exists():
-        legacy = cfg.results("06_annotation") / candidate_id   # legacy layout (before per-sample scoping)
+        legacy = cfg.results("07_annotation") / candidate_id   # legacy layout (before per-sample scoping)
         if (legacy / "pharokka").exists():
             ann_dir = legacy
     pharokka_dir = ann_dir / "pharokka"
@@ -208,7 +209,7 @@ def run(
         active_warnings,
     )
 
-    log_step(f"Module 07 completed ✓  [{candidate_id}]")
+    log_step(f"Module 08 completed ✓  [{candidate_id}]")
     return summary_tsv
 
 
@@ -563,6 +564,40 @@ def _write_tsv(path: Path, rows: list[dict], headers: list[str]) -> None:
         writer.writerows(rows)
 
 
+_SUMMARY_HEADERS = [
+    "candidate_id", "sample_id",
+    "n_amr", "n_amr_high_conf",
+    "n_virulence", "n_virulence_high_conf",
+    "n_acr", "n_defense", "n_toxin_antitoxin",
+    "biosafety_flag",
+]
+
+
+def _summary_row(
+    candidate_id: str,
+    sample_id:    str,
+    amr_hits:     list[dict],
+    vf_hits:      list[dict],
+    acr_hits:     list[dict],
+    defense_hits: list[dict],
+    ta_hits:      list[dict],
+) -> dict:
+    n_amr_high = sum(1 for h in amr_hits if h.get("confidence") == "high")
+    n_vf_high  = sum(1 for h in vf_hits  if h.get("confidence") == "high")
+    return {
+        "candidate_id":          candidate_id,
+        "sample_id":             sample_id,
+        "n_amr":                 str(len(amr_hits)),
+        "n_amr_high_conf":       str(n_amr_high),
+        "n_virulence":           str(len(vf_hits)),
+        "n_virulence_high_conf": str(n_vf_high),
+        "n_acr":                 str(len(acr_hits)),
+        "n_defense":             str(len(defense_hits)),
+        "n_toxin_antitoxin":     str(len(ta_hits)),
+        "biosafety_flag":        "YES" if (amr_hits or vf_hits) else "NO",
+    }
+
+
 def _write_summary_tsv(
     path:         Path,
     candidate_id: str,
@@ -573,32 +608,9 @@ def _write_summary_tsv(
     defense_hits: list[dict],
     ta_hits:      list[dict],
 ) -> None:
-    n_amr_high = sum(1 for h in amr_hits if h.get("confidence") == "high")
-    n_vf_high  = sum(1 for h in vf_hits  if h.get("confidence") == "high")
-    headers = [
-        "candidate_id", "sample_id",
-        "n_amr", "n_amr_high_conf",
-        "n_virulence", "n_virulence_high_conf",
-        "n_acr", "n_defense", "n_toxin_antitoxin",
-        "biosafety_flag",
-    ]
-    flag = "YES" if (amr_hits or vf_hits) else "NO"
-    row = {
-        "candidate_id":        candidate_id,
-        "sample_id":           sample_id,
-        "n_amr":               str(len(amr_hits)),
-        "n_amr_high_conf":     str(n_amr_high),
-        "n_virulence":         str(len(vf_hits)),
-        "n_virulence_high_conf": str(n_vf_high),
-        "n_acr":               str(len(acr_hits)),
-        "n_defense":           str(len(defense_hits)),
-        "n_toxin_antitoxin":   str(len(ta_hits)),
-        "biosafety_flag":      flag,
-    }
-    with open(path, "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=headers, delimiter="\t")
-        writer.writeheader()
-        writer.writerow(row)
+    row = _summary_row(candidate_id, sample_id, amr_hits, vf_hits,
+                       acr_hits, defense_hits, ta_hits)
+    write_row_tsv(path, _SUMMARY_HEADERS, row)
 
 
 def _update_aggregate_tsv(
@@ -611,43 +623,9 @@ def _update_aggregate_tsv(
     defense_hits: list[dict],
     ta_hits:      list[dict],
 ) -> None:
-    headers = [
-        "candidate_id", "sample_id",
-        "n_amr", "n_amr_high_conf",
-        "n_virulence", "n_virulence_high_conf",
-        "n_acr", "n_defense", "n_toxin_antitoxin",
-        "biosafety_flag",
-    ]
-    rows: dict[tuple[str, str], dict] = {}
-    if path.exists():
-        with open(path) as f:
-            old_h = f.readline().rstrip("\n").split("\t")
-            for line in f:
-                cols = line.rstrip("\n").split("\t")
-                if cols and cols[0]:
-                    row = dict(zip(old_h, cols))
-                    rows[(row.get("sample_id", ""), row.get("candidate_id", cols[0]))] = row
-
-    n_amr_high = sum(1 for h in amr_hits if h.get("confidence") == "high")
-    n_vf_high  = sum(1 for h in vf_hits  if h.get("confidence") == "high")
-    flag = "YES" if (amr_hits or vf_hits) else "NO"
-    rows[(sample_id, candidate_id)] = {
-        "candidate_id":          candidate_id,
-        "sample_id":             sample_id,
-        "n_amr":                 str(len(amr_hits)),
-        "n_amr_high_conf":       str(n_amr_high),
-        "n_virulence":           str(len(vf_hits)),
-        "n_virulence_high_conf": str(n_vf_high),
-        "n_acr":                 str(len(acr_hits)),
-        "n_defense":             str(len(defense_hits)),
-        "n_toxin_antitoxin":     str(len(ta_hits)),
-        "biosafety_flag":        flag,
-    }
-    with open(path, "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=headers, delimiter="\t")
-        writer.writeheader()
-        for r in rows.values():
-            writer.writerow({h: r.get(h, "") for h in headers})
+    row = _summary_row(candidate_id, sample_id, amr_hits, vf_hits,
+                       acr_hits, defense_hits, ta_hits)
+    upsert_aggregate(path, _SUMMARY_HEADERS, row)
 
 
 # ── Completion panel ──────────────────────────────────────────────────────────

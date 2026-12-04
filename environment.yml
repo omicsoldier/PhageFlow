@@ -53,11 +53,21 @@ dependencies:
   - dnaapler>=1.3
 
   # ── Module 08 — Lifestyle (lytic vs temperate) ───────────────────────────────
-  - bacphlip>=0.9.6       # BACPHLIP (pulls in hmmer); Hockenberry & Wilke 2021
-  - phabox>=2.0           # PhaTYP (PhaBOX2); optional, needs its own database
+  # No dedicated tool is required here. Module 08 derives a lytic/temperate call
+  # from the integrase / lysogeny-gene marker already present in the Pharokka
+  # annotation (Module 06), which needs no extra install. The two optional
+  # probabilistic predictors are NOT bundled because both are problematic:
+  #   • BACPHLIP — its bioconda build pins scikit-learn 0.23.1 (Python 3.6–3.8
+  #     only), which makes the whole environment unsolvable; install it in a
+  #     separate env if desired (`pip install bacphlip`).
+  #   • PhaTYP (PhaBOX2) — pulls a heavy PyTorch stack and its own database.
+  # Module 08 skips either gracefully when absent.
 
   # ── Module 09 — ICTV taxonomy ────────────────────────────────────────────────
   - taxmyphage>=0.3       # genus/species per ICTV (Millard 2025); needs `taxmyphage install`
+
+  # ── Module 10 — Counter-defense (anti-defense) arsenal ───────────────────────
+  - hmmer>=3.3            # hmmsearch vs dbAPIS; needs dbAPIS DB (bcb.unl.edu/dbAPIS)
 
   # ── PhageFlow ─────────────────────────────────────────────────────────────────
   - pip:

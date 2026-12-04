@@ -1,4 +1,4 @@
-"""PhageFlow Module 03b — Pre-assembly coverage profiling and validation.
+"""PhageFlow Module 04 — Coverage profiling and validation.
 
 Goal: map post-host-removal reads to the assembled contigs to compute
 per-contig coverage metrics before viral identification. Provides early
@@ -55,9 +55,9 @@ Coverage thresholds
 
 Output
 ------
-  results/03b_coverage/{sample_id}/
+  results/04_coverage/{sample_id}/
     {sample_id}_coverage.tsv   : per-contig coverage metrics
-  reports/03b_coverage/{sample_id}/
+  reports/04_coverage/{sample_id}/
     coverage_summary.tsv       : module-level statistics
     {sample_id}_coverage.log   : CoverM log
 """
@@ -78,7 +78,7 @@ from phageflow.utils.logger import (
 )
 from phageflow.utils.tools import require_tools, run_silent, mkdirs
 
-STEP  = "03b_coverage"
+STEP  = "04_coverage"
 TOOLS = ["coverm"]
 
 # Coverage thresholds
@@ -122,8 +122,8 @@ def run(
     coverage_tsv = out_dir / f"{sample_id}_coverage.tsv"
     log_f        = rpt_dir / f"{sample_id}_coverage.log"
 
-    log_step(f"Module 03b — coverage profiling  [{sample_id}]")
-    log_info(f"  Contigs : {contigs}  ({_count_fasta(contigs):,} sequences)")
+    log_step(f"Module 04 — coverage profiling  [{sample_id}]")
+    log_info(f"  Contigs : {contigs}")
     log_info(f"  R1      : {r1}")
     log_info(f"  R2      : {r2}")
 
@@ -134,6 +134,11 @@ def run(
     if not contigs.exists() or contigs.stat().st_size == 0:
         log_warn("  Contigs file empty — skipping coverage profiling")
         return coverage_tsv
+
+    # One pass over the contigs FASTA: used for the count log here and for
+    # breadth (covered_bases / length) during parsing.
+    lengths = _contig_lengths(contigs)
+    log_info(f"  Contigs : {len(lengths):,} sequences")
 
     require_tools(*TOOLS)
     active_warnings: list[str] = []
@@ -156,7 +161,7 @@ def run(
 
         # ── Step 2: Parse + compute derived metrics ───────────────────────────
         progress.update(task, description="[2/3] Parsing coverage metrics")
-        metrics = _parse_coverage(coverage_tsv)
+        metrics = _parse_coverage(coverage_tsv, lengths=lengths)
         progress.advance(task)
 
         # ── Step 3: Warn + summarize ──────────────────────────────────────────
@@ -171,7 +176,7 @@ def run(
     _print_completion_panel(
         sample_id, coverage_tsv, rpt_dir, stats, active_warnings,
     )
-    log_step(f"Module 03b completed ✓  [{sample_id}]")
+    log_step(f"Module 04 completed ✓  [{sample_id}]")
     return coverage_tsv
 
 
@@ -218,18 +223,28 @@ def _run_coverm(
 
 # ── Coverage parsing ──────────────────────────────────────────────────────────
 
-def _parse_coverage(coverage_tsv: Path) -> list[dict]:
+def _parse_coverage(
+    coverage_tsv: Path,
+    contigs:      Path | None = None,
+    lengths:      dict[str, int] | None = None,
+) -> list[dict]:
     """Parse CoverM output and compute derived metrics.
 
     CoverM output columns (--methods mean trimmed_mean covered_bases variance):
       Contig  Mean  Trimmed Mean  Covered Bases  Variance
 
     Derived metrics:
-      breadth : covered_bases / contig_length  (requires length from FASTA)
+      breadth : covered_bases / contig_length  (length read from the FASTA)
       cv      : sqrt(variance) / mean  (coefficient of variation)
+
+    Pass a prebuilt ``lengths`` map to avoid re-scanning the FASTA; otherwise a
+    ``contigs`` path is scanned once here.
     """
     if not coverage_tsv.exists() or coverage_tsv.stat().st_size == 0:
         return []
+
+    if lengths is None:
+        lengths = _contig_lengths(contigs) if contigs else {}
 
     metrics = []
     with open(coverage_tsv, newline="") as f:
@@ -261,6 +276,9 @@ def _parse_coverage(coverage_tsv: Path) -> list[dict]:
 
             cv = math.sqrt(variance) / mean_cov if mean_cov > 0 else 0.0
 
+            length  = lengths.get(contig, 0)
+            breadth = (cov_bases / length) if length > 0 else 0.0
+
             metrics.append({
                 "contig":        contig,
                 "mean_cov":      mean_cov,
@@ -268,9 +286,32 @@ def _parse_coverage(coverage_tsv: Path) -> list[dict]:
                 "covered_bases": int(cov_bases),
                 "variance":      variance,
                 "cv":            cv,
+                "length":        length,
+                "breadth":       breadth,
             })
 
     return metrics
+
+
+def _contig_lengths(contigs: Path) -> dict[str, int]:
+    """Map contig ID (first header token) → sequence length from a FASTA."""
+    lengths: dict[str, int] = {}
+    if not contigs or not Path(contigs).exists():
+        return lengths
+    name = None
+    n = 0
+    with open(contigs) as f:
+        for line in f:
+            if line.startswith(">"):
+                if name is not None:
+                    lengths[name] = n
+                name = line[1:].split()[0].strip()
+                n = 0
+            else:
+                n += len(line.strip())
+    if name is not None:
+        lengths[name] = n
+    return lengths
 
 
 def _safe_float(val: str) -> float:
@@ -312,6 +353,10 @@ def _evaluate_coverage(
     for m in metrics:
         mean    = m["mean_cov"]
         cv      = m["cv"]
+        breadth = m.get("breadth", 0.0)
+
+        if 0 < breadth < _MIN_BREADTH:
+            n_low_breadth += 1
 
         if mean < _MIN_COV_WARN and mean > 0:
             n_low_cov += 1
@@ -357,6 +402,14 @@ def _evaluate_coverage(
         log_warn(f"  [cov] {msg}")
         active_warnings.append(msg)
 
+    if n_low_breadth > 0:
+        msg = (
+            f"{n_low_breadth}/{n} contigs have breadth < {_MIN_BREADTH:.0%} — "
+            "uncovered regions; possible assembly gaps or chimeras."
+        )
+        log_warn(f"  [cov] {msg}")
+        active_warnings.append(msg)
+
     log_ok(
         f"  [cov] median={median_cov:.0f}x  "
         f"min={min_cov:.0f}x  max={max_cov:.0f}x  "
@@ -375,19 +428,6 @@ def _evaluate_coverage(
     }
 
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-def _count_fasta(path: Path) -> int:
-    if not path.exists():
-        return 0
-    n = 0
-    with open(path) as f:
-        for line in f:
-            if line.startswith(">"):
-                n += 1
-    return n
-
-
 # ── Completion panel ──────────────────────────────────────────────────────────
 
 def _print_completion_panel(
@@ -404,6 +444,7 @@ def _print_completion_panel(
         f"  [cyan]Range            :[/cyan] {stats.get('min_cov', '?')}x – {stats.get('max_cov', '?')}x",
         f"  [cyan]Low cov (<{_MIN_COV_WARN:.0f}x)  :[/cyan] {stats.get('n_low_cov', '0')} contigs",
         f"  [cyan]High cov (>{_MAX_COV_WARN:.0f}x):[/cyan] {stats.get('n_high_cov', '0')} contigs",
+        f"  [cyan]Low breadth (<{_MIN_BREADTH:.0%}):[/cyan] {stats.get('n_low_breadth', '0')} contigs",
         f"  [cyan]High CV (>{_CV_WARN})  :[/cyan] {stats.get('n_high_cv', '0')} contigs",
         "",
         "[bold]Output[/bold]",
