@@ -287,6 +287,11 @@ _ENV_DB_LAYOUT = {
     "pharokka": Path("pharokka_db"),
     "phold":    Path("phold_db"),
     "kraken2":  Path("k2_db"),
+    # Optional, module-scoped databases (resolved into their own config sections,
+    # not the top-level ``databases:`` block).
+    "taxmyphage": Path("taxmyphage_db"),
+    "dbapis":     Path("dbapis") / "dbAPIS.hmm",
+    "phabox2":    Path("phabox_db_v2_2"),
 }
 
 
@@ -464,6 +469,20 @@ def load_config(
         cfg.counterdefense.evalue  = float(cd.get("evalue",  cfg.counterdefense.evalue))
         cd_db = cd.get("db")
         cfg.counterdefense.db      = _resolve(cd_db) if cd_db else None
+
+    # Fall back to $PHAGEFLOW_DB for the optional, module-scoped databases when a
+    # config file did not set them explicitly. Mirrors the top-level
+    # ``databases:`` fallback above so a bioconda install configured only with
+    # PHAGEFLOW_DB still finds taxmyPHAGE / dbAPIS / PhaBOX2.
+    if cfg.taxonomy.db is None and env_paths.get("taxmyphage") \
+            and env_paths["taxmyphage"].exists():
+        cfg.taxonomy.db = env_paths["taxmyphage"]
+    if cfg.counterdefense.db is None and env_paths.get("dbapis") \
+            and env_paths["dbapis"].exists():
+        cfg.counterdefense.db = env_paths["dbapis"]
+    if cfg.lifestyle.phatyp_db is None and env_paths.get("phabox2") \
+            and env_paths["phabox2"].exists():
+        cfg.lifestyle.phatyp_db = env_paths["phabox2"]
 
     # rbp / depolymerase
     if raw.get("rbp"):

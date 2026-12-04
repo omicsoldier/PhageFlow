@@ -6,6 +6,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **optional databases wired into `download-databases`**: the setup command now
+  fetches the **taxmyPHAGE** ICTV database (Module 10, `--taxmyphage`), the
+  **dbAPIS** anti-defense HMM profiles (Module 11, `--dbapis`) and the
+  **PhaBOX2** database for PhaTYP lifestyle (Module 09, `--phabox2`), writing each
+  into its own config section (`taxonomy.db`, `counterdefense.db`,
+  `lifestyle.phatyp_db`). `--all` now covers taxmyPHAGE and dbAPIS (their tools
+  ship in `environment.yml`); `--phabox2` stays opt-in because PhaBOX2 is an
+  external tool. The same three databases now also resolve from `$PHAGEFLOW_DB`
+  (sub-dirs `taxmyphage_db/`, `dbapis/dbAPIS.hmm`, `phabox_db_v2_2/`) when a
+  config file does not set them, so a bioconda install configured only with
+  `$PHAGEFLOW_DB` finds every database. Explicit config paths still win.
 - **consensus viral identification (Module 05, optional)**: geNomad calls can now
   be cross-checked against **VirSorter2** (Guo et al. 2021, *Microbiome* 9:37), an
   orthogonal random-forest classifier, to assign a per-contig `viral_confidence`
