@@ -104,6 +104,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   distinguishes "not found" from "unknown".
 
 ### Fixed
+- **therapeutic taxonomy gate (false "unclassified")**: Module 14 compared the
+  taxonomy status against `"classified"`, a value the taxonomy module never
+  writes (it emits `ok` / `missing_*` / `error`). A candidate validly placed to
+  family but without a genus was flagged "taxonomically unclassified" and
+  downgraded PASS → REVIEW. The gate now checks `status == "ok"`.
+- **VirSorter2 consensus vs geNomad proviruses**: `_apply_consensus` and the
+  `n_vs2_only` tally keyed off the exact geNomad `seq_name`, so (with provirus
+  detection enabled) integrated proviruses named `<contig>|provirus_x_y` never
+  matched VirSorter2's whole-contig score — they were denied confirmation and
+  miscounted as VS2-only. Proviruses are now matched to their parent contig's
+  VirSorter2 score. Default runs (`disable_find_proviruses: true`) are unaffected.
 - **quality → annotate (CrAss-like genetic code)**: annotation-ready candidate
   FASTA headers written by `quality` were missing the `[genetic_code=N]` tag that
   `annotate` reads to set Pharokka `--coding_table`. CrAss-like phages (code 15,

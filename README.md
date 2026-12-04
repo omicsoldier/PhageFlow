@@ -880,6 +880,19 @@ free of AMR/virulence, and a complete, placeable genome.
 | `disable_find_proviruses` | true | Skip provirus detection on post-host-removal contigs |
 | `min_virus_hallmarks` | 0 | Primary filter is score + rescue_length |
 
+### Orthogonal consensus (`virsorter2:`)
+
+Optional cross-check of geNomad calls against VirSorter2 to assign a per-contig
+`viral_confidence` (see Module 05). Off by default; stock installs are
+unaffected. Needs the `virsorter` tool **and** a database to activate.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `enabled` | false | Turn the consensus on (also requires tool + `db`) |
+| `db` | — | VirSorter2 database directory (`virsorter setup -d <db> -j 4`) |
+| `min_score` | 0.5 | VirSorter2 `--min-score` |
+| `groups` | dsDNAphage,ssDNA | VirSorter2 `--include-groups` |
+
 ### Quality Assessment (`checkv:`)
 
 | Parameter | Default | Description |
@@ -1115,6 +1128,85 @@ Options (run only):
                      viral-id|quality|annotate|resistance|lifestyle|taxonomy|
                      counterdefense|rbp|compare|therapeutic
 ```
+
+---
+
+## Project Status, Testing & Roadmap
+
+### What is implemented and validated
+
+All 14 modules are implemented and wired into the `run` orchestrator with
+per-candidate error isolation, `--from-module` resume, and a
+`pipeline_status.tsv` tracker. The Python layer is continuously validated:
+
+| Check | Status |
+|-------|--------|
+| Unit + parser tests (`pytest`) | ✅ 102 passing |
+| Lint (`ruff`) | ✅ clean |
+| Module imports / byte-compile | ✅ 20/20 modules |
+| CLI wiring (every subcommand `--help`) | ✅ 17/17 commands |
+| Config ↔ bundled YAML drift guard | ✅ all sections |
+
+> **End-to-end runs** require the external bioinformatics tools and reference
+> databases (geNomad, SPAdes/MEGAHIT, CheckV, Pharokka/Phold, blastn, HMMER, …).
+> Install them with the provided `environment.yml` and run on a machine with the
+> databases in place; the unit suite above does **not** need any tool or DB.
+
+### Required vs optional tools (graceful-skip matrix)
+
+The backbone runs on a minimal tool set; optional tools enrich the output and
+are **auto-skipped with a warning** when absent, never aborting the pipeline.
+
+| Module | Hard requirement | Optional (auto-skip) |
+|--------|------------------|----------------------|
+| 01 QC | `fastp` | FastQC, MultiQC |
+| 02 Host removal | bwa-mem2 **or** Kraken2 | — |
+| 03 Assembly | MEGAHIT, cd-hit-est | SPAdes (second assembler) |
+| 04 Coverage | CoverM | — |
+| 05 Viral ID | geNomad | VirSorter2 (consensus) |
+| 06 Quality | CheckV | blastn, minimap2 (coverage validation) |
+| 07 Annotation | Pharokka, Phold | Phynteny |
+| 08 Resistance | — (parses Module 07) | — |
+| 09 Lifestyle | — | BACPHLIP, PhaTYP/PhaBOX2 |
+| 10 Taxonomy | — | taxmyPHAGE |
+| 11 Counter-defense | — | hmmsearch + dbAPIS |
+| 12 RBP/depolymerase | — (parses Module 07) | hmmsearch + PhageRBPdetect HMMs |
+| 13 Compare | — | blastn (needs ≥2 candidates) |
+| 14 Therapeutic | — (pure synthesis) | — |
+
+### Known limitations
+
+- **Therapeutic scorecard is decision support only** — lysogeny and host range
+  must be confirmed experimentally before any therapeutic use.
+- **VirSorter2 is a confirming vote**, never a source: contigs VS2 calls but
+  geNomad does not are reported (`n_vs2_only`) but **not** added to the viral
+  set (they carry no geNomad metadata). geNomad proviruses are matched to their
+  parent contig's VS2 score.
+- **Module 13 similarity** is a VIRIDIC-style re-implementation (aligned
+  identity via blastn) for *within-sample* redundancy/cocktail reasoning — it is
+  not a substitute for ICTV placement (use Module 10, taxmyPHAGE).
+- `BACPHLIP` is not in the conda environment (its pinned scikit-learn 0.23.1
+  conflicts with Python ≥3.11); install it separately with `pip install bacphlip`
+  if lifestyle BACPHLIP evidence is wanted. The built-in integrase marker is the
+  always-available fallback.
+
+### Roadmap / pending work
+
+Planned, not yet implemented — each awaits explicit go-ahead:
+
+- [ ] **iPHoP host prediction** — to be added as the *final* module, only on
+  explicit request (kept out for now to avoid its large DB + runtime cost).
+- [ ] **metaviralSPAdes in Module 03** for metagenome/virome samples, alongside
+  the current MEGAHIT + SPAdes union.
+- [ ] **Read-backed assembly reconciliation** — use Module 04 coverage to
+  arbitrate between the SPAdes and MEGAHIT assemblies per contig.
+- [ ] **Vclust** as a scalable alternative to the blastn comparison in Module 13
+  for large candidate sets.
+- [ ] **Multi-evidence consensus layer ("Nivel A")** — a run-level synthesis that
+  combines viral_confidence, quality tier, lifestyle and taxonomy into a single
+  ranked candidate table.
+- [ ] **`download-databases` wiring** for the optional DBs (VirSorter2, dbAPIS,
+  PhageRBPdetect HMMs, taxmyPHAGE, PhaBOX2) so they install in one command.
 
 ---
 
