@@ -104,6 +104,14 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   distinguishes "not found" from "unknown".
 
 ### Fixed
+- **MMseqs2 ↔ Pharokka incompatibility (annotation produced 0 CDS)**: the conda
+  environment left MMseqs2 unpinned, so fresh installs pulled MMseqs2 20.x, whose
+  `release.<hash>` version string Pharokka's dependency checker cannot parse — it
+  aborted with an `UnboundLocalError` before annotating, yielding 0 CDS and
+  cascading into empty resistance / RBP / lifestyle results while the pipeline
+  still reported success. Pinned `mmseqs2=15.6f452` in `environment.yml` (a
+  version Pharokka ≥1.9 parses) and renumbered the `environment.yml` module
+  comments to the final 01–14 scheme.
 - **therapeutic taxonomy gate (false "unclassified")**: Module 14 compared the
   taxonomy status against `"classified"`, a value the taxonomy module never
   writes (it emits `ok` / `missing_*` / `error`). A candidate validly placed to
