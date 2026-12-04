@@ -73,6 +73,18 @@ class GenomadConfig:
 
 
 @dataclass
+class VirSorter2Config:
+    # Module 05 — orthogonal viral identification for consensus (optional)
+    # Off by default so stock installs are unaffected. When enabled and the
+    # `virsorter` tool + database are available, geNomad calls are cross-checked
+    # against VirSorter2 to assign a per-contig viral_confidence (high/medium/low).
+    enabled:   bool           = False
+    db:        Optional[Path] = None    # VirSorter2 database (virsorter setup -d ...)
+    min_score: float          = 0.5     # VirSorter2 --min-score (default 0.5)
+    groups:    str            = "dsDNAphage,ssDNA"  # --include-groups
+
+
+@dataclass
 class CheckvConfig:
     min_completeness:    float = 50.0
     min_viral_genes:     int   = 1
@@ -192,6 +204,7 @@ class Config:
     assembly:     AssemblyConfig    = field(default_factory=AssemblyConfig)
     host_removal: HostRemovalConfig = field(default_factory=HostRemovalConfig)
     genomad:      GenomadConfig     = field(default_factory=GenomadConfig)
+    virsorter2:   VirSorter2Config  = field(default_factory=VirSorter2Config)
     checkv:       CheckvConfig      = field(default_factory=CheckvConfig)
     annotate:     AnnotateConfig    = field(default_factory=AnnotateConfig)
     lifestyle:    LifestyleConfig   = field(default_factory=LifestyleConfig)
@@ -393,6 +406,15 @@ def load_config(
         cfg.genomad.enable_score_calibration = bool(g.get("enable_score_calibration", cfg.genomad.enable_score_calibration))
         cfg.genomad.composition              = g.get("composition",   cfg.genomad.composition)
         cfg.genomad.lenient_taxonomy         = bool(g.get("lenient_taxonomy", cfg.genomad.lenient_taxonomy))
+
+    # virsorter2 (optional orthogonal viral identification for consensus)
+    if raw.get("virsorter2"):
+        vs = raw["virsorter2"]
+        cfg.virsorter2.enabled   = bool( vs.get("enabled",   cfg.virsorter2.enabled))
+        cfg.virsorter2.min_score = float(vs.get("min_score", cfg.virsorter2.min_score))
+        cfg.virsorter2.groups    = vs.get("groups", cfg.virsorter2.groups)
+        vs_db = vs.get("db")
+        cfg.virsorter2.db        = _resolve(vs_db) if vs_db else None
 
     # checkv
     if raw.get("checkv"):

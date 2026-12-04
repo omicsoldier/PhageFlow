@@ -25,7 +25,7 @@
 | 02 | Host removal | `host-removal` | bwa-mem2 / Kraken2 |
 | 03 | Assembly | `assembly` | SPAdes · MEGAHIT · cd-hit-est |
 | 04 | Coverage profiling | `coverage` | CoverM |
-| 05 | Viral identification | `viral-id` | geNomad |
+| 05 | Viral identification | `viral-id` | geNomad (+ VirSorter2 consensus, opt.) |
 | 06 | Quality & selection | `quality` | CheckV |
 | 07 | Annotation | `annotate` | Pharokka → Phold → Phynteny |
 | 08 | Resistance & biosafety | `resistance` | CARD · VFDB · DefenseFinder |
@@ -490,7 +490,7 @@ Per-contig coverage metrics before viral identification. Diagnostic only — no 
 
 ### Module 05: Viral Identification
 
-**Command**: `phageflow viral-id` | **Tools**: geNomad
+**Command**: `phageflow viral-id` | **Tools**: geNomad (+ VirSorter2, optional)
 
 #### Score thresholds
 
@@ -512,6 +512,34 @@ Rescue threshold reduced to 3 kb (from 10 kb) to capture complete Microviridae
 | `lenient_taxonomy` | true | Resolves classification below ICTV species boundary |
 | `disable_find_proviruses` | true | Post-host-removal contigs: provirus detection → false positives |
 | `min_score` | 0.7 | ~97% precision (Camargo et al. 2023, Suppl Fig 2) |
+
+#### Consensus with VirSorter2 (optional)
+
+geNomad defines the viral set. When `virsorter2.enabled: true` and the `virsorter`
+tool + database are available, each call is cross-checked against **VirSorter2**
+(Guo et al. 2021, *Microbiome* 9:37) — an independent random-forest classifier —
+and tagged with a `viral_confidence`:
+
+| Confidence | Condition |
+|------------|-----------|
+| **high** | geNomad main-tier **and** VirSorter2 agree |
+| **medium** | geNomad main-tier alone, **or** geNomad rescued + VirSorter2 agree |
+| **low** | geNomad rescued-tier with no VirSorter2 support |
+| genomad_only | VirSorter2 not run (no consensus available) |
+
+Agreement between orthogonal algorithmic families is the standard way to cut the
+false positives that dominate viral identification. VirSorter2 is a **confirming
+vote only** — it never adds or removes contigs from the set, so the step is fully
+optional and auto-skipped when absent. The `viral_confidence`, `vs2_called`,
+`vs2_score` and `vs2_group` columns are added to `{sample}_metadata.tsv`, and the
+run summary reports the per-tier counts plus `n_vs2_only` (contigs VirSorter2
+called that geNomad did not). Enable with:
+
+```yaml
+virsorter2:
+  enabled: true
+  db: databases/virsorter2_db   # virsorter setup -d <db> -j 4
+```
 
 ---
 

@@ -6,6 +6,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **consensus viral identification (Module 05, optional)**: geNomad calls can now
+  be cross-checked against **VirSorter2** (Guo et al. 2021, *Microbiome* 9:37), an
+  orthogonal random-forest classifier, to assign a per-contig `viral_confidence`
+  (high / medium / low; `genomad_only` when VirSorter2 is not run). geNomad still
+  defines the viral set — VirSorter2 is a confirming vote that never adds or
+  removes contigs — so the step reduces false positives without destabilising
+  downstream naming. Off by default (`virsorter2.enabled: false`) and
+  auto-skipped when the `virsorter` tool or its database are absent, so stock
+  installs are unaffected. Adds `viral_confidence`, `vs2_called`, `vs2_score`,
+  `vs2_group` to the per-contig metadata and per-tier counts (+ `n_vs2_only`) to
+  the run summary. Configured under the new `virsorter2:` section.
 - **inter-candidate comparative genomics (Module 13)**: new `phageflow compare`
   command and final, run-level pipeline stage for PhageFlow's multi-phage
   recovery use-case. Computes a **VIRIDIC-style intergenomic-similarity matrix**

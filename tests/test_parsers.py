@@ -182,6 +182,49 @@ def test_parse_taxonomy():
     assert viral_id._parse_taxonomy("")["naming_level"] == "Phage"
 
 
+def test_virsorter2_scores_parsing(tmp_path: Path):
+    tsv = tmp_path / "final-viral-score.tsv"
+    tsv.write_text(
+        "seqname\tdsDNAphage\tssDNA\tmax_score\tmax_score_group\tlength\thallmark\tviral\tcellular\n"
+        "SPAdes|NODE_1||full\t0.98\t0.1\t0.98\tdsDNAphage\t40000\t5\t0.9\t0.1\n"
+        "SPAdes|NODE_1||1_partial\t0.80\t0.1\t0.80\tdsDNAphage\t20000\t2\t0.8\t0.2\n"
+        "MEGAHIT|k141_2||full\t0.2\t0.75\t0.75\tssDNA\t5000\t1\t0.7\t0.3\n"
+    )
+    hits = viral_id._parse_virsorter2_scores(tsv)
+    # base contig id = part before '||'; fragments collapse to the highest score
+    assert set(hits) == {"SPAdes|NODE_1", "MEGAHIT|k141_2"}
+    assert hits["SPAdes|NODE_1"]["score"] == 0.98
+    assert hits["MEGAHIT|k141_2"]["group"] == "ssDNA"
+
+
+def test_apply_consensus_tiers():
+    hits = {
+        "A": {"status": "main"},     # geNomad main + VS2 → high
+        "B": {"status": "main"},     # geNomad main, no VS2 → medium
+        "C": {"status": "rescued"},  # geNomad rescued + VS2 → medium
+        "D": {"status": "rescued"},  # geNomad rescued, no VS2 → low
+    }
+    vs2 = {"A": {"score": 0.9, "group": "dsDNAphage"},
+           "C": {"score": 0.6, "group": "ssDNA"}}
+    counts = viral_id._apply_consensus(hits, vs2)
+    assert hits["A"]["viral_confidence"] == "high"
+    assert hits["B"]["viral_confidence"] == "medium"
+    assert hits["C"]["viral_confidence"] == "medium"
+    assert hits["D"]["viral_confidence"] == "low"
+    assert counts["high"] == 1 and counts["medium"] == 2 and counts["low"] == 1
+    assert counts["vs2_confirmed"] == 2
+    assert hits["A"]["vs2_called"] == "yes" and hits["A"]["vs2_score"] == "0.900"
+    assert hits["B"]["vs2_called"] == "no"
+
+
+def test_apply_consensus_genomad_only():
+    hits = {"A": {"status": "main"}, "B": {"status": "rescued"}}
+    counts = viral_id._apply_consensus(hits, None)
+    assert all(v["viral_confidence"] == "genomad_only" for v in hits.values())
+    assert counts["genomad_only"] == 2
+    assert hits["A"]["vs2_called"] == "NA"
+
+
 # ── utils ─────────────────────────────────────────────────────────────────────
 
 def test_fasta_stats(tmp_path: Path):

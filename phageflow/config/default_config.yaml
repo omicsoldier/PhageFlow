@@ -88,6 +88,23 @@ genomad:
                                # set false only for lysogeny-focused analyses
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Module 05 — Orthogonal viral identification (VirSorter2) — OPTIONAL consensus
+# ─────────────────────────────────────────────────────────────────────────────
+# Cross-checks geNomad calls against VirSorter2 (Guo et al. 2021, Microbiome 9:37),
+# an independent random-forest classifier, to assign a per-contig viral_confidence
+# (high / medium / low). geNomad still defines the viral set; VirSorter2 is a
+# confirming vote. Off by default and auto-skipped when the tool or database are
+# absent, so stock installs are unaffected.
+#   enabled: true  +  db: <path>   to activate.
+#   Install:  conda install -c bioconda virsorter=2
+#   Database: virsorter setup -d <db> -j 4
+virsorter2:
+  enabled: false
+  db: null                     # VirSorter2 database directory (virsorter setup -d ...)
+  min_score: 0.5               # VirSorter2 --min-score (default 0.5)
+  groups: dsDNAphage,ssDNA     # --include-groups (phage-relevant groups)
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Module 06 — Genome quality and selection (CheckV)
 # ─────────────────────────────────────────────────────────────────────────────
 checkv:
