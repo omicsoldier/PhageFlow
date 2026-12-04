@@ -181,7 +181,7 @@ def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None, rbp=No
     status = (tax.get("status") or "").strip().lower()
     if not tax:
         tax_gate = "unknown"
-    elif genus or status == "classified":
+    elif genus or status == "ok":
         tax_gate = "pass"
     else:
         tax_gate = "review"
