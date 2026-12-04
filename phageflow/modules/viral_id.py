@@ -356,6 +356,17 @@ def _parse_virsorter2_scores(path: Path) -> dict:
     return best
 
 
+def _parent_contig(seq: str) -> str:
+    """Return the parent contig id of a geNomad seq_name.
+
+    When provirus detection is enabled, geNomad names integrated proviruses
+    ``<contig>|provirus_<start>_<end>``; VirSorter2 scores the whole parent
+    contig, so its base id is the part before ``|provirus``. Whole-contig
+    viruses have no such suffix and are returned unchanged.
+    """
+    return seq.split("|provirus", 1)[0]
+
+
 def _apply_consensus(viral_hits: dict, vs2_hits: dict | None) -> dict:
     """Annotate each geNomad viral hit with VirSorter2 agreement + a confidence.
 
@@ -365,12 +376,16 @@ def _apply_consensus(viral_hits: dict, vs2_hits: dict | None) -> dict:
       low          : geNomad rescued-tier and VS2 does not confirm
       genomad_only : VirSorter2 not run (no consensus available)
 
+    A geNomad provirus is matched to its parent contig's VirSorter2 score, since
+    VS2 scores whole contigs rather than excised proviruses.
+
     Returns a count per tier plus ``vs2_confirmed`` (hits VS2 agreed on).
     """
     counts = {"high": 0, "medium": 0, "low": 0, "genomad_only": 0, "vs2_confirmed": 0}
     vs2_enabled = vs2_hits is not None
     for seq, info in viral_hits.items():
-        vs2    = vs2_hits.get(seq) if vs2_enabled else None
+        vs2 = (vs2_hits.get(seq) or vs2_hits.get(_parent_contig(seq))) \
+            if vs2_enabled else None
         called = vs2 is not None
         info["vs2_called"] = ("yes" if called else "no") if vs2_enabled else "NA"
         info["vs2_score"]  = f"{vs2['score']:.3f}" if called else ""
@@ -441,7 +456,10 @@ def _process_results(
     consensus = _apply_consensus(viral_hits, vs2_hits)
     n_vs2_only = 0
     if vs2_hits is not None:
-        n_vs2_only = sum(1 for s in vs2_hits if s not in viral_hits)
+        # A VS2 contig is "geNomad-called" if it is a viral hit directly or is
+        # the parent contig of a geNomad provirus (which VS2 scores whole).
+        genomad_contigs = {_parent_contig(s) for s in viral_hits}
+        n_vs2_only = sum(1 for s in vs2_hits if s not in genomad_contigs)
         log_ok(
             f"  [consensus] high={consensus['high']}  medium={consensus['medium']}  "
             f"low={consensus['low']}  (VS2-confirmed={consensus['vs2_confirmed']})"

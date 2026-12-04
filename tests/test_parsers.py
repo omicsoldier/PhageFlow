@@ -225,6 +225,17 @@ def test_apply_consensus_genomad_only():
     assert hits["A"]["vs2_called"] == "NA"
 
 
+def test_apply_consensus_provirus_matches_parent_contig():
+    # geNomad provirus seq_name carries a |provirus suffix; VS2 scores the
+    # whole parent contig, so the consensus must match it to the parent id.
+    hits = {"contig7|provirus_1_5000": {"status": "main"}}
+    vs2 = {"contig7": {"score": 0.8, "group": "dsDNAphage"}}
+    counts = viral_id._apply_consensus(hits, vs2)
+    assert hits["contig7|provirus_1_5000"]["viral_confidence"] == "high"
+    assert hits["contig7|provirus_1_5000"]["vs2_called"] == "yes"
+    assert counts["vs2_confirmed"] == 1
+
+
 # ── utils ─────────────────────────────────────────────────────────────────────
 
 def test_fasta_stats(tmp_path: Path):

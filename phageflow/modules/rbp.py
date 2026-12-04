@@ -106,9 +106,9 @@ def run(
             ann_dir = legacy
     if not ann_dir.exists():
         log_warn(f"  Annotation directory not found: {ann_dir}. Run annotate first.")
-        _write_summary(summary_tsv, _empty_row(sample_id, candidate_id, "no_annotation"))
-        _update_aggregate(cfg.reports(STEP) / "rbp_aggregate.tsv",
-                          _empty_row(sample_id, candidate_id, "no_annotation"))
+        row = _empty_row(sample_id, candidate_id, "no_annotation")
+        write_row_tsv(summary_tsv, _HEADERS, row)
+        upsert_aggregate(cfg.reports(STEP) / "rbp_aggregate.tsv", _HEADERS, row)
         return summary_tsv
 
     cds = _load_cds(ann_dir, candidate_id)
@@ -125,8 +125,8 @@ def run(
 
     _write_detail(out_dir / f"{candidate_id}_rbp.tsv", hits)
     row = _summarise(sample_id, candidate_id, hits)
-    _write_summary(summary_tsv, row)
-    _update_aggregate(cfg.reports(STEP) / "rbp_aggregate.tsv", row)
+    write_row_tsv(summary_tsv, _HEADERS, row)
+    upsert_aggregate(cfg.reports(STEP) / "rbp_aggregate.tsv", _HEADERS, row)
 
     if hits:
         log_ok(f"  {row['n_rbp']} RBP + {row['n_depolymerase']} depolymerase CDS "
@@ -313,14 +313,6 @@ def _write_detail(path: Path, hits: list[dict]) -> None:
         w.writeheader()
         for h in hits:
             w.writerow(h)
-
-
-def _write_summary(path: Path, row: dict) -> None:
-    write_row_tsv(path, _HEADERS, row)
-
-
-def _update_aggregate(path: Path, row: dict) -> None:
-    upsert_aggregate(path, _HEADERS, row)
 
 
 def _print_panel(candidate_id: str, rpt_dir: Path, row: dict, hits: list[dict]) -> None:

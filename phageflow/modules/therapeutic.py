@@ -104,8 +104,8 @@ def run(
 
     row = _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef, rbp)
 
-    _write_summary(summary_tsv, row)
-    _update_aggregate(cfg.reports(STEP) / "therapeutic_aggregate.tsv", row)
+    write_row_tsv(summary_tsv, _HEADERS, row)
+    upsert_aggregate(cfg.reports(STEP) / "therapeutic_aggregate.tsv", _HEADERS, row)
     _print_panel(candidate_id, rpt_dir, row)
     return summary_tsv
 
@@ -293,14 +293,6 @@ _HEADERS = [
     "n_counterdefense", "n_rbp", "n_depolymerase",
     "completeness", "genus", "reasons",
 ]
-
-
-def _write_summary(path: Path, row: dict) -> None:
-    write_row_tsv(path, _HEADERS, row)
-
-
-def _update_aggregate(path: Path, row: dict) -> None:
-    upsert_aggregate(path, _HEADERS, row)
 
 
 def _print_panel(candidate_id: str, rpt_dir: Path, row: dict) -> None:

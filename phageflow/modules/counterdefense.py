@@ -82,9 +82,7 @@ def run(
     if not check_tool("hmmsearch"):
         log_warn("  hmmsearch (HMMER) not installed — counter-defense skipped "
                  "(conda install -c bioconda hmmer)")
-        _write_summary(summary_tsv, _empty_row(sample_id, candidate_id, "no_hmmsearch"))
-        _update_aggregate(cfg.reports(STEP) / "counterdefense_aggregate.tsv",
-                          _empty_row(sample_id, candidate_id, "no_hmmsearch"))
+        _emit(cfg, summary_tsv, _empty_row(sample_id, candidate_id, "no_hmmsearch"))
         return summary_tsv
 
     hmm = resolve_hmm(getattr(cd, "db", None) if cd is not None else None,
@@ -92,18 +90,14 @@ def run(
     if hmm is None:
         log_warn("  No dbAPIS database configured (counterdefense.db) — skipped. "
                  "Download from https://bcb.unl.edu/dbAPIS")
-        _write_summary(summary_tsv, _empty_row(sample_id, candidate_id, "no_db"))
-        _update_aggregate(cfg.reports(STEP) / "counterdefense_aggregate.tsv",
-                          _empty_row(sample_id, candidate_id, "no_db"))
+        _emit(cfg, summary_tsv, _empty_row(sample_id, candidate_id, "no_db"))
         return summary_tsv
 
     # ── Locate candidate proteins (Pharokka .faa from Module 07) ─────────────
     faa = _find_proteins(cfg, sample_id, candidate_id)
     if faa is None:
         log_warn("  Predicted proteins (.faa) not found — run annotate first")
-        _write_summary(summary_tsv, _empty_row(sample_id, candidate_id, "no_proteins"))
-        _update_aggregate(cfg.reports(STEP) / "counterdefense_aggregate.tsv",
-                          _empty_row(sample_id, candidate_id, "no_proteins"))
+        _emit(cfg, summary_tsv, _empty_row(sample_id, candidate_id, "no_proteins"))
         return summary_tsv
 
     evalue = float(getattr(cd, "evalue", 1e-5)) if cd is not None else 1e-5
@@ -120,9 +114,7 @@ def run(
         run_silent(cmd, log_file=log_f)
     except Exception as e:  # noqa: BLE001 - never fatal
         log_warn(f"  hmmsearch failed ({e}) — see {log_f}")
-        _write_summary(summary_tsv, _empty_row(sample_id, candidate_id, "hmmsearch_error"))
-        _update_aggregate(cfg.reports(STEP) / "counterdefense_aggregate.tsv",
-                          _empty_row(sample_id, candidate_id, "hmmsearch_error"))
+        _emit(cfg, summary_tsv, _empty_row(sample_id, candidate_id, "hmmsearch_error"))
         return summary_tsv
 
     family_map = _load_family_map(hmm)
@@ -130,8 +122,7 @@ def run(
 
     _write_detail(out_dir / f"{candidate_id}_counterdefense.tsv", hits)
     row = _summarise(sample_id, candidate_id, hits)
-    _write_summary(summary_tsv, row)
-    _update_aggregate(cfg.reports(STEP) / "counterdefense_aggregate.tsv", row)
+    _emit(cfg, summary_tsv, row)
 
     if hits:
         log_ok(f"  {len(hits)} anti-defense hit(s) — systems targeted: "
@@ -283,12 +274,10 @@ def _write_detail(path: Path, hits: list[dict]) -> None:
             w.writerow(h)
 
 
-def _write_summary(path: Path, row: dict) -> None:
-    write_row_tsv(path, _HEADERS, row)
-
-
-def _update_aggregate(path: Path, row: dict) -> None:
-    upsert_aggregate(path, _HEADERS, row)
+def _emit(cfg, summary_tsv: Path, row: dict) -> None:
+    """Write the per-candidate summary and upsert the run-level aggregate."""
+    write_row_tsv(summary_tsv, _HEADERS, row)
+    upsert_aggregate(cfg.reports(STEP) / "counterdefense_aggregate.tsv", _HEADERS, row)
 
 
 def _print_panel(candidate_id: str, rpt_dir: Path, row: dict, warnings: list[str]) -> None:
