@@ -139,9 +139,9 @@ def run(
     genetic_code = _parse_genetic_code_from_fasta(genome,
                    getattr(cfg.annotate, "genetic_code", 11))
 
-    # Candidate IDs (e.g. Drexlerviridae_candidate_001) are numbered per
-    # sample, so outputs must be scoped by sample to avoid collisions — and
-    # to avoid the skip-if-exists logic reusing another sample's annotation.
+    # Candidate IDs (e.g. {sample}_candidate_001) are numbered per sample, so
+    # outputs must be scoped by sample to avoid collisions — and to avoid the
+    # skip-if-exists logic reusing another sample's annotation.
     out_dir  = cfg.results(STEP) / sample_id
     rpt_base = cfg.reports(STEP)                           # aggregate TSVs live here
     rpt_dir  = rpt_base / sample_id / candidate_id         # per-candidate logs + delta report
@@ -290,7 +290,7 @@ def _parse_genetic_code_from_fasta(genome: Path, default: int = 11) -> int:
     """Read genetic_code from FASTA header written by quality.py.
 
     quality.py writes headers like:
-        >Caudoviricetes_candidate_001 [genetic_code=15] [topology=DTR] ...
+        >{sample}_candidate_001 [genetic_code=15] [topology=DTR] ...
 
     Returns the integer genetic code, or default (11) if not found.
     Genetic code 15: TGA=Trp (CrAss-like phages, Yutin et al. 2018).

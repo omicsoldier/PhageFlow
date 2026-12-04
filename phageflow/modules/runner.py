@@ -396,3 +396,10 @@ def _run_sample(
                     ther_run(cfg, sample_id=sample_id, genome=genome, force=force)
                 except Exception as e:
                     log_warn(f"  [therapeutic] {genome.stem}: {e} — continuing")
+
+    # ── Run-level candidates manifest (read-only synthesis; never fatal) ───────
+    try:
+        from phageflow.modules.manifest import build as build_manifest
+        build_manifest(cfg, sample_id=sample_id, candidates=candidates)
+    except Exception as e:
+        log_warn(f"  [manifest] {sample_id}: {e} — continuing")

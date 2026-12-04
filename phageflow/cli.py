@@ -748,7 +748,7 @@ def cmd_config(output):
 @click.option("--sample-id", default=None,
               help="Sample identifier.")
 @click.option("--candidate-id", required=True,
-              help="Candidate ID (stem of annotation_ready FASTA, e.g. Caudoviricetes_candidate_001).")
+              help="Candidate ID (stem of annotation_ready FASTA, e.g. SAMPLE_candidate_001).")
 def cmd_resistance(config, workdir, output_dir, reports_dir, threads, force, project,
                    sample_id, candidate_id):
     """AMR, virulence, anti-CRISPR and defense element screening."""

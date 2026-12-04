@@ -358,11 +358,11 @@ phageflow quality \
     -o results/
 
 phageflow annotate \
-    --genome results/06_quality/sample/annotation_ready/phages/Ackermannviridae_candidate_001.fasta \
+    --genome results/06_quality/sample/annotation_ready/phages/sample_candidate_001.fasta \
     -o results/
 
 phageflow resistance \
-    --candidate-id Ackermannviridae_candidate_001 \
+    --candidate-id sample_candidate_001 \
     --sample-id sample \
     -o results/
 ```
@@ -1006,7 +1006,7 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
 │   │   └── {sample}_metadata.tsv           ← topology + genetic_code
 │   ├── 06_quality/{sample}/
 │   │   ├── annotation_ready/phages/
-│   │   │   └── {naming_level}_candidate_NNN.fasta
+│   │   │   └── {sample}_candidate_NNN.fasta   ← stable, taxonomy-free ID
 │   │   ├── drafts/
 │   │   └── checkv/
 │   ├── 07_annotation/{sample}/{candidate_id}/
@@ -1027,6 +1027,9 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
 └── reports/
     ├── pipeline_status.tsv                 ← per-sample/module progress (phageflow status)
     ├── provenance.tsv                      ← tool + database versions (reproducibility)
+    ├── candidates_manifest.tsv            ← run-level: stable ID → geNomad family +
+    │                                         taxmyPHAGE genus/species + lifestyle +
+    │                                         therapeutic verdict + display_name
     ├── 01_qc/{sample}/qc_summary.tsv
     ├── 02_host_removal/{sample}/host_removal_summary.tsv
     ├── 03_assembly/{sample}/assembly_summary.tsv

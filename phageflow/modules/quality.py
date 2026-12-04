@@ -81,9 +81,9 @@ Coverage validation (read recruitment)
 
 Output layout
   results/06_quality/{sample_id}/
-    annotation_ready/phages/   {naming_level}_candidate_{N:03d}.fasta
+    annotation_ready/phages/   {sample_id}_candidate_{N:03d}.fasta
     annotation_ready/proviruses/
-    drafts/                    {naming_level}_draft_{N:03d}.fasta
+    drafts/                    {sample_id}_draft_{N:03d}.fasta
     checkv/                    raw CheckV output
   reports/06_quality/{sample_id}/
     rename_map.tsv             contig→candidate + all metadata (critical link)
@@ -440,6 +440,7 @@ def _assign_tiers(
             "topology":           topology,
             "genetic_code":       genetic_code,
             "naming_level":       naming_level,
+            "genomad_family":     (meta.get("family") or "Unknown").strip() or "Unknown",
             "virus_score":        virus_score,
             "checkv_quality":     checkv_quality,
             "completeness":       completeness,
@@ -1030,10 +1031,17 @@ def _write_outputs(
 
     counters: dict[str, int] = defaultdict(int)
 
-    def _next_id(naming_level: str, suffix: str) -> str:
-        counters[f"{naming_level}_{suffix}"] += 1
-        n = counters[f"{naming_level}_{suffix}"]
-        return f"{naming_level}_{suffix}_{n:03d}"
+    def _next_id(suffix: str) -> str:
+        """Stable, taxonomy-free candidate key: ``{sample}_{suffix}_{NNN}``.
+
+        The ID is deliberately decoupled from the (provisional) geNomad family
+        so it never becomes misleading if the classification is revised, and so
+        it stays constant across ``--from-module`` resumes. The geNomad family
+        and the authoritative taxmyPHAGE genus/species are carried as metadata
+        (rename_map.tsv → candidates_manifest.tsv) instead of baked into paths.
+        """
+        counters[suffix] += 1
+        return f"{sample_id}_{suffix}_{counters[suffix]:03d}"
 
     # ── Assign candidate IDs ──────────────────────────────────────────────────
 
@@ -1048,23 +1056,25 @@ def _write_outputs(
 
     for seq, info in sorted(contigs.items(), key=_sort_key):
         if info["tier"] in _ANNOTATION_TIERS:
-            info["candidate_id"] = _next_id(info["naming_level"], "candidate")
+            info["candidate_id"] = _next_id("candidate")
 
-    # Bin-rescue (multi-contig): one candidate_id per naming_level group
+    # Bin-rescue (multi-contig): one candidate_id per naming_level group.
+    # naming_level still drives the *biological* co-binning, it just no longer
+    # appears in the emitted candidate_id.
     bin_groups: dict[str, list[str]] = defaultdict(list)
     for seq, info in contigs.items():
         if info["tier"] == _TIER_BIN:
             bin_groups[info["naming_level"]].append(seq)
 
     for naming_level, members in bin_groups.items():
-        cand_id = _next_id(naming_level, "candidate")
+        cand_id = _next_id("candidate")
         for m in members:
             contigs[m]["candidate_id"] = cand_id
 
     # Drafts
     for seq, info in contigs.items():
         if info["tier"] == _TIER_LQ_DRAFT:
-            info["candidate_id"] = _next_id(info["naming_level"], "draft")
+            info["candidate_id"] = _next_id("draft")
 
     # ── Write FASTAs ──────────────────────────────────────────────────────────
 
@@ -1162,7 +1172,7 @@ def _write_outputs(
 
 _RENAME_HEADERS = [
     "seq_name", "candidate_id", "tier",
-    "topology", "genetic_code", "naming_level",
+    "topology", "genetic_code", "naming_level", "genomad_family",
     "checkv_quality", "completeness", "completeness_method",
     "contig_length", "viral_genes", "host_genes",
     "kmer_freq", "genome_copies", "termini_type", "checkv_warnings",

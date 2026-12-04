@@ -682,9 +682,9 @@ def _parse_taxonomy(taxonomy_str: str) -> dict:
             → used as naming_level fallback in quality.py when family is Unknown
 
     naming_level: family if known, else finest non-Viruses level, else 'Phage'
-                  → candidate names: Drexlerviridae_candidate_001
-                                     Caudovirales_candidate_001   (order-level)
-                                     Phage_candidate_001          (unclassified)
+                  → used by Module 06 to group contigs for co-binning and
+                    recorded as metadata; it no longer forms the candidate_id,
+                    which is the stable, taxonomy-free {sample}_candidate_{NNN}.
     """
     if not taxonomy_str:
         return {"family": "Unknown", "finest": "Unknown", "naming_level": "Phage"}
@@ -748,7 +748,7 @@ def _write_metadata(hits: dict, path: Path) -> None:
     This file is the critical data link between viral_id → quality → annotate:
       topology     → rename_map.tsv topology column
       genetic_code → Pharokka --genetic_code
-      family       → candidate naming ({Family}_candidate_N)
+      family       → geNomad family metadata (manifest display_name)
       finest       → co-binning granularity (--lenient-taxonomy)
     """
     with open(path, "w", newline="") as f:

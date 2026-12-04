@@ -5,7 +5,27 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **stable, taxonomy-free candidate IDs (breaking)**: candidate identifiers are
+  now `{sample}_candidate_{NNN}` (e.g. `1_S1_L001_candidate_001`) instead of
+  carrying the geNomad family (`Ackermannviridae_candidate_001`). The ID is the
+  primary key used as the directory/file stem across every module, so decoupling
+  it from the provisional geNomad classification means it never becomes
+  misleading if the family is revised and it stays constant across
+  `--from-module` resumes. The geNomad family still drives the biological
+  co-binning in Module 06 and is preserved as a `genomad_family` column in
+  `rename_map.tsv`. **Migration**: results produced before this change keep their
+  old names; re-run from `quality` (`--from-module quality --force`) to adopt the
+  new scheme, or keep the old results as-is.
+
 ### Added
+- **run-level candidates manifest (`reports/candidates_manifest.tsv`)**: a new
+  final synthesis step joins each candidate's stable ID with its geNomad family
+  (Module 05/06), authoritative taxmyPHAGE genus/species (Module 10), lifestyle
+  (Module 09) and therapeutic verdict (Module 14), and derives a provisional
+  `display_name` for deposition (genus > family > unclassified, e.g.
+  `Taipeivirus sp. 1_S1_L001_candidate_001`). Read-only and never fatal — columns
+  for skipped/absent modules are simply left blank.
 - **optional databases wired into `download-databases`**: the setup command now
   fetches the **taxmyPHAGE** ICTV database (Module 10, `--taxmyphage`), the
   **dbAPIS** anti-defense HMM profiles (Module 11, `--dbapis`) and the
