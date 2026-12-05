@@ -5,6 +5,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **PhaStyle (Module 09) needs `accelerate` — now checked and documented**: on a
+  fresh install PhaStyle got through tokenization and then crashed at
+  `TrainingArguments` with `ImportError: … requires accelerate>=0.26.0` (exit 1),
+  because transformers builds training args through `accelerate` on a PyTorch
+  backend and `pip install --no-deps prokbert` does not pull it. Module 09 now
+  checks for `accelerate` up front (status `missing_accelerate`, degrading to
+  integrase-only with a clear hint) instead of failing mid-run; `accelerate
+  >=0.26.0` is added to `environment.yml`, the conda recipe and the README
+  Module 09 setup, and `download-databases --phastyle` warns when it is absent.
+
 ### Removed
 - **PhaBOX2 / PhaTYP removed entirely (Module 09)**: the PhaBOX2 integration for
   lifestyle prediction is gone — dropped the `phabox2 contig` subprocess call,

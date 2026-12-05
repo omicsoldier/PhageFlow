@@ -680,14 +680,17 @@ PhaStyle runs in the main phageflow environment (no separate env). Setup:
 
 ```bash
 pip install --no-deps prokbert==0.0.48
+pip install 'accelerate>=0.26.0'
 phageflow download-databases --phastyle -o ~/phageflow_databases
 ```
 
 `--no-deps` matters: prokbert's metadata would otherwise pull `torchvision` and
 can replace the CUDA PyTorch build Phold uses. PhaStyle needs **prokbert 0.0.48**
-(later releases dropped an import PhaStyle's script relies on) and
+(later releases dropped an import PhaStyle's script relies on),
 **transformers 4.56–4.x** (transformers 5 removed `Trainer(tokenizer=…)`, which
-PhaStyle passes). PhageFlow launches it with `USE_TF=0`, so a TensorFlow/Keras 3
+PhaStyle passes) and **accelerate ≥0.26** (PhaStyle builds a transformers
+`TrainingArguments`, which needs it with a PyTorch backend; `prokbert --no-deps`
+does not pull it, so it is installed separately). PhageFlow launches it with `USE_TF=0`, so a TensorFlow/Keras 3
 install (pulled in by geNomad) cannot break it. PhaStyle is licensed CC BY-NC-ND
 4.0 (non-commercial/academic use).
 

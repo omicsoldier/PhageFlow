@@ -1051,6 +1051,9 @@ def _install_phastyle(out: Path) -> dict:
 
     if importlib.util.find_spec("prokbert") is None:
         log_warn("  prokbert is not installed — run: pip install --no-deps prokbert==0.0.48")
+    if importlib.util.find_spec("accelerate") is None:
+        log_warn("  accelerate is not installed — run: pip install 'accelerate>=0.26.0' "
+                 "(PhaStyle's Trainer needs it; prokbert --no-deps does not pull it)")
     return {"phastyle_path": str(repo_dir), "phastyle_model": model}
 
 

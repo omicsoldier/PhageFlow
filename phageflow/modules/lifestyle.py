@@ -65,6 +65,9 @@ _PHASTYLE_MODEL_DEFAULT = "neuralbioinfo/PhaStyle-mini"
 # PhaStyle's own script relies on prokbert 0.0.48 (later prokbert releases
 # dropped the star-import chain that supplies `argparse` to PhaStyle.py).
 _PROKBERT_HINT = "pip install --no-deps prokbert==0.0.48"
+# PhaStyle builds a transformers `TrainingArguments`, which with a PyTorch
+# backend imports `accelerate`; it is not pulled in by `prokbert --no-deps`.
+_ACCELERATE_HINT = "pip install 'accelerate>=0.26.0'"
 
 # Annotation keywords that mechanistically indicate lysogeny. Matched
 # case-insensitively against the Pharokka / Phold per-CDS annotation text.
@@ -146,6 +149,8 @@ def run(
                 "cloned PhaStyle repo (git clone https://github.com/nbrg-ppcu/PhaStyle)")
         elif phastyle["status"] == "missing_prokbert":
             active_warnings.append(f"prokbert not installed — {_PROKBERT_HINT}")
+        elif phastyle["status"] == "missing_accelerate":
+            active_warnings.append(f"accelerate not installed — {_ACCELERATE_HINT}")
         elif phastyle["status"] == "error":
             active_warnings.append(f"PhaStyle failed — see {log_f}")
 
@@ -221,6 +226,11 @@ def _run_phastyle(genome: Path, out_dir: Path, cfg, log_f: Path) -> dict:
     if importlib.util.find_spec("prokbert") is None:
         log_warn(f"  [PhaStyle] prokbert not installed ({_PROKBERT_HINT}) — skipping")
         return {"call": "", "prob": "", "status": "missing_prokbert"}
+    if importlib.util.find_spec("accelerate") is None:
+        # PhaStyle gets through tokenization and then fails at TrainingArguments
+        # with a bare ImportError (exit 1); check up front for a clear hint.
+        log_warn(f"  [PhaStyle] accelerate not installed ({_ACCELERATE_HINT}) — skipping")
+        return {"call": "", "prob": "", "status": "missing_accelerate"}
 
     lc        = getattr(cfg, "lifestyle", None)
     model     = str(getattr(lc, "phastyle_model", None) or _PHASTYLE_MODEL_DEFAULT)

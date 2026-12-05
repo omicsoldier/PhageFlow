@@ -63,10 +63,13 @@ dependencies:
   # installed WITHOUT dependencies (its metadata would otherwise pull torchvision
   # and replace the CUDA torch build Phold uses):
   #     pip install --no-deps prokbert==0.0.48
+  #     pip install 'accelerate>=0.26.0'   # PhaStyle's Trainer needs it; not
+  #                                          pulled by prokbert --no-deps
   #     phageflow download-databases --phastyle -o <db_dir>   # repo + model
   # PhaStyle passes `tokenizer=` to transformers' Trainer, which transformers 5
   # removed; >=4.56 is prokbert's floor and Phold accepts >=4.34.
   - transformers>=4.56,<5
+  - accelerate>=0.26.0
   # Module 09 also derives a lytic/temperate signal from integrase /
   # lysogeny-gene annotations (Module 07), which needs no extra install, and it
   # skips PhaStyle gracefully when it is not configured.
