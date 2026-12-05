@@ -5,7 +5,27 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **genetic-code documentation (bibliographic)**: comments and log messages
+  described genetic code 15 as "TGA=Trp". NCBI translation table 15 reassigns
+  **TAG→Gln**; TGA→Trp is table 4. Both codes occur in CrAss-like phages
+  (Yutin et al. 2021, *Nat Commun* 12:1044; code 15 experimentally validated by
+  Peters et al. 2022). Corrected across `viral_id.py` and `annotate.py`. The
+  pipeline already propagated geNomad's per-contig prediction, so only the
+  documentation/log wording changed — no behaviour change.
+
+### Removed
+- Dead code: unused `Config.logs()` method and the unused `warnings` parameter /
+  `active_warnings` list in `counterdefense._print_panel` (the module emits no
+  panel warnings). No functional change.
+
 ### Changed
+- **console verbosity control**: new global `-q/--quiet` and `--verbose` flags.
+  NORMAL (default) shows step rules, INFO, OK, WARN, ERROR; QUIET shows only
+  warnings/errors; VERBOSE adds per-item detail. Repetitive per-item lines (e.g.
+  one line per resistance/ACR hit) now go through `log_detail` and are hidden at
+  NORMAL — the Rich summary panels still list them — so the console no longer
+  saturates on candidates with many hits. Warnings and errors always print.
 - **stable, taxonomy-free candidate IDs (breaking)**: candidate identifiers are
   now `{sample}_candidate_{NNN}` (e.g. `1_S1_L001_candidate_001`) instead of
   carrying the geNomad family (`Ackermannviridae_candidate_001`). The ID is the

@@ -246,13 +246,6 @@ class Config:
             return base / sample_id / step
         return base / step
 
-    def logs(self, sample_id: str) -> Path:
-        """Get logs directory for a sample.
-        
-        Example:
-            cfg.logs("sample_001")  → results_dir/sample_001/logs/
-        """
-        return self.results_dir / sample_id / "logs"
 
     def reports(self, step: str) -> Path:
         """Get reports directory for a step (deprecated in v0.2.0)."""

@@ -350,7 +350,11 @@ def _resolve_sample_id(sample_id: Optional[str], r1_path: str) -> str:
 
 @click.group(context_settings=CONTEXT_SETTINGS)
 @click.version_option(__version__, "-v", "--version", prog_name="PhageFlow")
-def cli():
+@click.option("-q", "--quiet", is_flag=True, default=False,
+              help="Quiet console: only warnings and errors.")
+@click.option("--verbose", is_flag=True, default=False,
+              help="Verbose console: include per-item detail lines.")
+def cli(quiet, verbose):
     """
     PhageFlow — bacteriophage genomics pipeline.
 
@@ -382,6 +386,14 @@ def cli():
       provenance          Record tool + database versions (reproducibility)
       download-databases  Download reference databases
     """
+    from phageflow.utils.logger import set_verbosity, VERBOSITY_QUIET, \
+        VERBOSITY_VERBOSE, VERBOSITY_NORMAL
+    if quiet:
+        set_verbosity(VERBOSITY_QUIET)
+    elif verbose:
+        set_verbosity(VERBOSITY_VERBOSE)
+    else:
+        set_verbosity(VERBOSITY_NORMAL)
 
 
 # ---------------------------------------------------------------------------

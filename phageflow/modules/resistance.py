@@ -74,7 +74,7 @@ from rich.progress import (
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
-    log_step, log_info, log_ok, log_warn, console,
+    log_step, log_info, log_detail, log_ok, log_warn, console,
 )
 from phageflow.utils.tools import mkdirs
 from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
@@ -502,16 +502,18 @@ def _log_findings(
         msg = f"{n} {label} hit(s) detected — review before therapeutic use"
         log_warn(f"  ⚠ {msg}")
         active_warnings.append(msg)
+        # Per-hit lines are verbose-only; the summary above and the panel below
+        # already enumerate them, so NORMAL output stays uncluttered.
         for h in hits:
             name = h.get("short_name") or h.get("hit") or h.get("acr_id") or "?"
             conf = h.get("confidence", "")
-            log_warn(f"    {h.get('cds_id','')} → {name} [{conf}]")
+            log_detail(f"    {h.get('cds_id','')} → {name} [{conf}]")
     else:
         log_ok(f"  [{label}] {n} hit(s) detected")
         for h in hits:
             name = h.get("short_name") or h.get("hit") or h.get("acr_id") or "?"
             conf = h.get("confidence", "")
-            log_info(f"    {h.get('cds_id','')} → {name} [{conf}]")
+            log_detail(f"    {h.get('cds_id','')} → {name} [{conf}]")
 
 
 # ── Output writers ────────────────────────────────────────────────────────────
