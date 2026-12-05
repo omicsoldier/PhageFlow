@@ -554,7 +554,9 @@ def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force)
         if not alias_map:
             return
         rev = {a: r for r, a in alias_map.items()}
-        for p in list(phold_dir.glob("*.gbk")) + list(phold_dir.glob("*.tsv")):
+        outs = (list(phold_dir.glob("*.gbk")) + list(phold_dir.glob("*.tsv"))
+                + list(phold_dir.glob("*.fasta")))
+        for p in outs:
             try:
                 txt = p.read_text(errors="replace")
             except Exception:
@@ -569,9 +571,18 @@ def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force)
                 except Exception:
                     pass
 
+    def _cleanup_aliased() -> None:
+        """Remove the temporary Foldseek-safe input GBK handed to Phold."""
+        if phold_input != input_gbk:
+            try:
+                Path(phold_input).unlink()
+            except Exception:
+                pass
+
     try:
         run_silent(cmd, log_file=phold_log)
         _restore_aliases()
+        _cleanup_aliased()
         log_ok("  [Phold] OK")
         return
     except Exception as exc:
@@ -586,6 +597,7 @@ def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force)
             try:
                 run_silent(cmd_cpu, log_file=phold_log)
                 _restore_aliases()
+                _cleanup_aliased()
                 log_ok("  [Phold] OK (CPU fallback)")
                 return
             except Exception as exc2:
@@ -595,15 +607,17 @@ def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force)
         # the whole module (and every downstream module that reads the GBK).
         if _phold_reported_no_hits():
             log_warn(
-                "  [Phold] no structural hits — genome may be too small or "
-                "highly divergent. Using Pharokka GBK as canonical output."
+                "  [Phold] no structural hits — genome too small or divergent. "
+                "Using Pharokka GBK."
             )
         else:
+            code = getattr(err, "returncode", "?")
             log_warn(
-                f"  [Phold] failed ({err}) — using Pharokka GBK as canonical "
-                f"output. See {phold_log}"
+                f"  [Phold] failed (exit {code}) — using Pharokka GBK. "
+                f"See {phold_log}"
             )
         _fallback_to_pharokka_gbk()
+        _cleanup_aliased()
 
 def _run_plots(
     candidate_id: str,
@@ -1059,11 +1073,7 @@ def _print_completion_panel(
     hypo  = max(0, total - final)
     plots = list(plots_dir.glob("*.png")) + list(plots_dir.glob("*.svg"))
 
-    plot_mode = (
-        "circular (phold plot)"
-        if n_ctg == 1
-        else f"linear multi-track (pyGenomeViz, {n_ctg} contigs)"
-    )
+    plot_mode = "circular" if n_ctg == 1 else f"linear, {n_ctg} contigs"
 
     text = Text()
     text.append("Annotation improvement (per-CDS TSVs):\n", style="bold")
@@ -1094,7 +1104,7 @@ def _print_completion_panel(
         style="dim white",
     )
     text.append("GBK (Phold)    : ", style="dim white")
-    text.append(str(gbk_phold) + "  ← canonical output\n", style="white")
+    text.append(str(gbk_phold) + "\n", style="white")
 
     text.append("GFF            : ", style="dim white")
     text.append(
@@ -1103,7 +1113,7 @@ def _print_completion_panel(
     )
     text.append("Plots          : ", style="dim white")
     text.append(
-        f"{plots_dir}  ({len(plots)} file(s), {plot_mode})\n",
+        f"{plots_dir}  ({len(plots)} · {plot_mode})\n",
         style="white",
     )
 
