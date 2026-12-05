@@ -28,7 +28,7 @@ requirements:
     - pyyaml >=6.0
     - biopython >=1.80
     - pandas >=2.0
-    - numpy >=1.24
+    - numpy >=1.24,<2       # taxmyPHAGE requires numpy<2
     - matplotlib-base >=3.7
     - pygenomeviz >=0.4.0
     # ── QC ───────────────────────────────────────────────────────────────────
@@ -58,7 +58,13 @@ requirements:
     - pharokka >=1.9
     - phold >=1.2
     - dnaapler >=1.3
+    - mmseqs2 =15.6f452     # Pharokka cannot parse newer MMseqs2 version strings
     - pigz
+    # ── Lifestyle (PhaStyle needs transformers 4.x: Trainer(tokenizer=)) ─────
+    - transformers >=4.56,<5
+    # ── Taxonomy / counter-defense ───────────────────────────────────────────
+    - taxmyphage >=0.3
+    - hmmer >=3.3
 
 test:
   imports:
@@ -72,6 +78,13 @@ test:
     - phageflow.modules.quality
     - phageflow.modules.annotate
     - phageflow.modules.resistance
+    - phageflow.modules.lifestyle
+    - phageflow.modules.taxonomy
+    - phageflow.modules.counterdefense
+    - phageflow.modules.rbp
+    - phageflow.modules.therapeutic
+    - phageflow.modules.compare
+    - phageflow.modules.manifest
     - phageflow.modules.runner
   commands:
     - phageflow --version

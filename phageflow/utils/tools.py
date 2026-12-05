@@ -87,6 +87,7 @@ def run(
         log_file.parent.mkdir(parents=True, exist_ok=True)
         with open(log_file, "a") as lf:
             lf.write(f"\n$ {cmd_str}\n")
+            lf.flush()  # header must precede the child's output in the log
             result = subprocess.run(
                 cmd, stdout=lf, stderr=lf,
                 shell=shell, cwd=cwd, env=env,
@@ -109,8 +110,13 @@ def run_silent(
     check: bool = True,
     cwd: Optional[Path] = None,
     shell: bool = False,
+    env: Optional[dict] = None,
 ) -> subprocess.CompletedProcess:
-    """Run command silently (capture all output)."""
+    """Run command silently (capture all output).
+
+    ``env`` replaces the child's environment when given (pass a copy of
+    ``os.environ`` with the overrides you need).
+    """
     if isinstance(cmd, list):
         cmd_str = " ".join(str(c) for c in cmd)
     else:
@@ -120,12 +126,15 @@ def run_silent(
         log_file.parent.mkdir(parents=True, exist_ok=True)
         with open(log_file, "a") as lf:
             lf.write(f"\n$ {cmd_str}\n")
+            # Flush before the child writes to the same fd, otherwise the
+            # buffered "$ cmd" header lands *after* the tool's output.
+            lf.flush()
             result = subprocess.run(
-                cmd, stdout=lf, stderr=lf, cwd=cwd, shell=shell
+                cmd, stdout=lf, stderr=lf, cwd=cwd, shell=shell, env=env,
             )
     else:
         result = subprocess.run(
-            cmd, capture_output=True, text=True, cwd=cwd, shell=shell
+            cmd, capture_output=True, text=True, cwd=cwd, shell=shell, env=env,
         )
 
     if check and result.returncode != 0:

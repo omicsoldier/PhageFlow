@@ -302,54 +302,121 @@ def test_safe_extract_zip_blocks_traversal(tmp_path: Path):
 
 # ── lifestyle ──────────────────────────────────────────────────────────────
 
-def test_lifestyle_parse_phatyp(tmp_path: Path):
-    from phageflow.modules import lifestyle
-    out = tmp_path / "phatyp"
-    out.mkdir()
-    # Real PhaBOX2 v2.x header: Accession, Length, TYPE, PhaTYPScore (TSV).
-    (out / "phatyp_prediction.tsv").write_text(
-        "Accession\tLength\tTYPE\tPhaTYPScore\nc1\t40000\ttemperate\t0.88\n"
-    )
-    r = lifestyle._parse_phatyp(out)
-    assert r["status"] == "ok" and r["call"] == "temperate" and r["prob"] == "0.88"
+# Real PhaStyle output header (bin/PhaStyle.py, verified by running it).
+_PHASTYLE_HDR = "sequence_id\tfasta_id\tpredicted_label\tscore_temperate\tscore_virulent\n"
 
 
-def test_lifestyle_parse_phatyp_legacy_pred_score_headers(tmp_path: Path):
-    # Older/alternative builds use Pred/Score — still supported.
+def test_lifestyle_parse_phastyle_single_contig(tmp_path: Path):
     from phageflow.modules import lifestyle
-    out = tmp_path / "phatyp"
-    out.mkdir()
-    (out / "phatyp_prediction.tsv").write_text(
-        "Accession\tLength\tPred\tScore\nc1\t40000\tvirulent\t0.91\n"
-    )
-    r = lifestyle._parse_phatyp(out)
-    assert r["status"] == "ok" and r["call"] == "lytic" and r["prob"] == "0.91"
+    tsv = tmp_path / "pred.tsv"
+    tsv.write_text(_PHASTYLE_HDR + "0\tc1\tvirulent\t0.08\t0.92\n")
+    r = lifestyle._parse_phastyle(tsv)
+    assert r == {"call": "lytic", "prob": "0.9200", "status": "ok"}
+
+
+def test_lifestyle_parse_phastyle_multi_contig_mean(tmp_path: Path):
+    # A fragmented candidate is summarised by the mean class score.
+    from phageflow.modules import lifestyle
+    tsv = tmp_path / "pred.tsv"
+    tsv.write_text(_PHASTYLE_HDR
+                   + "0\tc1\ttemperate\t0.90\t0.10\n"
+                   + "1\tc2\tvirulent\t0.40\t0.60\n")
+    r = lifestyle._parse_phastyle(tsv)
+    assert r["status"] == "ok" and r["call"] == "temperate" and r["prob"] == "0.6500"
+
+
+def test_lifestyle_parse_phastyle_missing_or_empty(tmp_path: Path):
+    from phageflow.modules import lifestyle
+    assert lifestyle._parse_phastyle(tmp_path / "nope.tsv")["status"] == "error"
+    empty = tmp_path / "e.tsv"
+    empty.write_text(_PHASTYLE_HDR)
+    assert lifestyle._parse_phastyle(empty)["status"] == "error"
+
+
+def test_lifestyle_run_phastyle_skips_when_unconfigured(tmp_path: Path):
+    from types import SimpleNamespace
+    from phageflow.modules import lifestyle
+    cfg = SimpleNamespace(lifestyle=SimpleNamespace(phastyle_path=None), threads=1)
+    r = lifestyle._run_phastyle(tmp_path / "g.fasta", tmp_path, cfg, tmp_path / "l.log")
+    assert r["status"] == "missing_tool"
+
+
+def test_lifestyle_phastyle_env_disables_tensorflow():
+    from phageflow.modules import lifestyle
+    env = lifestyle._phastyle_env()
+    assert env["USE_TF"] == "0" and env["USE_TORCH"] == "1"
+
+
+def _ann_cfg(tmp_path: Path):
+    from types import SimpleNamespace
+    return SimpleNamespace(results=lambda step: tmp_path / "results" / step)
+
+
+def test_lifestyle_integrase_from_phold_and_category(tmp_path: Path):
+    from phageflow.modules import lifestyle
+    ann = tmp_path / "results" / "07_annotation" / "s1" / "c1"
+    (ann / "pharokka").mkdir(parents=True)
+    (ann / "phold").mkdir()
+    (ann / "pharokka" / "c1_cds_final_merged_output.tsv").write_text(
+        "gene\tannot\tcategory\ng1\thypothetical protein\tunknown function\n")
+    (ann / "phold" / "c1_per_cds_predictions.tsv").write_text(
+        "cds_id\tfunction\tproduct\ng1\tintegration and excision\ttyrosine integrase\n")
+    r = lifestyle._integrase_evidence(_ann_cfg(tmp_path), "s1", "c1")
+    assert r["found"] and r["annotation_found"]
+    assert r["hits"] == ["integration and excision (phold)"]
+
+
+def test_lifestyle_integrase_ignores_homologous_recombinases(tmp_path: Path):
+    # T4's UvsX-like recombinase is homologous recombination in a lytic phage.
+    from phageflow.modules import lifestyle
+    ann = tmp_path / "results" / "07_annotation" / "s1" / "c1" / "pharokka"
+    ann.mkdir(parents=True)
+    (ann / "c1_cds_final_merged_output.tsv").write_text(
+        "gene\tannot\tcategory\n"
+        "g1\tUvsX-like recombinase\tDNA, RNA and nucleotide metabolism\n"
+        "g2\tRecT-like recombinase\tDNA, RNA and nucleotide metabolism\n")
+    r = lifestyle._integrase_evidence(_ann_cfg(tmp_path), "s1", "c1")
+    assert r["found"] is False and r["annotation_found"] is True
+
+
+def test_lifestyle_integrase_no_annotation(tmp_path: Path):
+    from phageflow.modules import lifestyle
+    r = lifestyle._integrase_evidence(_ann_cfg(tmp_path), "s1", "c1")
+    assert r == {"found": False, "hits": [], "annotation_found": False}
 
 
 def test_lifestyle_consensus_integrase_forces_temperate():
     from phageflow.modules import lifestyle
-    # Integrase annotated overrides even a high-confidence PhaTYP lytic call.
-    phatyp = {"call": "lytic", "prob": "0.99", "status": "ok"}
-    integ = {"found": True, "hits": ["integrase"]}
-    call, rationale, flag = lifestyle._consensus(phatyp, integ, 0.5)
+    # Integrase annotated overrides even a high-confidence PhaStyle lytic call.
+    pred = {"call": "lytic", "prob": "0.99", "status": "ok"}
+    integ = {"found": True, "hits": ["integrase (pharokka)"]}
+    call, rationale, flag = lifestyle._consensus(pred, integ, 0.5)
     assert call == "temperate" and flag is True
     assert "integrase" in rationale
 
 
 def test_lifestyle_consensus_lytic_agreement():
     from phageflow.modules import lifestyle
-    phatyp = {"call": "lytic", "prob": "0.80", "status": "ok"}
+    pred = {"call": "lytic", "prob": "0.80", "status": "ok"}
     integ = {"found": False, "hits": []}
-    call, _r, flag = lifestyle._consensus(phatyp, integ, 0.5)
+    call, _r, flag = lifestyle._consensus(pred, integ, 0.5)
     assert call == "lytic" and flag is False
+
+
+def test_lifestyle_consensus_low_confidence_is_uncertain():
+    from phageflow.modules import lifestyle
+    pred = {"call": "lytic", "prob": "0.40", "status": "ok"}
+    integ = {"found": False, "hits": []}
+    call, rationale, flag = lifestyle._consensus(pred, integ, 0.5)
+    assert call == "uncertain" and flag is False and "low-conf" in rationale
 
 
 def test_lifestyle_consensus_no_predictor_uncertain():
     from phageflow.modules import lifestyle
     empty = {"call": "", "prob": "", "status": "missing_tool"}
     integ = {"found": False, "hits": []}
-    call, _r, flag = lifestyle._consensus(empty, integ, 0.5)
-    assert call == "uncertain" and flag is False
+    call, r, flag = lifestyle._consensus(empty, integ, 0.5)
+    assert call == "uncertain" and flag is False and "no predictor" in r
 
 
 # ── taxonomy (taxmyPHAGE) ──────────────────────────────────────────────────

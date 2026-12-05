@@ -9,6 +9,8 @@ from typing import Optional
 
 import yaml
 
+from phageflow.utils.logger import log_warn
+
 
 # ---------------------------------------------------------------------------
 # Thread auto-detection
@@ -116,9 +118,11 @@ class TaxonomyConfig:
 @dataclass
 class LifestyleConfig:
     # Module 09 — lytic vs temperate prediction
-    phatyp:         bool  = True
-    phatyp_db:      Optional[Path] = None   # PhaBOX2 database directory
-    min_confidence: float = 0.5             # threshold for high-confidence calls
+    phastyle:            bool           = True
+    phastyle_path:       Optional[Path] = None   # cloned PhaStyle repo (or bin/PhaStyle.py)
+    phastyle_model:      str            = "neuralbioinfo/PhaStyle-mini"  # HF id or local dir
+    phastyle_batch_size: int            = 32
+    min_confidence:      float          = 0.7    # binary classifier: winner is always >= 0.5
 
 
 @dataclass
@@ -279,7 +283,7 @@ _ENV_DB_LAYOUT = {
     # not the top-level ``databases:`` block).
     "taxmyphage": Path("taxmyphage_db"),
     "dbapis":     Path("dbapis") / "dbAPIS.hmm",
-    "phabox2":    Path("phabox_db_v2_2"),
+    "phastyle":   Path("PhaStyle"),
 }
 
 
@@ -434,10 +438,16 @@ def load_config(
     # lifestyle
     if raw.get("lifestyle"):
         ls = raw["lifestyle"]
-        cfg.lifestyle.phatyp         = bool( ls.get("phatyp",         cfg.lifestyle.phatyp))
+        cfg.lifestyle.phastyle       = bool( ls.get("phastyle",       cfg.lifestyle.phastyle))
         cfg.lifestyle.min_confidence = float(ls.get("min_confidence", cfg.lifestyle.min_confidence))
-        phatyp_db = ls.get("phatyp_db")
-        cfg.lifestyle.phatyp_db      = _resolve(phatyp_db) if phatyp_db else None
+        cfg.lifestyle.phastyle_model = str(ls.get("phastyle_model") or cfg.lifestyle.phastyle_model)
+        cfg.lifestyle.phastyle_batch_size = int(
+            ls.get("phastyle_batch_size", cfg.lifestyle.phastyle_batch_size))
+        phastyle_path = ls.get("phastyle_path")
+        cfg.lifestyle.phastyle_path  = _resolve(phastyle_path) if phastyle_path else None
+        if "phatyp" in ls or "phatyp_db" in ls:
+            log_warn("  config: lifestyle.phatyp / phatyp_db are obsolete (PhaBOX2 "
+                     "was removed) — use lifestyle.phastyle_path instead")
 
     # taxonomy
     if raw.get("taxonomy"):
@@ -457,16 +467,16 @@ def load_config(
     # Fall back to $PHAGEFLOW_DB for the optional, module-scoped databases when a
     # config file did not set them explicitly. Mirrors the top-level
     # ``databases:`` fallback above so a bioconda install configured only with
-    # PHAGEFLOW_DB still finds taxmyPHAGE / dbAPIS / PhaBOX2.
+    # PHAGEFLOW_DB still finds taxmyPHAGE / dbAPIS / PhaStyle.
     if cfg.taxonomy.db is None and env_paths.get("taxmyphage") \
             and env_paths["taxmyphage"].exists():
         cfg.taxonomy.db = env_paths["taxmyphage"]
     if cfg.counterdefense.db is None and env_paths.get("dbapis") \
             and env_paths["dbapis"].exists():
         cfg.counterdefense.db = env_paths["dbapis"]
-    if cfg.lifestyle.phatyp_db is None and env_paths.get("phabox2") \
-            and env_paths["phabox2"].exists():
-        cfg.lifestyle.phatyp_db = env_paths["phabox2"]
+    if cfg.lifestyle.phastyle_path is None and env_paths.get("phastyle") \
+            and env_paths["phastyle"].exists():
+        cfg.lifestyle.phastyle_path = env_paths["phastyle"]
 
     # rbp / depolymerase
     if raw.get("rbp"):

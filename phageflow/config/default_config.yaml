@@ -133,10 +133,15 @@ annotate:
 # Module 09 — Lifestyle prediction (lytic vs temperate)
 # ─────────────────────────────────────────────────────────────────────────────
 lifestyle:
-  phatyp: true            # PhaTYP (PhaBOX2) — BERT; handles complete & fragmented
-                          # contigs (Shang et al. 2023, Brief Bioinform 24:bbac487)
-  phatyp_db:              # PhaBOX2 database directory (required to run PhaTYP)
-  min_confidence: 0.5     # probability threshold for a high-confidence call
+  phastyle: true          # PhaStyle — fine-tuned ProkBERT genomic language model;
+                          # handles complete & fragmented contigs (Ligeti et al.
+                          # 2024, Front Microbiol 14:1331233). Needs prokbert==0.0.48.
+  phastyle_path:          # cloned PhaStyle repo (git clone https://github.com/nbrg-ppcu/PhaStyle)
+  phastyle_model: neuralbioinfo/PhaStyle-mini   # Hugging Face id or local model dir
+  phastyle_batch_size: 32
+  min_confidence: 0.7     # high-confidence threshold. PhaStyle is binary, so the
+                          # winning class always has p >= 0.5; values <= 0.5 make
+                          # every call 'confident' and UNCERTAIN unreachable.
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Module 10 — ICTV taxonomy (taxmyPHAGE; dsDNA phages)

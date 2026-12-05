@@ -368,7 +368,7 @@ def cli(quiet, verbose):
       quality         Genome quality and selection (CheckV)
       annotate        Structural annotation (Pharokka → Phold)
       resistance      AMR / virulence / anti-CRISPR / defense screening
-      lifestyle       Lytic vs temperate prediction (PhaTYP + integrase)
+      lifestyle       Lytic vs temperate prediction (PhaStyle + integrase)
       taxonomy        ICTV genus/species classification (taxmyPHAGE)
       counterdefense  Anti-defense arsenal prediction (dbAPIS)
       rbp             Receptor-binding proteins & depolymerases
@@ -862,7 +862,7 @@ def cmd_manifest(config, workdir, output_dir, reports_dir, threads, force, proje
 )
 def cmd_lifestyle(config, workdir, output_dir, reports_dir, threads, force, project,
                   sample_id, genome):
-    """Predict lytic vs temperate lifestyle (PhaTYP + integrase)."""
+    """Predict lytic vs temperate lifestyle (PhaStyle + integrase)."""
     cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
     sid = sample_id or _sample_id_from_genome_path(genome)
     if not sample_id:
@@ -1016,6 +1016,44 @@ def cmd_compare(config, workdir, output_dir, reports_dir, threads, force, projec
 # ---------------------------------------------------------------------------
 # download-databases
 # ---------------------------------------------------------------------------
+_PHASTYLE_REPO  = "https://github.com/nbrg-ppcu/PhaStyle"
+_PHASTYLE_MODEL = "neuralbioinfo/PhaStyle-mini"
+
+
+def _install_phastyle(out: Path) -> dict:
+    """Clone/update PhaStyle under *out* and snapshot its model locally.
+
+    Returns the ``lifestyle`` config keys to write. The model is stored in a
+    local directory so later runs are offline and pinned to this snapshot; if
+    the snapshot cannot be taken, the Hugging Face id is kept and the model is
+    fetched into the HF cache on first use instead.
+    """
+    import importlib.util
+
+    repo_dir = out / "PhaStyle"
+    if (repo_dir / ".git").exists():
+        subprocess.run(["git", "-C", str(repo_dir), "pull", "--ff-only", "-q"], check=True)
+    else:
+        subprocess.run(["git", "clone", "-q", "--depth", "1", _PHASTYLE_REPO, str(repo_dir)],
+                       check=True)
+    if not (repo_dir / "bin" / "PhaStyle.py").is_file():
+        raise FileNotFoundError(f"bin/PhaStyle.py missing in {repo_dir}")
+
+    model = _PHASTYLE_MODEL
+    try:
+        from huggingface_hub import snapshot_download
+        model_dir = out / "PhaStyle_model"
+        snapshot_download(repo_id=_PHASTYLE_MODEL, local_dir=str(model_dir))
+        if (model_dir / "config.json").exists():
+            model = str(model_dir)
+    except Exception as e:  # noqa: BLE001 — fall back to lazy HF download
+        log_warn(f"  PhaStyle model snapshot failed ({e}); it will be fetched on first use.")
+
+    if importlib.util.find_spec("prokbert") is None:
+        log_warn("  prokbert is not installed — run: pip install --no-deps prokbert==0.0.48")
+    return {"phastyle_path": str(repo_dir), "phastyle_model": model}
+
+
 @cli.command("download-databases")
 @click.option("-o", "--output-dir", required=True,
               help="Directory to download databases into.")
@@ -1029,14 +1067,13 @@ def cmd_compare(config, workdir, output_dir, reports_dir, threads, force, projec
               help="Download taxmyPHAGE ICTV database (Module 10).")
 @click.option("--dbapis",   is_flag=True, default=False,
               help="Download dbAPIS anti-defense HMM profiles (Module 11).")
-@click.option("--phabox2",  is_flag=True, default=False,
-              help="Download PhaBOX2 database for PhaTYP lifestyle (Module 09); "
-                   "requires the `phabox2` tool installed separately.")
+@click.option("--phastyle", is_flag=True, default=False,
+              help="Clone PhaStyle and fetch its ProkBERT model (Module 09 lifestyle); "
+                   "also needs `pip install --no-deps prokbert==0.0.48`.")
 @click.option("--all",      "all_dbs", is_flag=True, default=False,
-              help="Download all core + bundled-tool databases (recommended for "
-                   "first-time setup). Excludes --phabox2 (needs an external tool).")
+              help="Download all databases (recommended for first-time setup).")
 def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2,
-                           taxmyphage, dbapis, phabox2, all_dbs):
+                           taxmyphage, dbapis, phastyle, all_dbs):
     """Download PhageFlow databases and write config to ~/.config/phageflow/config.yaml.
 
     \b
@@ -1048,14 +1085,13 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
       phageflow download-databases --checkv --genomad -o ~/phageflow_databases
 
     \b
-    Example (optional PhaTYP lifestyle DB; needs the phabox2 tool separately):
-      phageflow download-databases --phabox2 -o ~/phageflow_databases
+    Example (PhaStyle lifestyle model only):
+      phageflow download-databases --phastyle -o ~/phageflow_databases
 
     \b
-    --all covers the core DBs plus taxmyPHAGE (Module 10) and dbAPIS (Module 11),
-    whose tools ship in environment.yml. PhaBOX2 (--phabox2) is excluded from
-    --all because it depends on an external tool that is not a PhageFlow
-    dependency.
+    --all covers the core DBs plus taxmyPHAGE (Module 10), dbAPIS (Module 11)
+    and PhaStyle (Module 09). A PhaStyle failure is reported but does not abort
+    the rest of the setup (Module 09 then falls back to integrase evidence).
     """
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -1068,8 +1104,7 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
     if all_dbs or kraken2:    dbs_to_download.append("kraken2")
     if all_dbs or taxmyphage: dbs_to_download.append("taxmyphage")
     if all_dbs or dbapis:     dbs_to_download.append("dbapis")
-    # PhaBOX2 depends on an external tool, so it is opt-in only (not in --all).
-    if phabox2:               dbs_to_download.append("phabox2")
+    if all_dbs or phastyle:   dbs_to_download.append("phastyle")
 
     if not dbs_to_download:
         log_warn("No databases selected. Use --all or specify individual databases.")
@@ -1181,23 +1216,15 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
         section_paths.setdefault("counterdefense", {})["db"] = str(hmm_path)
         log_ok(f"  dbAPIS → {hmm_path}")
 
-    if "phabox2" in dbs_to_download:
-        import urllib.request
-        from phageflow.utils.tools import safe_extract_zip
-        log_info("  [8] PhaBOX2 database for PhaTYP (~2 GB)")
-        zip_url = ("https://github.com/KennthShang/PhaBOX/releases/download/"
-                   "v2/phabox_db_v2_2.zip")
-        zip_path = out / "phabox_db_v2_2.zip"
-        log_info(f"  Downloading from {zip_url}")
-        urllib.request.urlretrieve(zip_url, zip_path)
-        log_info("  Extracting PhaBOX2 database...")
-        safe_extract_zip(zip_path, out)
-        zip_path.unlink()
-        db_dir = out / "phabox_db_v2_2"
-        section_paths.setdefault("lifestyle", {})["phatyp_db"] = str(db_dir)
-        log_ok(f"  PhaBOX2 DB → {db_dir}")
-        log_warn("  PhaTYP also needs the `phabox2` tool — install it separately "
-                 "(e.g. `mamba create -n phabox2 -c bioconda -c conda-forge phabox`).")
+    if "phastyle" in dbs_to_download:
+        log_info("  [8] PhaStyle (ProkBERT lifestyle model, ~100 MB)")
+        try:
+            kv = _install_phastyle(out)
+            section_paths.setdefault("lifestyle", {}).update(kv)
+            log_ok(f"  PhaStyle → {kv['phastyle_path']}  (model: {kv['phastyle_model']})")
+        except Exception as e:  # noqa: BLE001 — optional; must not abort setup
+            log_warn(f"  PhaStyle setup failed ({e}). Module 09 will fall back to "
+                     "integrase evidence; re-run with --phastyle to retry.")
 
     # Write user config
     user_cfg_dir = Path.home() / ".config" / "phageflow"
