@@ -304,9 +304,9 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   it in a dedicated env was not wanted. Dropped `_run_bacphlip`/`_parse_bacphlip`,
   the `lifestyle.bacphlip` config option, the `bacphlip` provenance probe, the
   `bacphlip_call`/`bacphlip_prob` summary columns, and the associated test.
-  PhaTYP (PhaBOX2) is now installed into the main environment (`pip install
-  phabox` + DB, `lifestyle.phatyp_db`) and reuses the PyTorch stack already
-  present for Phold. Module 09 still falls back to the Pharokka integrase marker
+  PhaTYP (PhaBOX2) is now installed into the main environment from bioconda
+  (`conda install -c conda-forge -c bioconda phabox` + DB, `lifestyle.phatyp_db`;
+  PhaBOX2 is not on PyPI) and reuses the PyTorch stack already present for Phold. Module 09 still falls back to the Pharokka integrase marker
   when PhaTYP is unavailable.
 - **internal: shared TSV + helper layer (no behaviour change)**. The per-candidate
   summary writer and the keyed aggregate read-modify-write that each of the seven

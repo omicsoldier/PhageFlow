@@ -59,9 +59,9 @@ dependencies:
   # ── Module 09 — Lifestyle (lytic vs temperate) ───────────────────────────────
   # The probabilistic predictor is PhaTYP (PhaBOX2). It reuses the PyTorch stack
   # already pulled in for Phold (Module 07) and needs its own database, so it is
-  # installed into THIS environment (no separate env) via pip plus a one-time
-  # DB download:
-  #     pip install phabox
+  # installed into THIS environment (no separate env) from bioconda plus a
+  # one-time DB download (PhaBOX2 is not on PyPI; the package is `phabox`):
+  #     conda install -c conda-forge -c bioconda phabox
   #     # download the PhaBOX2 DB, then set lifestyle.phatyp_db in config
   # Module 09 also derives a lytic/temperate signal from the integrase /
   # lysogeny-gene marker in the Pharokka annotation (Module 07), which needs no
