@@ -19,6 +19,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   runner listed `therapeutic` before `compare`, the reverse of the real
   execution order and `_MODULE_ORDER` (compare = Module 13, therapeutic = 14);
   reordered for consistency (cosmetic — it only marks skipped status).
+- **dbAPIS download served an HTML page, breaking Module 11**: the hard-coded
+  `https://bcb.unl.edu/dbAPIS/downloads/dbAPIS.hmm` location now returns an HTML
+  page, which was saved verbatim as a 30 KB `dbAPIS.hmm`; `hmmsearch` then
+  aborted with `Format tag is '<!DOCTYPE': unrecognized` on every counter-defense
+  run. `download-databases --dbapis` now pulls the versioned GitHub archive
+  (`azureycy/dbAPIS/.../data_download/dbAPIS.hmm.zip`), checks the ZIP magic,
+  extracts it (safely), verifies the extracted profile starts with the `HMMER`
+  tag, and also fetches the family metadata TSV for richer reporting — so a bad
+  download fails the dbAPIS step cleanly (and is reported in the summary) instead
+  of writing a broken path that only surfaces at Module 11 run time. Added a CLI
+  test for the HTML-response case.
 - **Module 10 reported a new species as an assigned one**: when taxmyPHAGE places
   a genome in a *known genus* but it is a *new species*, it writes the Species
   column as `"<Genus> new_name"` (classify.py `current_genus_new_species`) — a

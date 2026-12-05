@@ -151,3 +151,31 @@ def test_download_databases_none_selected_is_noop(tmp_path):
     res = CliRunner().invoke(cli, ["download-databases", "-o", str(tmp_path / "d")])
     assert res.exit_code == 0
     assert "No databases selected" in res.output
+
+
+def test_download_databases_dbapis_rejects_html(tmp_path, monkeypatch):
+    """A dbAPIS download that returns an HTML page (the old URL's failure mode)
+    must be reported as a failure, not written to the config as a usable DB."""
+    import urllib.request
+    from phageflow import cli as climod
+
+    monkeypatch.setattr(climod.Path, "home", staticmethod(lambda: tmp_path))
+
+    def _fake_urlretrieve(url, dest, *a, **kw):
+        # Simulate the moved endpoint serving an HTML error page.
+        with open(dest, "wb") as f:
+            f.write(b"<!DOCTYPE html>\n<html><body>not found</body></html>")
+        return dest, None
+
+    monkeypatch.setattr(urllib.request, "urlretrieve", _fake_urlretrieve)
+
+    out = tmp_path / "dbs"
+    res = CliRunner().invoke(cli, ["download-databases", "--dbapis", "-o", str(out)])
+    assert res.exit_code == 0, res.output
+    assert "Failed" in res.output and "dbapis" in res.output
+
+    cfg = tmp_path / ".config" / "phageflow" / "config.yaml"
+    if cfg.exists():
+        import yaml
+        data = yaml.safe_load(cfg.read_text()) or {}
+        assert "counterdefense" not in data, "a broken dbAPIS DB must not be configured"
