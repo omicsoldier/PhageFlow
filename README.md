@@ -1027,9 +1027,11 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
 └── reports/
     ├── pipeline_status.tsv                 ← per-sample/module progress (phageflow status)
     ├── provenance.tsv                      ← tool + database versions (reproducibility)
-    ├── candidates_manifest.tsv            ← run-level: stable ID → geNomad family +
-    │                                         taxmyPHAGE genus/species + lifestyle +
-    │                                         therapeutic verdict + display_name
+    ├── candidates_manifest.tsv            ← run-level: stable ID + genome_sha1 →
+    │                                         geNomad family + taxmyPHAGE genus/species
+    │                                         + lifestyle + therapeutic verdict +
+    │                                         species_cluster/representative + display_name
+    │                                         (tracked provisional→final name)
     ├── 01_qc/{sample}/qc_summary.tsv
     ├── 02_host_removal/{sample}/host_removal_summary.tsv
     ├── 03_assembly/{sample}/assembly_summary.tsv

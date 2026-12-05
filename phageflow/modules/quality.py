@@ -1200,6 +1200,7 @@ def _write_rename_map(contigs: dict, path: Path) -> None:
                 "topology":          info["topology"],
                 "genetic_code":      info["genetic_code"],
                 "naming_level":      info["naming_level"],
+                "genomad_family":    info.get("genomad_family", ""),
                 "checkv_quality":    info["checkv_quality"],
                 "completeness":      f"{info['completeness']:.2f}",
                 "completeness_method": info.get("completeness_method", ""),

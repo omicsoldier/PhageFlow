@@ -29,6 +29,12 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   (taxmyphage_genus > taxmyphage_family > genomad_family > unclassified) and a
   `name_changed` flag. Read-only and never fatal — columns for skipped/absent
   modules are left blank.
+  For samples that recover **several phages**, the manifest also carries a
+  content fingerprint (`genome_sha1`) giving each phage a stable identity
+  independent of the `_NNN` ordering or how many candidates share the sample,
+  and folds in the Module 13 clustering (`species_cluster`, `is_representative`,
+  `n_redundant_with`) so distinct vs redundant phages are obvious at a glance
+  (one representative per species for cocktail design).
 - **`phageflow manifest` command**: (re)builds the manifest from existing module
   reports for one sample (`--sample-id`) or all samples. Convenient when testing
   modules individually — refresh the manifest after any module without re-running
