@@ -36,9 +36,9 @@ dependencies = [
 phageflow = "phageflow.cli:cli"
 
 [project.urls]
-Homepage = "https://github.com/fcabezasmera/PhageFlow"
-Repository = "https://github.com/fcabezasmera/PhageFlow"
-Issues = "https://github.com/fcabezasmera/PhageFlow/issues"
+Homepage = "https://github.com/omicsoldier/PhageFlow"
+Repository = "https://github.com/omicsoldier/PhageFlow"
+Issues = "https://github.com/omicsoldier/PhageFlow/issues"
 
 [tool.setuptools.packages.find]
 where = ["."]
