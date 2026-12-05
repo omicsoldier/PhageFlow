@@ -60,7 +60,7 @@ def upsert_aggregate(
 # upstream module is enough to get a real result.
 RETRYABLE_STATUSES = frozenset({
     "skipped", "error", "missing_tool", "missing_db", "missing_prokbert",
-    "missing_accelerate",
+    "missing_accelerate", "no_predictor",
     "no_hmmsearch", "no_db", "no_proteins", "no_annotation", "hmmsearch_error",
     "no_output", "parse_error", "empty",
 })

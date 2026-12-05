@@ -309,7 +309,7 @@ def _run_sample(
     if not candidates:
         log_warn(f"  [{sample_id}] No annotation_ready candidates — skipping per-candidate modules")
         for module in ("annotate", "resistance", "lifestyle", "taxonomy",
-                       "counterdefense", "rbp", "therapeutic", "compare"):
+                       "counterdefense", "rbp", "compare", "therapeutic"):
             if not _skip(module):
                 _status.mark(cfg.reports_dir, sample_id, module, "skipped",
                              notes="no annotation_ready candidates")
