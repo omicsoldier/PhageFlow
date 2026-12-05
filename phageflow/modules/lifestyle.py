@@ -49,7 +49,7 @@ from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, console,
 )
 from phageflow.utils.tools import run_silent, mkdirs
-from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
+from phageflow.utils.tsv import summary_is_final, upsert_aggregate, write_row_tsv
 
 STEP = "09_lifestyle"
 
@@ -125,7 +125,7 @@ def run(
         log_warn(f"  Genome not found: {genome}")
         return summary_tsv
 
-    if summary_tsv.exists() and not force:
+    if not force and summary_is_final(summary_tsv):
         log_info("  Already predicted — skipping  (--force to re-run)")
         return summary_tsv
 
@@ -163,9 +163,18 @@ def run(
     # ── Consensus ────────────────────────────────────────────────────────────
     final_call, rationale, temperate_flag = _consensus(phastyle, integrase, min_conf)
 
+    # A result is "final" (worth caching across a plain re-run) only if it rests
+    # on real evidence: a PhaStyle call, or Module 07 annotation for the
+    # integrase marker. With neither (PhaStyle not set up / failed AND no
+    # annotation) the UNCERTAIN call is provisional, so mark it retryable — the
+    # same contract the other characterisation modules use via summary_is_final.
+    have_predictor = phastyle.get("status") == "ok" and bool(phastyle.get("call"))
+    status = "ok" if (have_predictor or integrase["annotation_found"]) else "no_predictor"
+
     row = {
         "sample_id":         sample_id,
         "candidate_id":      candidate_id,
+        "status":            status,
         "final_call":        final_call,
         "temperate_flag":    "YES" if temperate_flag else "NO",
         "phastyle_call":     phastyle["call"] or "NA",
@@ -400,7 +409,7 @@ def _consensus(phastyle: dict, integrase: dict, min_conf: float):
 # ── Output ─────────────────────────────────────────────────────────────────────
 
 _HEADERS = [
-    "sample_id", "candidate_id", "final_call", "temperate_flag",
+    "sample_id", "candidate_id", "status", "final_call", "temperate_flag",
     "phastyle_call", "phastyle_prob",
     "integrase_found", "integrase_hits", "rationale",
 ]

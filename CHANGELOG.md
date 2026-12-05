@@ -6,6 +6,19 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **Module 09 never retried a failed lifestyle prediction (harmonisation)**:
+  lifestyle gated its re-run on the summary file merely *existing*, unlike the
+  other characterisation modules (10–12) which use `summary_is_final`. So if
+  PhaStyle failed (e.g. `accelerate` not yet installed) and no annotation was
+  present, the provisional `UNCERTAIN` summary was written and a later plain
+  re-run skipped it forever — the result only recovered with `--force`. Module
+  09 now records a `status` (`ok` / `no_predictor`) and uses the same
+  `summary_is_final` contract, so once PhaStyle is set up (or Module 07 has run)
+  a normal re-run recomputes it. `no_predictor` is a retryable status.
+- Pipeline ordering harmonised: the "no candidates" skip-marking loop in the
+  runner listed `therapeutic` before `compare`, the reverse of the real
+  execution order and `_MODULE_ORDER` (compare = Module 13, therapeutic = 14);
+  reordered for consistency (cosmetic — it only marks skipped status).
 - **dbAPIS download served an HTML page, breaking Module 11**: the hard-coded
   `https://bcb.unl.edu/dbAPIS/downloads/dbAPIS.hmm` location now returns an HTML
   page, which was saved verbatim as a 30 KB `dbAPIS.hmm`; `hmmsearch` then
