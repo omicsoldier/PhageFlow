@@ -6,7 +6,7 @@ package:
   version: {{ version }}
 
 source:
-  url: https://github.com/fcabezasmera/PhageFlow/archive/v{{ version }}.tar.gz
+  url: https://github.com/omicsoldier/PhageFlow/archive/v{{ version }}.tar.gz
   sha256: 80bb4cfe0081272b021c60b7b91bd972d9696cc339d5352f96af8eadb9e48284
 
 build:
@@ -91,7 +91,7 @@ test:
     - phageflow --help
 
 about:
-  home: https://github.com/fcabezasmera/PhageFlow
+  home: https://github.com/omicsoldier/PhageFlow
   license: MIT
   license_family: MIT
   license_file: LICENSE
@@ -100,8 +100,8 @@ about:
     PhageFlow is a modular pipeline for recovering complete and high-quality
     phage genomes from Illumina paired-end sequencing. It supports purified
     phage preparations, viromes, and environmental metagenomes.
-  doc_url: https://github.com/fcabezasmera/PhageFlow
-  dev_url: https://github.com/fcabezasmera/PhageFlow
+  doc_url: https://github.com/omicsoldier/PhageFlow
+  dev_url: https://github.com/omicsoldier/PhageFlow
 
 extra:
   recipe-maintainers:

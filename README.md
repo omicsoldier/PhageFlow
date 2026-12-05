@@ -182,7 +182,7 @@ geNomad, CheckV, Pharokka, Phold, and the rest) at compatible versions.
 ### Alternative: from source (development)
 
 ```bash
-git clone https://github.com/fcabezasmera/PhageFlow.git
+git clone https://github.com/omicsoldier/PhageFlow.git
 cd PhageFlow
 
 # Create environment with all tools
