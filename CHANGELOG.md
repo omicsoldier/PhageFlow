@@ -44,6 +44,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   remaining Python-level hot spot.)
 
 ### Removed
+- **annotate — Phynteny (Tier 3) removed completely**: the synteny-based third
+  tier is dropped from the annotation cascade, which is now a two-tier
+  Pharokka → Phold pipeline. Removed `_run_phynteny`/`_parse_phynteny`, the
+  `annotate.phynteny` / `annotate.phynteny_model` config options, the
+  `t3_phynteny_category` delta-report column, the `tier3_upgraded` /
+  `tier3_delta_source` summary columns and `improved_at_tier = 3`, the
+  `phynteny` provenance probe, and the associated tests. Rationale: the Tier-3
+  upgrade rate was marginal and the extra dependency/model added install
+  friction without materially improving annotation on the target genomes.
 - Dead code: unused `Config.logs()` method and the unused `warnings` parameter /
   `active_warnings` list in `counterdefense._print_panel` (the module emits no
   panel warnings). No functional change.
@@ -171,13 +180,6 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   Optional and auto-skipped when `taxmyphage`/its database are absent; ssDNA and
   no-relative genomes report unclassified (never fatal). Outputs
   `reports/10_taxonomy/taxonomy_aggregate.tsv`.
-- **annotate (Tier 3 — Phynteny)**: the advertised Pharokka → Phold → **Phynteny**
-  cascade is now actually implemented. Phynteny (Grigson et al. 2023) predicts a
-  PHROG category for proteins still hypothetical after Tiers 1–2 using gene synteny.
-  Optional (`annotate.phynteny`, default on) and auto-skipped when the `phynteny`
-  tool is absent, so stock installs are unaffected. The delta report gains a
-  `t3_phynteny_category` column and `improved_at_tier = 3`; the empty `tier3` slot
-  and its summary columns are now populated.
 - **lifestyle (Module 09)**: new `phageflow lifestyle` command and pipeline stage
   predicting lytic vs temperate lifestyle per candidate — a phage-therapy biosafety
   criterion. Combines BACPHLIP (Hockenberry & Wilke 2021), PhaTYP/PhaBOX2

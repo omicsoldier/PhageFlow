@@ -104,10 +104,6 @@ class AnnotateConfig:
     phold_batch_size:    int   = 1
     phold_sensitivity:   float = 9.5
     genetic_code:        int   = 11
-    # Tier 3 — Phynteny (synteny-based prediction of remaining hypotheticals).
-    # Optional: auto-skips when the `phynteny` tool is not installed.
-    phynteny:            bool  = True
-    phynteny_model:      Optional[Path] = None   # model dir (phynteny install-models)
 
 
 @dataclass
@@ -435,9 +431,6 @@ def load_config(
         cfg.annotate.phold_batch_size    = int(  a.get("phold_batch_size",    cfg.annotate.phold_batch_size))
         cfg.annotate.phold_sensitivity   = float(a.get("phold_sensitivity",   cfg.annotate.phold_sensitivity))
         cfg.annotate.genetic_code        = int(  a.get("genetic_code",        cfg.annotate.genetic_code))
-        cfg.annotate.phynteny            = bool( a.get("phynteny",            cfg.annotate.phynteny))
-        phynteny_model = a.get("phynteny_model")
-        cfg.annotate.phynteny_model      = _resolve(phynteny_model) if phynteny_model else None
 
     # lifestyle
     if raw.get("lifestyle"):

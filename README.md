@@ -27,7 +27,7 @@
 | 04 | Coverage profiling | `coverage` | CoverM |
 | 05 | Viral identification | `viral-id` | geNomad (+ VirSorter2 consensus, opt.) |
 | 06 | Quality & selection | `quality` | CheckV |
-| 07 | Annotation | `annotate` | Pharokka → Phold → Phynteny |
+| 07 | Annotation | `annotate` | Pharokka → Phold |
 | 08 | Resistance & biosafety | `resistance` | CARD · VFDB · DefenseFinder |
 | 09 | Lifestyle prediction | `lifestyle` | integrase marker · PhaTYP (optional) |
 | 10 | ICTV taxonomy | `taxonomy` | taxmyPHAGE |
@@ -118,7 +118,7 @@ full methodology and parameters behind each.
     │    06   quality       CheckV tiers + dereplicate  CheckV
     │
     ▼  ── CHARACTERISATION ·· per candidate genome ─────────────────────
-    │    07   annotate      genes + function           Pharokka → Phold → Phynteny
+    │    07   annotate      genes + function           Pharokka → Phold
     │    08   resistance    AMR · virulence · defense   → biosafety_flag
     │    09   lifestyle     lytic vs temperate         integrase · PhaTYP (opt.)
     │    10   taxonomy      ICTV genus / species       taxmyPHAGE
@@ -582,9 +582,9 @@ geNomad predicts topology from sequence composition.
 
 ### Module 07: Structural Annotation
 
-**Command**: `phageflow annotate` | **Tools**: Pharokka · Phold · dnaapler · Phynteny (optional)
+**Command**: `phageflow annotate` | **Tools**: Pharokka · Phold · dnaapler
 
-#### Three-tier cascade
+#### Two-tier cascade
 
 **Tier 1 — Pharokka** (sequence-based):
 - Gene calling: PHANOTATE (single-contig) or prodigal-gv (multi-contig)
@@ -603,18 +603,6 @@ geNomad predicts topology from sequence composition.
 Phold full mode can downgrade high-confidence Pharokka MMseqs2 hits when structural
 evidence is ambiguous. `--hyps` preserves confident sequence-based annotations and
 applies structure-based annotation only where Pharokka found no evidence.
-
-**Tier 3 — Phynteny** (synteny-based, optional):
-- Predicts a PHROG category for proteins still hypothetical after Tiers 1–2,
-  using conserved phage gene order (Grigson et al. 2023).
-- Enabled by `annotate.phynteny: true` and **auto-skipped** when the `phynteny`
-  executable is absent, so a stock install is unaffected. Install with
-  `pip install phynteny_transformer && phynteny install-models`.
-- The per-CDS delta report gains a `t3_phynteny_category` column and
-  `improved_at_tier = 3` for genes first annotated here. Only genes left
-  hypothetical by Pharokka **and** Phold are counted as Tier-3 upgrades.
-- Note: the original LSTM model annotates genomes of ≤120 genes; larger genomes
-  fall through gracefully (the step is never fatal to annotation).
 
 #### Visualisation
 
@@ -915,8 +903,6 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
 | `phold_batch_size` | 1 | ProstT5 batch size (increase on GPU: 4–8) |
 | `phold_sensitivity` | 9.5 | Foldseek sensitivity |
 | `genetic_code` | 11 | Default genetic code (overridden per-genome from geNomad) |
-| `phynteny` | true | Tier 3 synteny-based prediction (auto-skips if not installed) |
-| `phynteny_model` | — | Optional Phynteny model directory |
 
 ---
 
@@ -1102,7 +1088,7 @@ Commands:
   coverage      Coverage profiling (CoverM)
   viral-id      Viral identification (geNomad)
   quality       Genome quality and selection (CheckV)
-  annotate      Structural annotation (Pharokka → Phold → Phynteny)
+  annotate      Structural annotation (Pharokka → Phold)
   resistance    AMR + virulence + ACR + defense screening
   lifestyle     Lytic vs temperate prediction (BACPHLIP + PhaTYP)
   taxonomy      ICTV genus/species classification (taxmyPHAGE)
@@ -1172,7 +1158,7 @@ are **auto-skipped with a warning** when absent, never aborting the pipeline.
 | 04 Coverage | CoverM | — |
 | 05 Viral ID | geNomad | VirSorter2 (consensus) |
 | 06 Quality | CheckV | blastn, minimap2 (coverage validation) |
-| 07 Annotation | Pharokka, Phold | Phynteny |
+| 07 Annotation | Pharokka, Phold | — |
 | 08 Resistance | — (parses Module 07) | — |
 | 09 Lifestyle | — | BACPHLIP, PhaTYP/PhaBOX2 |
 | 10 Taxonomy | — | taxmyPHAGE |
