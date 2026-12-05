@@ -29,8 +29,10 @@ from rich.panel import Panel
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import console, log_info, log_ok, log_step, log_warn
-from phageflow.utils.tools import check_tool, mkdirs, resolve_hmm, run_silent
-from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
+from phageflow.utils.tools import (
+    check_tool, find_annotation_proteins, mkdirs, resolve_hmm, run_silent,
+)
+from phageflow.utils.tsv import summary_is_final, upsert_aggregate, write_row_tsv
 
 STEP = "11_counterdefense"
 
@@ -72,7 +74,7 @@ def run(
         log_info("  counter-defense disabled in config — skipping")
         return summary_tsv
 
-    if summary_tsv.exists() and not force:
+    if not force and summary_is_final(summary_tsv):
         log_info("  Already screened — skipping  (--force to re-run)")
         return summary_tsv
 
@@ -135,15 +137,12 @@ def run(
 # ── Database / input resolution ────────────────────────────────────────────────
 
 def _find_proteins(cfg, sample_id: str, candidate_id: str) -> Path | None:
-    """Return the Pharokka amino-acid FASTA for this candidate, if present."""
-    base = cfg.results("07_annotation") / sample_id / candidate_id
-    candidates = [base / "pharokka" / f"{candidate_id}.faa"]
-    # legacy layout (before per-sample scoping)
-    legacy = cfg.results("07_annotation") / candidate_id
-    candidates.append(legacy / "pharokka" / f"{candidate_id}.faa")
-    for p in candidates:
-        if p.exists() and p.stat().st_size > 0:
-            return p
+    """Return the Module 07 amino-acid FASTA for this candidate, if present."""
+    for base in (cfg.results("07_annotation") / sample_id / candidate_id,
+                 cfg.results("07_annotation") / candidate_id):  # legacy layout
+        faa = find_annotation_proteins(base, candidate_id)
+        if faa is not None:
+            return faa
     return None
 
 
@@ -210,6 +209,7 @@ def _parse_tblout(tbl: Path, family_map: dict) -> list[dict]:
                 continue
             protein = cols[0]
             family  = cols[2]
+            acc     = cols[3] if cols[3] != "-" else ""
             try:
                 evalue = float(cols[4])
                 score  = float(cols[5])
@@ -220,7 +220,7 @@ def _parse_tblout(tbl: Path, family_map: dict) -> list[dict]:
                 best[protein] = {
                     "protein":       protein,
                     "family":        family,
-                    "immune_system": family_map.get(family, ""),
+                    "immune_system": family_map.get(family) or family_map.get(acc, ""),
                     "evalue":        evalue,
                     "score":         score,
                 }

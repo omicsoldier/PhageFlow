@@ -52,3 +52,34 @@ def upsert_aggregate(
         w.writeheader()
         for r in rows.values():
             w.writerow(r)
+
+
+# Summary states that record a missing prerequisite or a failure rather than a
+# result. A summary in one of these states is re-run on the next invocation
+# (without --force), so installing the tool / configuring the DB / running the
+# upstream module is enough to get a real result.
+RETRYABLE_STATUSES = frozenset({
+    "skipped", "error", "missing_tool", "missing_db", "missing_prokbert",
+    "no_hmmsearch", "no_db", "no_proteins", "no_annotation", "hmmsearch_error",
+    "no_output", "parse_error", "empty",
+})
+
+
+def summary_is_final(path: Path) -> bool:
+    """True when *path* holds a per-candidate summary worth keeping.
+
+    A missing file, an unreadable/empty one, or one whose ``status`` column is a
+    :data:`RETRYABLE_STATUSES` value is not final. Summaries without a status
+    column are final as soon as they exist.
+    """
+    path = Path(path)
+    if not path.exists():
+        return False
+    try:
+        with open(path, newline="") as f:
+            row = next(csv.DictReader(f, delimiter="\t"), None)
+    except (OSError, csv.Error):
+        return False
+    if row is None:
+        return False
+    return (row.get("status") or "").strip() not in RETRYABLE_STATUSES

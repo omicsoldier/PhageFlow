@@ -294,6 +294,25 @@ def resolve_hmm(db, prefer=()) -> Optional[Path]:
     return None
 
 
+def find_annotation_proteins(ann_dir: Path, candidate_id: str) -> Optional[Path]:
+    """Return the predicted-protein FASTA of a Module 07 annotation directory.
+
+    Pharokka genome mode names its amino-acid FASTA after the gene caller
+    (``phanotate.faa`` for a single contig, ``prodigal-gv.faa`` in meta mode,
+    ``prodigal.faa`` with ``-g prodigal``) — never ``<prefix>.faa``, which only
+    ``pharokka_proteins.py`` writes. Phold's ``<prefix>_aa.fasta`` carries the
+    same locus tags and is used as a fallback.
+    """
+    ann_dir = Path(ann_dir)
+    pk = ann_dir / "pharokka"
+    for p in (pk / "phanotate.faa", pk / "prodigal-gv.faa", pk / "prodigal.faa",
+              pk / f"{candidate_id}.faa",
+              ann_dir / "phold" / f"{candidate_id}_aa.fasta"):
+        if p.exists() and p.stat().st_size > 0:
+            return p
+    return None
+
+
 def safe_extract_zip(zip_path: Path, dest_dir: Path) -> None:
     """Extract a ZIP, refusing members that escape *dest_dir*.
 

@@ -36,7 +36,7 @@ from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, console,
 )
 from phageflow.utils.tools import check_tool, run_silent, mkdirs
-from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
+from phageflow.utils.tsv import summary_is_final, upsert_aggregate, write_row_tsv
 
 STEP = "10_taxonomy"
 
@@ -73,7 +73,7 @@ def run(
     if not genome.exists():
         log_warn(f"  Genome not found: {genome}")
         return summary_tsv
-    if summary_tsv.exists() and not force:
+    if not force and summary_is_final(summary_tsv):
         log_info("  Already classified — skipping  (--force to re-run)")
         return summary_tsv
 
@@ -162,6 +162,16 @@ def _run_taxmyphage(genome, candidate_id, out_dir, cfg, log_f, force,
 # "New_genus sp. …"); novelty is carried by ``status`` instead.
 _PLACEHOLDERS = {"", "nan", "unknown", "not defined yet", "new_genus", "new_species"}
 
+def clean_rank(value) -> str:
+    """Return *value* stripped, or "" when it is a taxmyPHAGE placeholder.
+
+    Also used by downstream readers (therapeutic, manifest) so summaries written
+    before placeholders were normalised are interpreted consistently.
+    """
+    v = (value or "").strip()
+    return "" if v.lower() in _PLACEHOLDERS else v
+
+
 # Characters taxmyPHAGE replaces with "_" in genome ids (actions.py).
 _ID_UNSAFE = " /|:()[]{}<>#%&+$="
 
@@ -239,7 +249,7 @@ def _parse_summary(out_dir: Path, genome: Path | None = None) -> dict:
         return ""
 
     raw = {r: _get(r) for r in _RANKS}
-    ranks = {r: ("" if v.lower() in _PLACEHOLDERS else v) for r, v in raw.items()}
+    ranks = {r: clean_rank(v) for r, v in raw.items()}
     if not ranks["genus"]:
         status = "novel_genus"
     elif not ranks["species"]:

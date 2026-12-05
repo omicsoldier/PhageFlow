@@ -32,8 +32,10 @@ from rich.panel import Panel
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import console, log_info, log_ok, log_step, log_warn
-from phageflow.utils.tools import check_tool, mkdirs, resolve_hmm, run_silent
-from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
+from phageflow.utils.tools import (
+    check_tool, find_annotation_proteins, mkdirs, resolve_hmm, run_silent,
+)
+from phageflow.utils.tsv import summary_is_final, upsert_aggregate, write_row_tsv
 
 STEP = "12_rbp"
 
@@ -94,7 +96,7 @@ def run(
         log_info("  RBP/depolymerase detection disabled in config — skipping")
         return summary_tsv
 
-    if summary_tsv.exists() and not force:
+    if not force and summary_is_final(summary_tsv):
         log_info("  Already screened — skipping  (--force to re-run)")
         return summary_tsv
 
@@ -230,8 +232,8 @@ def _is_depolymerase(prod_l: str) -> tuple[bool, str]:
 def _hmm_rbp_evidence(cfg, ann_dir, candidate_id, hmm_db, out_dir, log_f, evalue) -> set[str]:
     """Return the set of loci hitting any RBP HMM profile (best-effort)."""
     hmm = resolve_hmm(hmm_db)
-    faa = ann_dir / "pharokka" / f"{candidate_id}.faa"
-    if hmm is None or not faa.exists():
+    faa = find_annotation_proteins(ann_dir, candidate_id)
+    if hmm is None or faa is None:
         return set()
     tbl = out_dir / f"{candidate_id}_rbp_hmm.tbl"
     cmd = ["hmmsearch", "--tblout", str(tbl), "-E", str(evalue),

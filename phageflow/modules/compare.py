@@ -17,7 +17,7 @@ BLAST+ is unavailable. It never fails the pipeline.
 
 Scope note: this compares candidates *to one another* for redundancy/cocktail
 reasoning. For publication-grade ICTV placement against reference phages, use the
-taxonomy module (09, taxmyPHAGE). The similarity here is an aligned-identity
+taxonomy module (10, taxmyPHAGE). The similarity here is an aligned-identity
 intergenomic metric (alignment fraction × ANI over aligned regions), a faithful
 reimplementation of the VIRIDIC concept for within-sample clustering rather than
 a call to VIRIDIC itself.
@@ -114,6 +114,9 @@ def run(
 
     sp_clusters = _single_linkage(cand_ids, sim, species_t)
     gn_clusters = _single_linkage(cand_ids, sim, genus_t)
+    for c, n in cand_len.items():  # real sequence length beats a header tag
+        if n:
+            cand_meta.setdefault(c, {})["length"] = n
     rows = _cluster_rows(sample_id, cand_ids, sp_clusters, gn_clusters, cand_meta)
     _write_clusters(clusters_tsv, rows)
 

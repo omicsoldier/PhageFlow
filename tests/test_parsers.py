@@ -989,3 +989,121 @@ def test_run_phold_aliases_contig_and_restores_real_id(tmp_path: Path, monkeypat
     tsv_txt = (phold_dir / "uce01_001_per_cds_predictions.tsv").read_text()
     assert "uce01_001" in gbk_txt and "pfctg" not in gbk_txt
     assert "uce01_001" in tsv_txt and "pfctg" not in tsv_txt
+
+
+# ── Module 07 protein FASTA resolution (tools.find_annotation_proteins) ────────
+
+def test_find_annotation_proteins_prefers_gene_caller_name(tmp_path: Path):
+    from phageflow.utils.tools import find_annotation_proteins
+    ann = tmp_path / "uce01_001"
+    pk = ann / "pharokka"
+    pk.mkdir(parents=True)
+    # Real Pharokka genome mode writes <gene_caller>.faa, not <prefix>.faa.
+    (pk / "phanotate.faa").write_text(">uce01_001_CDS_0001\nMAAA\n")
+    got = find_annotation_proteins(ann, "uce01_001")
+    assert got == pk / "phanotate.faa"
+
+
+def test_find_annotation_proteins_meta_mode(tmp_path: Path):
+    from phageflow.utils.tools import find_annotation_proteins
+    ann = tmp_path / "uce01_001"
+    pk = ann / "pharokka"
+    pk.mkdir(parents=True)
+    (pk / "prodigal-gv.faa").write_text(">uce01_001_CDS_0001\nMAAA\n")
+    assert find_annotation_proteins(ann, "uce01_001") == pk / "prodigal-gv.faa"
+
+
+def test_find_annotation_proteins_phold_fallback(tmp_path: Path):
+    from phageflow.utils.tools import find_annotation_proteins
+    ann = tmp_path / "uce01_001"
+    (ann / "phold").mkdir(parents=True)
+    (ann / "phold" / "uce01_001_aa.fasta").write_text(">x\nMAAA\n")
+    assert find_annotation_proteins(ann, "uce01_001") == ann / "phold" / "uce01_001_aa.fasta"
+
+
+def test_find_annotation_proteins_none_when_empty(tmp_path: Path):
+    from phageflow.utils.tools import find_annotation_proteins
+    ann = tmp_path / "uce01_001"
+    pk = ann / "pharokka"
+    pk.mkdir(parents=True)
+    (pk / "phanotate.faa").write_text("")  # empty → not usable
+    assert find_annotation_proteins(ann, "uce01_001") is None
+
+
+# ── Re-run gating (tsv.summary_is_final) ───────────────────────────────────────
+
+def test_summary_is_final_true_for_real_result(tmp_path: Path):
+    from phageflow.utils.tsv import summary_is_final, write_row_tsv
+    p = tmp_path / "s.tsv"
+    write_row_tsv(p, ["sample_id", "candidate_id", "status"],
+                  {"sample_id": "s", "candidate_id": "c", "status": "ok"})
+    assert summary_is_final(p) is True
+
+
+def test_summary_is_final_false_for_retryable_status(tmp_path: Path):
+    from phageflow.utils.tsv import summary_is_final, write_row_tsv
+    for st in ("missing_tool", "no_db", "error", "no_proteins", "skipped"):
+        p = tmp_path / f"s_{st}.tsv"
+        write_row_tsv(p, ["sample_id", "candidate_id", "status"],
+                      {"sample_id": "s", "candidate_id": "c", "status": st})
+        assert summary_is_final(p) is False, st
+
+
+def test_summary_is_final_false_when_missing(tmp_path: Path):
+    from phageflow.utils.tsv import summary_is_final
+    assert summary_is_final(tmp_path / "nope.tsv") is False
+
+
+def test_summary_is_final_true_when_no_status_column(tmp_path: Path):
+    from phageflow.utils.tsv import summary_is_final, write_row_tsv
+    p = tmp_path / "s.tsv"
+    write_row_tsv(p, ["sample_id", "candidate_id"],
+                  {"sample_id": "s", "candidate_id": "c"})
+    assert summary_is_final(p) is True
+
+
+# ── Therapeutic: a failed/missing taxonomy must not read as a placement ────────
+
+def test_therapeutic_taxonomy_failure_is_unknown_not_pass():
+    from phageflow.modules import therapeutic
+
+    class _TC:
+        enabled = True
+        min_completeness = 90.0
+        temperate_fails = True
+        amr_fails = True
+        virulence_fails = True
+
+    class _Cfg:
+        therapeutic = _TC()
+
+    # taxmyPHAGE crashed: status=error, genus column blank. Must be "unknown",
+    # never "pass", and must not claim the phage is placed.
+    tax = {"status": "error", "genus": "", "species": "", "family": ""}
+    row = therapeutic._score(_Cfg(), "uce01", "uce01_001",
+                             life={"final_call": "lytic"}, res={}, tax=tax,
+                             qual={"completeness": 95.0})
+    assert row["taxonomy_gate"] == "unknown"
+    assert row["genus"] == ""
+
+
+def test_therapeutic_taxonomy_placeholder_genus_not_a_placement():
+    from phageflow.modules import therapeutic
+
+    class _TC:
+        enabled = True
+        min_completeness = 90.0
+        temperate_fails = True
+        amr_fails = True
+        virulence_fails = True
+
+    class _Cfg:
+        therapeutic = _TC()
+
+    # Older aggregate still carrying New_genus as the genus value.
+    tax = {"status": "novel_genus", "genus": "New_genus", "species": "", "family": ""}
+    row = therapeutic._score(_Cfg(), "uce01", "uce01_001",
+                             life={"final_call": "lytic"}, res={}, tax=tax,
+                             qual={"completeness": 95.0})
+    assert row["genus"] == ""
+    assert row["taxonomy_gate"] == "review"
