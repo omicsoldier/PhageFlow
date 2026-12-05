@@ -358,11 +358,11 @@ phageflow quality \
     -o results/
 
 phageflow annotate \
-    --genome results/06_quality/sample/annotation_ready/phages/sample_candidate_001.fasta \
+    --genome results/06_quality/sample/annotation_ready/phages/sample_001.fasta \
     -o results/
 
 phageflow resistance \
-    --candidate-id sample_candidate_001 \
+    --candidate-id sample_001 \
     --sample-id sample \
     -o results/
 ```
@@ -1006,7 +1006,9 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
 │   │   └── {sample}_metadata.tsv           ← topology + genetic_code
 │   ├── 06_quality/{sample}/
 │   │   ├── annotation_ready/phages/
-│   │   │   └── {sample}_candidate_NNN.fasta   ← stable, taxonomy-free ID
+│   │   │   └── {sample}_NNN.fasta             ← short, stable, taxonomy-free ID
+│   │   │                                         (e.g. uce01_001; set sample with
+│   │   │                                          run --sample-id)
 │   │   ├── drafts/
 │   │   └── checkv/
 │   ├── 07_annotation/{sample}/{candidate_id}/

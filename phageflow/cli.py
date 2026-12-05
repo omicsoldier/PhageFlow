@@ -640,6 +640,11 @@ def _sample_id_from_genome_path(genome: str) -> str:
     help="Comma-separated NCBI accessions for host download.",
 )
 @click.option(
+    "--sample-id", "sample_id", default=None,
+    help="Short, meaningful sample ID (e.g. uce01) used as the candidate "
+         "prefix instead of the FASTQ-derived name. Single-sample runs only.",
+)
+@click.option(
     "--from-module",
     default=None,
     type=click.Choice(
@@ -651,7 +656,7 @@ def _sample_id_from_genome_path(genome: str) -> str:
     help="Resume pipeline from this module (skip earlier steps).",
 )
 def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
-            raw_dir, r1_list, r2_list, host_file, accessions, from_module):
+            raw_dir, r1_list, r2_list, host_file, accessions, sample_id, from_module):
     """Run the full pipeline for all samples.
 
     \b
@@ -718,6 +723,19 @@ def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
         )
         sys.exit(1)
 
+    # ── Custom sample ID (single-sample only) ─────────────────────────────────
+    sample_ids = None
+    if sample_id:
+        if len(pairs) != 1:
+            log_error(
+                f"--sample-id sets one ID but {len(pairs)} sample(s) were found. "
+                "Use it only for single-sample runs (one --raw-dir pair or one "
+                "--r1/--r2)."
+            )
+            sys.exit(1)
+        sample_ids = [sample_id]
+        log_info(f"  Sample ID : {sample_id}  (candidates → {sample_id}_001, …)")
+
     # ── Run pipeline ──────────────────────────────────────────────────────────
     from phageflow.modules.runner import run
     results = run(
@@ -727,6 +745,7 @@ def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
         host_file=Path(host_file) if host_file else None,
         accessions=accs,
         from_module=from_module,
+        sample_ids=sample_ids,
     )
     # Non-zero exit when any sample failed, so schedulers (SLURM, CI, make)
     # can detect partial failures.

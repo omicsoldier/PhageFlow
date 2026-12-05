@@ -81,7 +81,7 @@ Coverage validation (read recruitment)
 
 Output layout
   results/06_quality/{sample_id}/
-    annotation_ready/phages/   {sample_id}_candidate_{N:03d}.fasta
+    annotation_ready/phages/   {sample_id}_{N:03d}.fasta        (e.g. uce01_001)
     annotation_ready/proviruses/
     drafts/                    {sample_id}_draft_{N:03d}.fasta
     checkv/                    raw CheckV output
@@ -1032,16 +1032,22 @@ def _write_outputs(
     counters: dict[str, int] = defaultdict(int)
 
     def _next_id(suffix: str) -> str:
-        """Stable, taxonomy-free candidate key: ``{sample}_{suffix}_{NNN}``.
+        """Stable, taxonomy-free candidate key.
 
-        The ID is deliberately decoupled from the (provisional) geNomad family
-        so it never becomes misleading if the classification is revised, and so
-        it stays constant across ``--from-module`` resumes. The geNomad family
-        and the authoritative taxmyPHAGE genus/species are carried as metadata
+        Candidates get the short ``{sample}_{NNN}`` (e.g. ``uce01_001``); drafts
+        keep a ``{sample}_draft_{NNN}`` tag to stay distinguishable. The ID is
+        deliberately decoupled from the (provisional) geNomad family so it never
+        becomes misleading if the classification is revised, and stays constant
+        across ``--from-module`` resumes. The geNomad family and the
+        authoritative taxmyPHAGE genus/species are carried as metadata
         (rename_map.tsv → candidates_manifest.tsv) instead of baked into paths.
+        Use ``run --sample-id`` to set a short, meaningful sample prefix.
         """
         counters[suffix] += 1
-        return f"{sample_id}_{suffix}_{counters[suffix]:03d}"
+        n = counters[suffix]
+        if suffix == "candidate":
+            return f"{sample_id}_{n:03d}"
+        return f"{sample_id}_{suffix}_{n:03d}"
 
     # ── Assign candidate IDs ──────────────────────────────────────────────────
 

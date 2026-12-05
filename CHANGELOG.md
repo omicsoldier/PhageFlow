@@ -26,9 +26,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   one line per resistance/ACR hit) now go through `log_detail` and are hidden at
   NORMAL — the Rich summary panels still list them — so the console no longer
   saturates on candidates with many hits. Warnings and errors always print.
+- **short custom sample IDs**: `run --sample-id uce01` sets a short, meaningful
+  sample prefix (single-sample runs) instead of the long FASTQ-derived name
+  (`1_S1_L001`), keeping console output and file paths compact.
 - **stable, taxonomy-free candidate IDs (breaking)**: candidate identifiers are
-  now `{sample}_candidate_{NNN}` (e.g. `1_S1_L001_candidate_001`) instead of
-  carrying the geNomad family (`Ackermannviridae_candidate_001`). The ID is the
+  now the short `{sample}_{NNN}` (e.g. `uce01_001`; drafts stay
+  `{sample}_draft_{NNN}`) and no longer carry the geNomad family
+  (`Ackermannviridae_candidate_001`). The ID is the
   primary key used as the directory/file stem across every module, so decoupling
   it from the provisional geNomad classification means it never becomes
   misleading if the family is revised and it stays constant across

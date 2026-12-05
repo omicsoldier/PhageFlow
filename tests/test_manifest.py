@@ -28,12 +28,14 @@ def _ann_contig(family: str, completeness: float, length: int) -> dict:
 
 
 def test_candidate_ids_are_stable_and_taxonomy_free(tmp_path: Path):
-    # Two annotation-ready contigs of *different* geNomad families.
+    # Two annotation-ready contigs of *different* geNomad families + one draft.
     contigs = {
         "ctgA": _ann_contig("Ackermannviridae", completeness=100.0, length=157_000),
         "ctgB": _ann_contig("Drexlerviridae",   completeness=95.0,  length=48_000),
+        "ctgC": {**_ann_contig("Phage", completeness=30.0, length=9_000),
+                 "tier": quality._TIER_LQ_DRAFT},
     }
-    seqs = {"ctgA": "ACGT" * 10, "ctgB": "TTGG" * 10}
+    seqs = {"ctgA": "ACGT" * 10, "ctgB": "TTGG" * 10, "ctgC": "AATT" * 10}
     phages = tmp_path / "phages"; phages.mkdir()
     prov   = tmp_path / "prov";   prov.mkdir()
     drafts = tmp_path / "drafts"; drafts.mkdir()
@@ -41,19 +43,22 @@ def test_candidate_ids_are_stable_and_taxonomy_free(tmp_path: Path):
 
     quality._write_outputs(contigs, seqs, phages, prov, drafts, rpt, sample_id="S1")
 
-    # IDs carry the sample, not the family, and are ordered best-first.
-    assert contigs["ctgA"]["candidate_id"] == "S1_candidate_001"
-    assert contigs["ctgB"]["candidate_id"] == "S1_candidate_002"
+    # Short IDs carry the sample, not the family, and are ordered best-first.
+    assert contigs["ctgA"]["candidate_id"] == "S1_001"
+    assert contigs["ctgB"]["candidate_id"] == "S1_002"
     assert {p.name for p in phages.glob("*.fasta")} == {
-        "S1_candidate_001.fasta", "S1_candidate_002.fasta",
+        "S1_001.fasta", "S1_002.fasta",
     }
+    # Drafts keep a distinguishing tag and number independently of candidates.
+    assert contigs["ctgC"]["candidate_id"] == "S1_draft_001"
+    assert {p.name for p in drafts.glob("*.fasta")} == {"S1_draft_001.fasta"}
     # geNomad family is preserved in its own rename_map.tsv column (not just
     # incidentally present via naming_level).
     import csv as _csv
     with open(rpt / "rename_map.tsv", newline="") as fh:
         by_cid = {r["candidate_id"]: r for r in _csv.DictReader(fh, delimiter="\t")}
-    assert by_cid["S1_candidate_001"]["genomad_family"] == "Ackermannviridae"
-    assert by_cid["S1_candidate_002"]["genomad_family"] == "Drexlerviridae"
+    assert by_cid["S1_001"]["genomad_family"] == "Ackermannviridae"
+    assert by_cid["S1_002"]["genomad_family"] == "Drexlerviridae"
 
 
 def test_label_precedence_and_source():

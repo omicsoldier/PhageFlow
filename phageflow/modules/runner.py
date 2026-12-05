@@ -73,6 +73,7 @@ def run(
     host_file:   Optional[Path]      = None,
     accessions:  Optional[list[str]] = None,
     from_module: Optional[str]       = None,
+    sample_ids:  Optional[list[str]] = None,
 ) -> dict[str, str]:
     """Execute the full pipeline for every (r1, r2) pair.
 
@@ -84,6 +85,8 @@ def run(
     host_file   : passed to host-removal (local FASTA reference)
     accessions  : passed to host-removal (NCBI accessions to download)
     from_module : resume from this module, skipping earlier ones
+    sample_ids  : explicit sample IDs (one per pair, same order), overriding
+                  the filename-derived IDs; used by ``run --sample-id``
 
     Returns
     -------
@@ -124,7 +127,14 @@ def run(
 
     # Two R1 files that infer to the same sample ID would silently overwrite
     # each other's outputs — refuse to start instead.
-    ids = [_infer_sample_id(r1) for r1, _ in pairs]
+    if sample_ids is not None:
+        if len(sample_ids) != len(pairs):
+            raise ValueError(
+                f"sample_ids ({len(sample_ids)}) must match pairs ({len(pairs)})"
+            )
+        ids = list(sample_ids)
+    else:
+        ids = [_infer_sample_id(r1) for r1, _ in pairs]
     dupes = sorted(sid for sid, n in Counter(ids).items() if n > 1)
     if dupes:
         raise ValueError(
