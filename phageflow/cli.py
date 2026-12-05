@@ -1220,15 +1220,47 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
 
     def _dl_dbapis():
         import urllib.request
+
+        from phageflow.utils.tools import safe_extract_zip
         log_info("  dbAPIS anti-defense HMM profiles (~30 MB)")
         db_dir = out / "dbapis"
         db_dir.mkdir(parents=True, exist_ok=True)
-        hmm_path = db_dir / "dbAPIS.hmm"
-        url = "https://bcb.unl.edu/dbAPIS/downloads/dbAPIS.hmm"
-        log_info(f"  Downloading from {url}")
-        urllib.request.urlretrieve(url, hmm_path)
-        if hmm_path.stat().st_size == 0:
-            raise RuntimeError(f"downloaded an empty file from {url}")
+        # The HMMs are distributed on GitHub as a zip (dbAPIS.hmm.zip). The old
+        # bcb.unl.edu/dbAPIS/downloads/dbAPIS.hmm location now serves an HTML
+        # page, which silently became a 30 KB "dbAPIS.hmm" that hmmsearch then
+        # rejected with "Format tag is '<!DOCTYPE'". The GitHub raw copy is
+        # versioned and reliable; the content checks below reject a bad download
+        # (HTML, truncated) up front instead of at Module 11 run time.
+        base = "https://raw.githubusercontent.com/azureycy/dbAPIS/main/data_download"
+        zip_url  = f"{base}/dbAPIS.hmm.zip"
+        zip_path = db_dir / "dbAPIS.hmm.zip"
+        log_info(f"  Downloading from {zip_url}")
+        urllib.request.urlretrieve(zip_url, zip_path)
+        with open(zip_path, "rb") as fh:          # ZIP magic, not an HTML page
+            if fh.read(2) != b"PK":
+                zip_path.unlink(missing_ok=True)
+                raise RuntimeError(f"{zip_url} did not return a zip archive "
+                                   "(the dbAPIS download location may have moved)")
+        safe_extract_zip(zip_path, db_dir)
+        zip_path.unlink(missing_ok=True)
+
+        hmm_candidates = ([db_dir / "dbAPIS.hmm"] if (db_dir / "dbAPIS.hmm").exists()
+                          else sorted(db_dir.rglob("*.hmm")))
+        if not hmm_candidates:
+            raise RuntimeError("no .hmm file found inside dbAPIS.hmm.zip")
+        hmm_path = hmm_candidates[0]
+        with open(hmm_path, "rb") as fh:          # HMMER3 files start with "HMMER"
+            if not fh.read(5).startswith(b"HMMER"):
+                raise RuntimeError(f"{hmm_path.name} is not an HMMER profile database")
+
+        # Best-effort family → anti-defense-system metadata (richer Module 11
+        # reporting); its absence only means hits are reported by family name.
+        try:
+            urllib.request.urlretrieve(f"{base}/family_member_infor.tsv",
+                                       db_dir / "family_member_infor.tsv")
+        except Exception:  # noqa: BLE001 — optional
+            pass
+
         section_paths.setdefault("counterdefense", {})["db"] = str(hmm_path)
         log_ok(f"  dbAPIS → {hmm_path}")
 

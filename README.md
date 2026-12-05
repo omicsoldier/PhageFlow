@@ -264,7 +264,7 @@ phageflow download-databases --kraken2 -o ~/phageflow_databases
 | `--phold` | Phold | ~18 GB | Phold install |
 | `--kraken2` | Kraken2 standard-16GB | ~16 GB | AWS genome-idx |
 | `--taxmyphage` | taxmyPHAGE ICTV DB (Module 10) | ~2–6 GB | `taxmyphage install` |
-| `--dbapis` | dbAPIS anti-defense HMMs (Module 11) | ~30 MB | bcb.unl.edu/dbAPIS |
+| `--dbapis` | dbAPIS anti-defense HMMs (Module 11) | ~30 MB | GitHub (azureycy/dbAPIS) |
 | `--phastyle` | PhaStyle repo + ProkBERT model (Module 09) | ~100 MB | GitHub + Hugging Face |
 | `--all` | All of the above | ~50 GB | — |
 
