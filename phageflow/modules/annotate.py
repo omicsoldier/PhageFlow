@@ -305,8 +305,7 @@ def _parse_genetic_code_from_fasta(genome: Path, default: int = 11) -> int:
     with open(genome) as f:
         for line in f:
             if line.startswith(">"):
-                import re as _re
-                m = _re.search(r"\[genetic_code=(\d+)\]", line)
+                m = re.search(r"\[genetic_code=(\d+)\]", line)
                 if m:
                     try:
                         return int(m.group(1))
@@ -802,15 +801,26 @@ def _parse_phold_per_cds(
     }
 
 def _count_noncds_gbk(gbk_path: Path) -> dict[str, int]:
-    """Count non-CDS feature lines in a GBK file by feature type keyword."""
+    """Count non-CDS feature lines in a GBK file by feature type keyword.
+
+    GBK feature lines are indented and begin with the feature-type keyword
+    (e.g. ``     tRNA            123..456``), so a single streaming pass that
+    matches the first whitespace-delimited token is equivalent to — and cheaper
+    than — scanning the whole file once per keyword, and avoids loading it all
+    into memory.
+    """
+    wanted = ("tRNA", "tmRNA", "repeat_region", "misc_feature")
+    counts: dict[str, int] = {k: 0 for k in wanted}
     if not gbk_path or not gbk_path.exists():
         return {}
-    counts: dict[str, int] = {}
-    text = gbk_path.read_text(errors="replace")
-    for feat_type in ("tRNA", "tmRNA", "repeat_region", "misc_feature"):
-        counts[feat_type] = len(
-            re.findall(rf"^\s+{feat_type}\s", text, re.MULTILINE)
-        )
+    wset = set(wanted)
+    with open(gbk_path, errors="replace") as fh:
+        for line in fh:
+            if not line[:1].isspace():   # feature lines are indented
+                continue
+            tok = line.split(None, 1)
+            if tok and tok[0] in wset:
+                counts[tok[0]] += 1
     return counts
 
 def _validate_noncds_in_phold(

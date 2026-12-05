@@ -33,6 +33,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   pipeline already propagated geNomad's per-contig prediction, so only the
   documentation/log wording changed — no behaviour change.
 
+### Performance
+- `annotate._count_noncds_gbk`: replaced four full-text `re.findall(...,
+  MULTILINE)` scans + a whole-file `read_text()` with a single streaming pass
+  that matches the first whitespace-delimited token of each indented line.
+  Same counts, one pass instead of four, and no longer loads the whole GenBank
+  file into memory. Added a direct regression test. (The compute-bound stages —
+  geNomad, CheckV, SPAdes, Pharokka/Phold and the all-vs-all `blastn` — were
+  already threaded via `--threads`/`-num_threads`, so this is the main
+  remaining Python-level hot spot.)
+
 ### Removed
 - Dead code: unused `Config.logs()` method and the unused `warnings` parameter /
   `active_warnings` list in `counterdefense._print_panel` (the module emits no
