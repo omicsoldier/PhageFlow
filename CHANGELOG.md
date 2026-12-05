@@ -5,7 +5,45 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **stable, taxonomy-free candidate IDs (breaking)**: candidate identifiers are
+  now `{sample}_candidate_{NNN}` (e.g. `1_S1_L001_candidate_001`) instead of
+  carrying the geNomad family (`Ackermannviridae_candidate_001`). The ID is the
+  primary key used as the directory/file stem across every module, so decoupling
+  it from the provisional geNomad classification means it never becomes
+  misleading if the family is revised and it stays constant across
+  `--from-module` resumes. The geNomad family still drives the biological
+  co-binning in Module 06 and is preserved as a `genomad_family` column in
+  `rename_map.tsv`. **Migration**: results produced before this change keep their
+  old names; re-run from `quality` (`--from-module quality --force`) to adopt the
+  new scheme, or keep the old results as-is.
+
 ### Added
+- **run-level candidates manifest (`reports/candidates_manifest.tsv`)**: a new
+  final synthesis step joins each candidate's stable ID with its geNomad family
+  (Module 05/06), authoritative taxmyPHAGE genus/species (Module 10), lifestyle
+  (Module 09) and therapeutic verdict (Module 14). The candidate's name
+  **evolves and is tracked**: a `provisional_name` from geNomad alone
+  (`Ackermannviridae phage …`) and a final `display_name` upgraded to the
+  taxmyPHAGE rank when available (`Taipeivirus sp. …`), with `name_source`
+  (taxmyphage_genus > taxmyphage_family > genomad_family > unclassified) and a
+  `name_changed` flag. Read-only and never fatal — columns for skipped/absent
+  modules are left blank.
+- **`phageflow manifest` command**: (re)builds the manifest from existing module
+  reports for one sample (`--sample-id`) or all samples. Convenient when testing
+  modules individually — refresh the manifest after any module without re-running
+  the whole pipeline.
+- **optional databases wired into `download-databases`**: the setup command now
+  fetches the **taxmyPHAGE** ICTV database (Module 10, `--taxmyphage`), the
+  **dbAPIS** anti-defense HMM profiles (Module 11, `--dbapis`) and the
+  **PhaBOX2** database for PhaTYP lifestyle (Module 09, `--phabox2`), writing each
+  into its own config section (`taxonomy.db`, `counterdefense.db`,
+  `lifestyle.phatyp_db`). `--all` now covers taxmyPHAGE and dbAPIS (their tools
+  ship in `environment.yml`); `--phabox2` stays opt-in because PhaBOX2 is an
+  external tool. The same three databases now also resolve from `$PHAGEFLOW_DB`
+  (sub-dirs `taxmyphage_db/`, `dbapis/dbAPIS.hmm`, `phabox_db_v2_2/`) when a
+  config file does not set them, so a bioconda install configured only with
+  `$PHAGEFLOW_DB` finds every database. Explicit config paths still win.
 - **consensus viral identification (Module 05, optional)**: geNomad calls can now
   be cross-checked against **VirSorter2** (Guo et al. 2021, *Microbiome* 9:37), an
   orthogonal random-forest classifier, to assign a per-contig `viral_confidence`

@@ -82,8 +82,11 @@ def test_relative_and_absolute_db_paths(tmp_path):
 
 def _make_env_db(root: Path) -> Path:
     (root / "checkv_db" / "checkv-db-v1.6").mkdir(parents=True)
-    for d in ("genomad_db", "pharokka_db", "phold_db", "k2_db"):
-        (root / d).mkdir()
+    for d in ("genomad_db", "pharokka_db", "phold_db", "k2_db", "taxmyphage_db",
+              "phabox_db_v2_2"):
+        (root / d).mkdir(parents=True)
+    (root / "dbapis").mkdir(parents=True)
+    (root / "dbapis" / "dbAPIS.hmm").write_text("")
     return root
 
 
@@ -95,6 +98,26 @@ def test_env_db_overrides_bundled_defaults(tmp_path, monkeypatch):
     assert cfg.databases.kraken2 == db / "k2_db"
     # newest versioned CheckV directory is picked up
     assert cfg.databases.checkv == db / "checkv_db" / "checkv-db-v1.6"
+
+
+def test_env_db_resolves_optional_module_databases(tmp_path, monkeypatch):
+    db = _make_env_db(tmp_path / "dbs")
+    monkeypatch.setenv("PHAGEFLOW_DB", str(db))
+    cfg = load_config(BUNDLED, workdir=tmp_path, is_bundled=True)
+    assert cfg.taxonomy.db == db / "taxmyphage_db"
+    assert cfg.counterdefense.db == db / "dbapis" / "dbAPIS.hmm"
+    assert cfg.lifestyle.phatyp_db == db / "phabox_db_v2_2"
+
+
+def test_explicit_section_db_beats_env_db(tmp_path, monkeypatch):
+    db = _make_env_db(tmp_path / "dbs")
+    monkeypatch.setenv("PHAGEFLOW_DB", str(db))
+    p = tmp_path / "c.yaml"
+    p.write_text("taxonomy:\n  db: /custom/taxmyphage\n")
+    cfg = load_config(p, workdir=tmp_path)
+    assert cfg.taxonomy.db == Path("/custom/taxmyphage")
+    # a section the file omits still falls back to PHAGEFLOW_DB
+    assert cfg.counterdefense.db == db / "dbapis" / "dbAPIS.hmm"
 
 
 def test_explicit_config_beats_env_db(tmp_path, monkeypatch):

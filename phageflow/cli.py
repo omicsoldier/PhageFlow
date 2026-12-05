@@ -748,7 +748,7 @@ def cmd_config(output):
 @click.option("--sample-id", default=None,
               help="Sample identifier.")
 @click.option("--candidate-id", required=True,
-              help="Candidate ID (stem of annotation_ready FASTA, e.g. Caudoviricetes_candidate_001).")
+              help="Candidate ID (stem of annotation_ready FASTA, e.g. SAMPLE_candidate_001).")
 def cmd_resistance(config, workdir, output_dir, reports_dir, threads, force, project,
                    sample_id, candidate_id):
     """AMR, virulence, anti-CRISPR and defense element screening."""
@@ -771,6 +771,51 @@ def cmd_resistance(config, workdir, output_dir, reports_dir, threads, force, pro
             sid = candidate_id  # legacy layout: results/07_annotation/{candidate}/
     from phageflow.modules.resistance import run
     run(cfg, sample_id=sid, candidate_id=candidate_id, force=force)
+
+
+# ---------------------------------------------------------------------------
+# manifest
+# ---------------------------------------------------------------------------
+@cli.command("manifest")
+@common_options
+@click.option("--sample-id", default=None,
+              help="Sample to build the manifest for (all samples when omitted).")
+def cmd_manifest(config, workdir, output_dir, reports_dir, threads, force, project,
+                 sample_id):
+    """(Re)build reports/candidates_manifest.tsv from existing module reports.
+
+    \b
+    Handy when testing modules individually: run it any time after Module 06 to
+    refresh the run-level manifest with whatever taxonomy / lifestyle /
+    therapeutic results exist so far. Read-only over the module reports.
+    """
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    from phageflow.modules.manifest import build as build_manifest
+
+    phages_root = cfg.results("06_quality")
+    if sample_id:
+        samples = [sample_id]
+    else:
+        samples = sorted(
+            p.name for p in phages_root.glob("*")
+            if (p / "annotation_ready" / "phages").is_dir()
+        )
+    if not samples:
+        log_warn(f"No annotation_ready candidates found under {phages_root}")
+        return
+
+    built = 0
+    for sid in samples:
+        cands = sorted(
+            (phages_root / sid / "annotation_ready" / "phages").glob("*.fasta")
+        )
+        if not cands:
+            log_warn(f"  [{sid}] no candidates — skipping")
+            continue
+        build_manifest(cfg, sample_id=sid, candidates=cands)
+        built += 1
+    if built:
+        log_ok(f"Manifest → {cfg.reports_dir / 'candidates_manifest.tsv'}")
 
 
 # ---------------------------------------------------------------------------
@@ -949,9 +994,18 @@ def cmd_compare(config, workdir, output_dir, reports_dir, threads, force, projec
 @click.option("--phold",    is_flag=True, default=False, help="Download Phold database.")
 @click.option("--kraken2",  is_flag=True, default=False,
               help="Download Kraken2 standard-16GB database (~16 GB).")
+@click.option("--taxmyphage", is_flag=True, default=False,
+              help="Download taxmyPHAGE ICTV database (Module 10).")
+@click.option("--dbapis",   is_flag=True, default=False,
+              help="Download dbAPIS anti-defense HMM profiles (Module 11).")
+@click.option("--phabox2",  is_flag=True, default=False,
+              help="Download PhaBOX2 database for PhaTYP lifestyle (Module 09); "
+                   "requires the `phabox2` tool installed separately.")
 @click.option("--all",      "all_dbs", is_flag=True, default=False,
-              help="Download all databases (recommended for first-time setup).")
-def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2, all_dbs):
+              help="Download all core + bundled-tool databases (recommended for "
+                   "first-time setup). Excludes --phabox2 (needs an external tool).")
+def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2,
+                           taxmyphage, dbapis, phabox2, all_dbs):
     """Download PhageFlow databases and write config to ~/.config/phageflow/config.yaml.
 
     \b
@@ -961,16 +1015,30 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
     \b
     Example (individual):
       phageflow download-databases --checkv --genomad -o ~/phageflow_databases
+
+    \b
+    Example (optional PhaTYP lifestyle DB; needs the phabox2 tool separately):
+      phageflow download-databases --phabox2 -o ~/phageflow_databases
+
+    \b
+    --all covers the core DBs plus taxmyPHAGE (Module 10) and dbAPIS (Module 11),
+    whose tools ship in environment.yml. PhaBOX2 (--phabox2) is excluded from
+    --all because it depends on an external tool that is not a PhageFlow
+    dependency.
     """
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
     dbs_to_download = []
-    if all_dbs or checkv:   dbs_to_download.append("checkv")
-    if all_dbs or genomad:  dbs_to_download.append("genomad")
-    if all_dbs or pharokka: dbs_to_download.append("pharokka")
-    if all_dbs or phold:    dbs_to_download.append("phold")
-    if all_dbs or kraken2:  dbs_to_download.append("kraken2")
+    if all_dbs or checkv:     dbs_to_download.append("checkv")
+    if all_dbs or genomad:    dbs_to_download.append("genomad")
+    if all_dbs or pharokka:   dbs_to_download.append("pharokka")
+    if all_dbs or phold:      dbs_to_download.append("phold")
+    if all_dbs or kraken2:    dbs_to_download.append("kraken2")
+    if all_dbs or taxmyphage: dbs_to_download.append("taxmyphage")
+    if all_dbs or dbapis:     dbs_to_download.append("dbapis")
+    # PhaBOX2 depends on an external tool, so it is opt-in only (not in --all).
+    if phabox2:               dbs_to_download.append("phabox2")
 
     if not dbs_to_download:
         log_warn("No databases selected. Use --all or specify individual databases.")
@@ -978,7 +1046,8 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
 
     log_step(f"Downloading {len(dbs_to_download)} database(s) to {out}")
 
-    db_paths = {}
+    db_paths = {}           # top-level ``databases:`` block
+    section_paths = {}      # module-scoped sections (taxonomy / counterdefense / lifestyle)
 
     if "checkv" in dbs_to_download:
         log_info("  [1] CheckV database (~2 GB)")
@@ -1059,6 +1128,46 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
         db_paths["kraken2"] = str(db_dir)
         log_ok(f"  Kraken2 → {db_paths['kraken2']}")
 
+    if "taxmyphage" in dbs_to_download:
+        log_info("  [6] taxmyPHAGE ICTV database (~2-6 GB)")
+        db_dir = out / "taxmyphage_db"
+        db_dir.mkdir(parents=True, exist_ok=True)
+        # `-db` makes taxmyPHAGE both install into and later read from this dir
+        # (phageflow passes the same path to `taxmyphage run -db`).
+        subprocess.run(["taxmyphage", "install", "-db", str(db_dir)], check=True)
+        section_paths.setdefault("taxonomy", {})["db"] = str(db_dir)
+        log_ok(f"  taxmyPHAGE → {db_dir}")
+
+    if "dbapis" in dbs_to_download:
+        import urllib.request
+        log_info("  [7] dbAPIS anti-defense HMM profiles (~30 MB)")
+        db_dir = out / "dbapis"
+        db_dir.mkdir(parents=True, exist_ok=True)
+        hmm_path = db_dir / "dbAPIS.hmm"
+        url = "https://bcb.unl.edu/dbAPIS/downloads/dbAPIS.hmm"
+        log_info(f"  Downloading from {url}")
+        urllib.request.urlretrieve(url, hmm_path)
+        section_paths.setdefault("counterdefense", {})["db"] = str(hmm_path)
+        log_ok(f"  dbAPIS → {hmm_path}")
+
+    if "phabox2" in dbs_to_download:
+        import urllib.request
+        from phageflow.utils.tools import safe_extract_zip
+        log_info("  [8] PhaBOX2 database for PhaTYP (~2 GB)")
+        zip_url = ("https://github.com/KennthShang/PhaBOX/releases/download/"
+                   "v2/phabox_db_v2_2.zip")
+        zip_path = out / "phabox_db_v2_2.zip"
+        log_info(f"  Downloading from {zip_url}")
+        urllib.request.urlretrieve(zip_url, zip_path)
+        log_info("  Extracting PhaBOX2 database...")
+        safe_extract_zip(zip_path, out)
+        zip_path.unlink()
+        db_dir = out / "phabox_db_v2_2"
+        section_paths.setdefault("lifestyle", {})["phatyp_db"] = str(db_dir)
+        log_ok(f"  PhaBOX2 DB → {db_dir}")
+        log_warn("  PhaTYP also needs the `phabox2` tool — install it separately "
+                 "(e.g. `mamba create -n phabox2 -c bioconda -c conda-forge phabox`).")
+
     # Write user config
     user_cfg_dir = Path.home() / ".config" / "phageflow"
     user_cfg_dir.mkdir(parents=True, exist_ok=True)
@@ -1074,6 +1183,13 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
     existing.setdefault("databases", {})
     for db, path_str in db_paths.items():
         existing["databases"][db] = path_str
+
+    # Module-scoped databases live under their own config sections, not under
+    # the top-level ``databases:`` block.
+    for section, kv in section_paths.items():
+        existing.setdefault(section, {})
+        for key, path_str in kv.items():
+            existing[section][key] = path_str
 
     import yaml
     with open(user_cfg, "w") as f:

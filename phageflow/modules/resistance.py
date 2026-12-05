@@ -108,7 +108,7 @@ def run(
 
     Parameters
     ----------
-    candidate_id : stem of the candidate FASTA (e.g. Ackermannviridae_candidate_001)
+    candidate_id : stem of the candidate FASTA (e.g. {sample}_candidate_001)
 
     Returns
     -------
