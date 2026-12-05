@@ -53,16 +53,19 @@ def test_candidate_ids_are_stable_and_taxonomy_free(tmp_path: Path):
     assert "Ackermannviridae" in text
 
 
-def test_display_name_prefers_genus_then_family():
-    f = manifest._display_name
+def test_label_precedence_and_source():
+    f = manifest._label
     assert f("S1_candidate_001", "Taipeivirus", "Ackermannviridae", "Ackermannviridae") \
-        == "Taipeivirus sp. S1_candidate_001"
-    # no genus → fall back to family (taxmyPHAGE, else geNomad)
-    assert f("S1_candidate_002", "", "", "Drexlerviridae") \
-        == "Drexlerviridae phage S1_candidate_002"
+        == ("Taipeivirus sp. S1_candidate_001", "taxmyphage_genus")
+    # no genus, taxmyPHAGE family present
+    assert f("S1_candidate_002", "", "Ackermannviridae", "Ackermannviridae") \
+        == ("Ackermannviridae phage S1_candidate_002", "taxmyphage_family")
+    # only geNomad family (taxmyPHAGE not run)
+    assert f("S1_candidate_003", "", "", "Drexlerviridae") \
+        == ("Drexlerviridae phage S1_candidate_003", "genomad_family")
     # nothing resolved
-    assert f("S1_candidate_003", "", "", "Unknown") \
-        == "unclassified phage S1_candidate_003"
+    assert f("S1_candidate_004", "", "", "Unknown") \
+        == ("unclassified phage S1_candidate_004", "unclassified")
 
 
 def _write_tsv(path: Path, header: list[str], row: list[str]) -> None:
@@ -109,7 +112,11 @@ def test_manifest_build_joins_quality_and_taxonomy(tmp_path: Path):
     assert len(rows) == 1
     r = rows[0]
     assert r["candidate_id"] == cid
+    # name evolution is tracked: geNomad family → taxmyPHAGE genus
+    assert r["provisional_name"] == "Ackermannviridae phage S1_candidate_001"
     assert r["display_name"] == "Taipeivirus sp. S1_candidate_001"
+    assert r["name_source"] == "taxmyphage_genus"
+    assert r["name_changed"] == "YES"
     assert r["genomad_family"] == "Ackermannviridae"
     assert r["taxmyphage_genus"] == "Taipeivirus"
     assert r["length_bp"] == "157511"

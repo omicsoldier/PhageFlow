@@ -22,10 +22,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - **run-level candidates manifest (`reports/candidates_manifest.tsv`)**: a new
   final synthesis step joins each candidate's stable ID with its geNomad family
   (Module 05/06), authoritative taxmyPHAGE genus/species (Module 10), lifestyle
-  (Module 09) and therapeutic verdict (Module 14), and derives a provisional
-  `display_name` for deposition (genus > family > unclassified, e.g.
-  `Taipeivirus sp. 1_S1_L001_candidate_001`). Read-only and never fatal — columns
-  for skipped/absent modules are simply left blank.
+  (Module 09) and therapeutic verdict (Module 14). The candidate's name
+  **evolves and is tracked**: a `provisional_name` from geNomad alone
+  (`Ackermannviridae phage …`) and a final `display_name` upgraded to the
+  taxmyPHAGE rank when available (`Taipeivirus sp. …`), with `name_source`
+  (taxmyphage_genus > taxmyphage_family > genomad_family > unclassified) and a
+  `name_changed` flag. Read-only and never fatal — columns for skipped/absent
+  modules are left blank.
+- **`phageflow manifest` command**: (re)builds the manifest from existing module
+  reports for one sample (`--sample-id`) or all samples. Convenient when testing
+  modules individually — refresh the manifest after any module without re-running
+  the whole pipeline.
 - **optional databases wired into `download-databases`**: the setup command now
   fetches the **taxmyPHAGE** ICTV database (Module 10, `--taxmyphage`), the
   **dbAPIS** anti-defense HMM profiles (Module 11, `--dbapis`) and the

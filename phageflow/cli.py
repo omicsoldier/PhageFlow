@@ -774,6 +774,51 @@ def cmd_resistance(config, workdir, output_dir, reports_dir, threads, force, pro
 
 
 # ---------------------------------------------------------------------------
+# manifest
+# ---------------------------------------------------------------------------
+@cli.command("manifest")
+@common_options
+@click.option("--sample-id", default=None,
+              help="Sample to build the manifest for (all samples when omitted).")
+def cmd_manifest(config, workdir, output_dir, reports_dir, threads, force, project,
+                 sample_id):
+    """(Re)build reports/candidates_manifest.tsv from existing module reports.
+
+    \b
+    Handy when testing modules individually: run it any time after Module 06 to
+    refresh the run-level manifest with whatever taxonomy / lifestyle /
+    therapeutic results exist so far. Read-only over the module reports.
+    """
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    from phageflow.modules.manifest import build as build_manifest
+
+    phages_root = cfg.results("06_quality")
+    if sample_id:
+        samples = [sample_id]
+    else:
+        samples = sorted(
+            p.name for p in phages_root.glob("*")
+            if (p / "annotation_ready" / "phages").is_dir()
+        )
+    if not samples:
+        log_warn(f"No annotation_ready candidates found under {phages_root}")
+        return
+
+    built = 0
+    for sid in samples:
+        cands = sorted(
+            (phages_root / sid / "annotation_ready" / "phages").glob("*.fasta")
+        )
+        if not cands:
+            log_warn(f"  [{sid}] no candidates — skipping")
+            continue
+        build_manifest(cfg, sample_id=sid, candidates=cands)
+        built += 1
+    if built:
+        log_ok(f"Manifest → {cfg.reports_dir / 'candidates_manifest.tsv'}")
+
+
+# ---------------------------------------------------------------------------
 # lifestyle
 # ---------------------------------------------------------------------------
 @cli.command("lifestyle")

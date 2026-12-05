@@ -25,7 +25,8 @@ from phageflow.utils.tsv import upsert_aggregate
 MANIFEST_NAME = "candidates_manifest.tsv"
 
 _HEADERS = [
-    "sample_id", "candidate_id", "display_name",
+    "sample_id", "candidate_id",
+    "provisional_name", "display_name", "name_source", "name_changed",
     "length_bp", "completeness_pct", "topology", "checkv_quality", "tier",
     "genomad_family",
     "taxmyphage_family", "taxmyphage_genus", "taxmyphage_species", "taxonomy_status",
@@ -58,11 +59,20 @@ def build(cfg: Config, sample_id: str, candidates: list[Path]) -> Path | None:
         tax_genus      = (tax.get("genus")   or "").strip()
         tax_species    = (tax.get("species") or "").strip()
 
+        # Name evolution, tracked: the provisional label is what Module 05/06
+        # geNomad alone can say; the final display_name upgrades to the
+        # authoritative taxmyPHAGE rank (Module 10) when available. Both are
+        # recorded, with the rank the final name came from and whether it moved.
+        provisional, _ = _label(candidate_id, "", "", genomad_family)
+        display, source = _label(candidate_id, tax_genus, tax_family, genomad_family)
+
         row = {
             "sample_id":          sample_id,
             "candidate_id":       candidate_id,
-            "display_name":       _display_name(candidate_id, tax_genus,
-                                                tax_family, genomad_family),
+            "provisional_name":   provisional,
+            "display_name":       display,
+            "name_source":        source,
+            "name_changed":       "YES" if display != provisional else "NO",
             "length_bp":          (meta.get("contig_length") or "").strip(),
             "completeness_pct":   (meta.get("completeness") or "").strip(),
             "topology":           (meta.get("topology") or "").strip(),
@@ -91,20 +101,21 @@ _TAXONOMY    = "10_taxonomy"
 _THERAPEUTIC = "14_therapeutic"
 
 
-def _display_name(candidate_id: str, genus: str, tax_family: str,
-                  genomad_family: str) -> str:
-    """Provisional deposition label from the best available rank.
+def _label(candidate_id: str, tax_genus: str, tax_family: str,
+           genomad_family: str) -> tuple[str, str]:
+    """Return ``(deposition_label, source_rank)`` from the best available rank.
 
-    genus (taxmyPHAGE) > family (taxmyPHAGE, else geNomad) > unclassified.
+    Precedence: taxmyPHAGE genus > taxmyPHAGE family > geNomad family >
+    unclassified. ``source_rank`` names which one supplied the label, so the
+    geNomad → taxmyPHAGE evolution stays traceable in the manifest.
     """
-    family = tax_family or genomad_family
-    if genus:
-        label = f"{genus} sp."
-    elif family and family != "Unknown":
-        label = f"{family} phage"
-    else:
-        label = "unclassified phage"
-    return f"{label} {candidate_id}"
+    if tax_genus:
+        return f"{tax_genus} sp. {candidate_id}", "taxmyphage_genus"
+    if tax_family and tax_family != "Unknown":
+        return f"{tax_family} phage {candidate_id}", "taxmyphage_family"
+    if genomad_family and genomad_family != "Unknown":
+        return f"{genomad_family} phage {candidate_id}", "genomad_family"
+    return f"unclassified phage {candidate_id}", "unclassified"
 
 
 def _summary(cfg: Config, step: str, sample_id: str, candidate_id: str,
