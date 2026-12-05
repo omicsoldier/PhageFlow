@@ -450,57 +450,60 @@ def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force)
 
     phold_log = rpt_dir / f"{candidate_id}_phold.log"
 
-    def _phold_failed_on_gpu() -> bool:
-        """Detect a Foldseek GPU failure in the phold log (no physical GPU,
-        CUDA driver missing, etc.). The 3Di/db steps succeed; only the
-        'foldseek search ... --gpu 1' call returns non-zero."""
+    def _phold_reported_no_hits() -> bool:
+        """True when Phold exited because Foldseek found no structural hits
+        (very small or highly divergent genomes), rather than because of an
+        environment failure such as a missing GPU."""
         if not phold_log.exists():
             return False
         try:
-            txt = phold_log.read_text(errors="replace")
+            txt = phold_log.read_text(errors="replace").lower()
         except Exception:
             return False
-        return "--gpu 1" in txt and "Error calling foldseek search" in txt
+        return "no hits whatsoever" in txt or "no cds" in txt
+
+    def _fallback_to_pharokka_gbk() -> None:
+        """Use the Pharokka GBK as the canonical annotation output so the
+        pipeline degrades to Pharokka-only annotation instead of leaving a
+        hole for Phynteny, plotting and the downstream modules."""
+        import shutil as _sh
+        if input_gbk.exists() and not gbk_out.exists():
+            gbk_out.parent.mkdir(parents=True, exist_ok=True)
+            _sh.copy2(input_gbk, gbk_out)
 
     try:
         run_silent(cmd, log_file=phold_log)
         log_ok("  [Phold] OK")
-    except Exception:
-        # If we ran with GPU and Foldseek's GPU search failed, retry once on CPU.
-        # Many cluster compute nodes lack a physical GPU even when foldseek has
-        # GPU support compiled in; CPU search produces identical annotations.
-        if use_gpu and _phold_failed_on_gpu():
-            log_warn("  [Phold] GPU search failed — retrying with --cpu")
+        return
+    except Exception as exc:
+        err = exc
+        # Foldseek GPU search is the most common failure on hosts without a
+        # usable GPU (missing CUDA driver, no physical device) even when the
+        # GPU structure DB is present. CPU search yields identical annotations,
+        # so retry once on CPU whenever the genome was run with --foldseek_gpu.
+        if use_gpu:
+            log_warn("  [Phold] GPU run failed — retrying with --cpu")
             cmd_cpu = ["--cpu" if c == "--foldseek_gpu" else c for c in cmd]
             try:
                 run_silent(cmd_cpu, log_file=phold_log)
                 log_ok("  [Phold] OK (CPU fallback)")
                 return
-            except Exception as e2:
-                log_warn(f"  [Phold] CPU fallback also failed: {e2}")
-                e = e2  # fall through to Pharokka-GBK handling below
-        # Phold exits 1 when Foldseek finds no structural hits (very small/divergent genomes).
-        # Fall back to Pharokka GBK as the canonical output.
-        no_hits = False
-        if phold_log.exists():
-            try:
-                log_text = phold_log.read_text(errors="replace")
-                no_hits = "no hits whatsoever" in log_text or "no CDS" in log_text.lower()
-            except Exception:
-                pass
-        if no_hits:
+            except Exception as exc2:
+                err = exc2  # fall through to the Pharokka-GBK fallback below
+        # Phold could not produce a GBK. Pharokka already annotated the genome,
+        # so fall back to its GBK as the canonical output rather than failing
+        # the whole module (and every downstream module that reads the GBK).
+        if _phold_reported_no_hits():
             log_warn(
-                "  [Phold] no structural hits — genome may be too small or highly divergent. "
-                "Using Pharokka GBK as canonical output."
+                "  [Phold] no structural hits — genome may be too small or "
+                "highly divergent. Using Pharokka GBK as canonical output."
             )
-            # Copy Pharokka GBK to Phold location so downstream code finds it
-            import shutil as _sh
-            pharokka_gbk = input_gbk
-            if pharokka_gbk.exists() and not gbk_out.exists():
-                gbk_out.parent.mkdir(parents=True, exist_ok=True)
-                _sh.copy2(pharokka_gbk, gbk_out)
         else:
-            log_warn(f"  [Phold] warning: {e}")
+            log_warn(
+                f"  [Phold] failed ({err}) — using Pharokka GBK as canonical "
+                f"output. See {phold_log}"
+            )
+        _fallback_to_pharokka_gbk()
 
 def _run_plots(
     candidate_id: str,
