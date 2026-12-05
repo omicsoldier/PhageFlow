@@ -1117,44 +1117,57 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
 
     db_paths = {}           # top-level ``databases:`` block
     section_paths = {}      # module-scoped sections (taxonomy / counterdefense / lifestyle)
+    done:     list[str] = []
+    failed:   list[tuple[str, str]] = []   # (database, reason)
 
-    if "checkv" in dbs_to_download:
-        log_info("  [1] CheckV database (~2 GB)")
+    # Each database is downloaded inside its own guard so that one failure — a
+    # dead mirror, a transient network error, a missing tool — never aborts a
+    # multi-database `--all` run after tens of GB have already been fetched, and
+    # never discards the paths of the databases that *did* download (the config
+    # is written below from whatever succeeded). Re-running the same flag then
+    # only retries what is missing.
+    def _step(name: str, fn):
+        try:
+            fn()
+            done.append(name)
+        except Exception as e:  # noqa: BLE001 — collected and reported, never fatal
+            log_warn(f"  {name} failed ({e}) — skipped; re-run `--{name}` to retry")
+            failed.append((name, str(e)))
+
+    def _dl_checkv():
+        log_info("  CheckV database (~2 GB)")
         db_dir = out / "checkv_db"
         subprocess.run(["checkv", "download_database", str(db_dir)], check=True)
-        # CheckV creates checkv-db-vX.X inside — find it
-        subdirs = sorted(db_dir.glob("checkv-db-v*"))
+        subdirs = sorted(db_dir.glob("checkv-db-v*"))  # CheckV nests checkv-db-vX.X
         db_paths["checkv"] = str(subdirs[-1]) if subdirs else str(db_dir)
         log_ok(f"  CheckV → {db_paths['checkv']}")
 
-    if "genomad" in dbs_to_download:
-        log_info("  [2] geNomad database (~7 GB)")
+    def _dl_genomad():
+        log_info("  geNomad database (~7 GB)")
         db_dir = out / "genomad_db"
         db_dir.mkdir(parents=True, exist_ok=True)
         subprocess.run(["genomad", "download-database", str(db_dir)], check=True)
         # `genomad download-database X` creates X/genomad_db/ (nested).
-        # Register the directory that actually contains version.txt.
         nested = db_dir / "genomad_db"
         db_paths["genomad"] = str(nested if (nested / "version.txt").exists() else db_dir)
         log_ok(f"  geNomad → {db_paths['genomad']}")
 
-    if "pharokka" in dbs_to_download:
-        log_info("  [3] Pharokka database (~2 GB)")
+    def _dl_pharokka():
+        log_info("  Pharokka database (~2 GB)")
         db_dir = out / "pharokka_db"
         db_dir.mkdir(parents=True, exist_ok=True)
         subprocess.run(["install_databases.py", "-o", str(db_dir)], check=True)
         db_paths["pharokka"] = str(db_dir)
         log_ok(f"  Pharokka → {db_paths['pharokka']}")
 
-    if "phold" in dbs_to_download:
-        log_info("  [4] Phold database (~18 GB)")
+    def _dl_phold():
+        log_info("  Phold database (~18 GB)")
         db_dir = out / "phold_db"
         subprocess.run(["phold", "install", "-d", str(db_dir)], check=True)
         # PhageFlow runs Phold with --foldseek_gpu by default, which needs the
-        # GPU-formatted structure database (all_phold_structures_gpu*).
-        # Build it now so annotation works on GPU nodes without manual steps.
-        # This is a fast local reformat (no extra download) and is harmless on
-        # CPU-only systems (the files are simply unused).
+        # GPU-formatted structure database (all_phold_structures_gpu*). Build it
+        # now (a fast local reformat, no extra download; harmless on CPU-only
+        # systems). A reformat failure must not fail the Phold database itself.
         try:
             subprocess.run(["phold", "install", "-d", str(db_dir), "--foldseek_gpu"],
                            check=True)
@@ -1167,12 +1180,11 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
         db_paths["phold"] = str(db_dir)
         log_ok(f"  Phold → {db_paths['phold']}")
 
-    if "kraken2" in dbs_to_download:
+    def _dl_kraken2():
         import urllib.request
-        log_info("  [5] Kraken2 standard-16GB database (~16 GB)")
+        log_info("  Kraken2 standard-16GB database (~16 GB)")
         db_dir = out / "k2_db"
         db_dir.mkdir(parents=True, exist_ok=True)
-        # Latest standard-16GB from AWS
         k2_url = "https://genome-idx.s3.amazonaws.com/kraken/k2_standard_16_GB_20260226.tar.gz"
         k2_tar = db_dir / "k2_standard_16_GB_20260226.tar.gz"
         log_info(f"  Downloading from {k2_url}")
@@ -1188,17 +1200,16 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
         log_info("  Extracting Kraken2 database...")
         import tarfile
         with tarfile.open(k2_tar) as tar:
-            # filter="data" blocks path traversal / special files (PEP 706).
             try:
-                tar.extractall(db_dir, filter="data")
+                tar.extractall(db_dir, filter="data")  # PEP 706: block traversal
             except TypeError:  # Python < 3.10.12 without extraction filters
                 tar.extractall(db_dir)
         k2_tar.unlink()
         db_paths["kraken2"] = str(db_dir)
         log_ok(f"  Kraken2 → {db_paths['kraken2']}")
 
-    if "taxmyphage" in dbs_to_download:
-        log_info("  [6] taxmyPHAGE ICTV database (~2-6 GB)")
+    def _dl_taxmyphage():
+        log_info("  taxmyPHAGE ICTV database (~2-6 GB)")
         db_dir = out / "taxmyphage_db"
         db_dir.mkdir(parents=True, exist_ok=True)
         # `-db` makes taxmyPHAGE both install into and later read from this dir
@@ -1207,57 +1218,74 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
         section_paths.setdefault("taxonomy", {})["db"] = str(db_dir)
         log_ok(f"  taxmyPHAGE → {db_dir}")
 
-    if "dbapis" in dbs_to_download:
+    def _dl_dbapis():
         import urllib.request
-        log_info("  [7] dbAPIS anti-defense HMM profiles (~30 MB)")
+        log_info("  dbAPIS anti-defense HMM profiles (~30 MB)")
         db_dir = out / "dbapis"
         db_dir.mkdir(parents=True, exist_ok=True)
         hmm_path = db_dir / "dbAPIS.hmm"
         url = "https://bcb.unl.edu/dbAPIS/downloads/dbAPIS.hmm"
         log_info(f"  Downloading from {url}")
         urllib.request.urlretrieve(url, hmm_path)
+        if hmm_path.stat().st_size == 0:
+            raise RuntimeError(f"downloaded an empty file from {url}")
         section_paths.setdefault("counterdefense", {})["db"] = str(hmm_path)
         log_ok(f"  dbAPIS → {hmm_path}")
 
-    if "phastyle" in dbs_to_download:
-        log_info("  [8] PhaStyle (ProkBERT lifestyle model, ~100 MB)")
-        try:
-            kv = _install_phastyle(out)
-            section_paths.setdefault("lifestyle", {}).update(kv)
-            log_ok(f"  PhaStyle → {kv['phastyle_path']}  (model: {kv['phastyle_model']})")
-        except Exception as e:  # noqa: BLE001 — optional; must not abort setup
-            log_warn(f"  PhaStyle setup failed ({e}). Module 09 will fall back to "
-                     "integrase evidence; re-run with --phastyle to retry.")
+    def _dl_phastyle():
+        log_info("  PhaStyle (ProkBERT lifestyle model, ~100 MB)")
+        kv = _install_phastyle(out)
+        section_paths.setdefault("lifestyle", {}).update(kv)
+        log_ok(f"  PhaStyle → {kv['phastyle_path']}  (model: {kv['phastyle_model']})")
 
-    # Write user config
+    _dispatch = {
+        "checkv": _dl_checkv, "genomad": _dl_genomad, "pharokka": _dl_pharokka,
+        "phold": _dl_phold, "kraken2": _dl_kraken2, "taxmyphage": _dl_taxmyphage,
+        "dbapis": _dl_dbapis, "phastyle": _dl_phastyle,
+    }
+    for i, name in enumerate(dbs_to_download, 1):
+        log_info(f"  [{i}/{len(dbs_to_download)}] {name}")
+        _step(name, _dispatch[name])
+
+    # Write user config from whatever succeeded (merging with any existing one),
+    # even on a partial run, so completed downloads are never left unreferenced.
+    import yaml
     user_cfg_dir = Path.home() / ".config" / "phageflow"
     user_cfg_dir.mkdir(parents=True, exist_ok=True)
     user_cfg = user_cfg_dir / "config.yaml"
 
-    # Merge with existing config if present
     existing = {}
     if user_cfg.exists():
-        import yaml
         with open(user_cfg) as f:
             existing = yaml.safe_load(f) or {}
 
-    existing.setdefault("databases", {})
-    for db, path_str in db_paths.items():
-        existing["databases"][db] = path_str
-
-    # Module-scoped databases live under their own config sections, not under
-    # the top-level ``databases:`` block.
+    if db_paths:
+        existing.setdefault("databases", {})
+        for db, path_str in db_paths.items():
+            existing["databases"][db] = path_str
+    # Module-scoped databases live under their own config sections.
     for section, kv in section_paths.items():
         existing.setdefault(section, {})
         for key, path_str in kv.items():
             existing[section][key] = path_str
 
-    import yaml
-    with open(user_cfg, "w") as f:
-        yaml.dump(existing, f, default_flow_style=False, sort_keys=False)
+    if db_paths or section_paths:
+        with open(user_cfg, "w") as f:
+            yaml.dump(existing, f, default_flow_style=False, sort_keys=False)
+        log_ok(f"  Config written → {user_cfg}")
 
-    log_ok(f"  Config written → {user_cfg}")
-    log_step("Database setup complete")
+    # ── Summary ──────────────────────────────────────────────────────────────
+    log_step("Database setup complete"
+             if not failed else "Database setup finished with errors")
+    if done:
+        log_ok(f"  Installed: {', '.join(done)}")
+    if failed:
+        log_warn(f"  Failed ({len(failed)}): "
+                 + "; ".join(f"{n} ({r})" for n, r in failed))
+        log_warn("  Re-run the command with only the failed flag(s) to retry them.")
+    if "phastyle" in dict(failed):
+        log_info("  Module 09 will fall back to integrase evidence until PhaStyle "
+                 "is set up.")
     log_info("  Run: phageflow run --r1 R1.fastq.gz --r2 R2.fastq.gz -o results/")
 
 # ---------------------------------------------------------------------------
