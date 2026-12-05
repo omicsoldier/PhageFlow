@@ -1179,8 +1179,9 @@ are **auto-skipped with a warning** when absent, never aborting the pipeline.
   identity via blastn) for *within-sample* redundancy/cocktail reasoning — it is
   not a substitute for ICTV placement (use Module 10, taxmyPHAGE).
 - `PhaTYP` (PhaBOX2) is the lifestyle predictor. It is installed into the main
-  phageflow environment (`pip install phabox`, then download the PhaBOX2 DB and
-  set `lifestyle.phatyp_db`); it reuses the PyTorch stack already present for
+  phageflow environment from bioconda (`conda install -c conda-forge -c bioconda
+  phabox` — PhaBOX2 is not on PyPI — then download the PhaBOX2 DB and set
+  `lifestyle.phatyp_db`); it reuses the PyTorch stack already present for
   Phold. When PhaTYP is unavailable, the built-in Pharokka integrase marker is
   the always-available fallback.
 
