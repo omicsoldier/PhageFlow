@@ -347,6 +347,32 @@ def test_lifestyle_phastyle_env_disables_tensorflow():
     assert env["USE_TF"] == "0" and env["USE_TORCH"] == "1"
 
 
+def test_lifestyle_run_phastyle_missing_accelerate(tmp_path, monkeypatch):
+    """A configured PhaStyle with prokbert present but accelerate absent must be
+    caught up front (status missing_accelerate), not left to crash at exit 1."""
+    import importlib.util as _ilu
+    from types import SimpleNamespace
+    from phageflow.modules import lifestyle
+
+    script = tmp_path / "PhaStyle" / "bin" / "PhaStyle.py"
+    script.parent.mkdir(parents=True)
+    script.write_text("# stub\n")
+    cfg = SimpleNamespace(
+        lifestyle=SimpleNamespace(phastyle_path=tmp_path / "PhaStyle"), threads=1)
+
+    # prokbert present, accelerate absent — regardless of what the test env has.
+    def _fake_spec(name):
+        if name == "accelerate":
+            return None
+        if name == "prokbert":
+            return object()
+        return _ilu.find_spec(name)
+
+    monkeypatch.setattr(lifestyle.importlib.util, "find_spec", _fake_spec)
+    r = lifestyle._run_phastyle(tmp_path / "g.fasta", tmp_path, cfg, tmp_path / "l.log")
+    assert r["status"] == "missing_accelerate"
+
+
 def _ann_cfg(tmp_path: Path):
     from types import SimpleNamespace
     return SimpleNamespace(results=lambda step: tmp_path / "results" / step)
