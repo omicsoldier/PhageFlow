@@ -385,8 +385,7 @@ phageflow annotate \
     -o results/
 
 phageflow resistance \
-    --candidate-id sample_001 \
-    --sample-id sample \
+    --genome results/06_quality/sample/annotation_ready/phages/sample_001.fasta \
     -o results/
 ```
 

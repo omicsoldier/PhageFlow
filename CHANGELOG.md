@@ -5,6 +5,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **`resistance` (Module 08) now accepts `--genome` like every other
+  per-candidate module**: previously it was the lone characterization command
+  that required `--candidate-id`, so the natural
+  `phageflow resistance --genome .../annotation_ready/phages/<cand>.fasta`
+  failed with `Error: No such option: '--genome'`. It now takes `--genome`
+  (candidate ID and sample ID derived from the path, as in modules 09–14) and
+  keeps `--candidate-id` as a legacy alternative; exactly one of the two is
+  required. Added a CLI test covering the help text and the neither/both error
+  paths.
+
 ### Fixed
 - **dbAPIS download served an HTML page, breaking Module 11**: the hard-coded
   `https://bcb.unl.edu/dbAPIS/downloads/dbAPIS.hmm` location now returns an HTML
