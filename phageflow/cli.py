@@ -368,7 +368,7 @@ def cli(quiet, verbose):
       quality         Genome quality and selection (CheckV)
       annotate        Structural annotation (Pharokka → Phold)
       resistance      AMR / virulence / anti-CRISPR / defense screening
-      lifestyle       Lytic vs temperate prediction (BACPHLIP + PhaTYP)
+      lifestyle       Lytic vs temperate prediction (PhaTYP + integrase)
       taxonomy        ICTV genus/species classification (taxmyPHAGE)
       counterdefense  Anti-defense arsenal prediction (dbAPIS)
       rbp             Receptor-binding proteins & depolymerases
@@ -862,7 +862,7 @@ def cmd_manifest(config, workdir, output_dir, reports_dir, threads, force, proje
 )
 def cmd_lifestyle(config, workdir, output_dir, reports_dir, threads, force, project,
                   sample_id, genome):
-    """Predict lytic vs temperate lifestyle (BACPHLIP + PhaTYP + integrase)."""
+    """Predict lytic vs temperate lifestyle (PhaTYP + integrase)."""
     cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
     sid = sample_id or _sample_id_from_genome_path(genome)
     if not sample_id:

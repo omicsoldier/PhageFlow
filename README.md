@@ -204,9 +204,9 @@ Releases: bump the version in `phageflow/__init__.py`, `pyproject.toml` and
 `conda-recipe/meta.yaml`, then push a `vX.Y.Z` tag. The release workflow refuses
 to publish if the three versions do not match the tag.
 
-> **Note on dependencies**: RGI and bacphlip are incompatible with the phageflow
-> environment (Python 3.11 + samtools ≥1.23 conflict). PhageFlow uses Phold's
-> built-in CARD and VFDB databases instead.
+> **Note on dependencies**: RGI is incompatible with the phageflow environment
+> (Python 3.11 + samtools ≥1.23 conflict). PhageFlow uses Phold's built-in CARD
+> and VFDB databases instead.
 
 ---
 
@@ -646,7 +646,7 @@ toxin-antitoxin are informational (relevant for phage-host interaction interpret
 
 ### Module 09: Lifestyle Prediction (lytic vs temperate)
 
-**Command**: `phageflow lifestyle` | **Tools**: BACPHLIP (+ HMMER); PhaTYP / PhaBOX2 (optional)
+**Command**: `phageflow lifestyle` | **Tools**: PhaTYP / PhaBOX2 (+ Pharokka integrase marker)
 
 Predicts whether each annotation-ready candidate is **virulent (lytic)** or
 **temperate (lysogenic)** — a primary candidate-selection and biosafety criterion
@@ -654,26 +654,27 @@ for phage therapy, since temperate phages can integrate and mobilise host genes
 (including AMR/virulence) by transduction. Run on genomes already confirmed viral
 by Modules 04–05, because these classifiers assume a phage genome as input.
 
-#### Evidence (consensus of three lines)
+#### Evidence (consensus of two lines)
 
 | Source | Method | Reference |
 |--------|--------|-----------|
-| BACPHLIP | RandomForest over conserved lysogeny protein domains (HMMER); best on complete genomes | Hockenberry & Wilke 2021, PeerJ 9:e11396 |
-| PhaTYP | BERT model (PhaBOX2); also works on fragmented contigs | Shang et al. 2023, Brief Bioinform 24:bbac487 |
+| PhaTYP | BERT model (PhaBOX2); works on complete and fragmented contigs | Shang et al. 2023, Brief Bioinform 24:bbac487 |
 | Integrase | Pharokka PHROG lysogeny markers (integrase/recombinase/excisionase) | Bouras et al. 2023 |
 
-A candidate is called **temperate** when a high-confidence predictor says so or an
-integrase is annotated; **lytic** when predictors agree on virulent with no
-integrase; otherwise **uncertain**. `temperate_flag: YES` whenever any temperate
-evidence is present (conservative biosafety stance).
+A candidate is called **temperate** when PhaTYP calls it temperate with high
+confidence or an integrase is annotated; **lytic** when PhaTYP calls it virulent
+with no integrase; otherwise **uncertain**. `temperate_flag: YES` whenever any
+temperate evidence is present (conservative biosafety stance).
 
 > These are **predictions** — confirm lysogeny experimentally (e.g. induction
 > assays) before therapeutic use.
 
-PhaTYP is optional: it is skipped unless `phabox2` is installed and
-`lifestyle.phatyp_db` points at a PhaBOX2 database. BACPHLIP must only be run on
-confirmed phage genomes (it mis-calls bacterial chromosomes as temperate), which
-is why it sits after viral identification and quality tiering.
+PhaTYP is skipped unless `phabox2` is installed (in the main phageflow
+environment) and `lifestyle.phatyp_db` points at a PhaBOX2 database. It must only
+be run on confirmed phage genomes (classifiers mis-call bacterial chromosomes as
+temperate), which is why it sits after viral identification and quality tiering.
+When PhaTYP is unavailable, Module 09 falls back to the Pharokka integrase marker
+alone.
 
 ---
 
@@ -910,7 +911,6 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `bacphlip` | true | Run BACPHLIP (complete-genome lifestyle predictor) |
 | `phatyp` | true | Run PhaTYP / PhaBOX2 (needs `phatyp_db`; skipped otherwise) |
 | `phatyp_db` | — | PhaBOX2 database directory |
 | `min_confidence` | 0.5 | Probability threshold for a high-confidence call |
@@ -1090,7 +1090,7 @@ Commands:
   quality       Genome quality and selection (CheckV)
   annotate      Structural annotation (Pharokka → Phold)
   resistance    AMR + virulence + ACR + defense screening
-  lifestyle     Lytic vs temperate prediction (BACPHLIP + PhaTYP)
+  lifestyle     Lytic vs temperate prediction (PhaTYP + integrase)
   taxonomy      ICTV genus/species classification (taxmyPHAGE)
   counterdefense  Anti-defense arsenal prediction (dbAPIS + HMMER)
   rbp           Receptor-binding proteins & depolymerases
@@ -1160,7 +1160,7 @@ are **auto-skipped with a warning** when absent, never aborting the pipeline.
 | 06 Quality | CheckV | blastn, minimap2 (coverage validation) |
 | 07 Annotation | Pharokka, Phold | — |
 | 08 Resistance | — (parses Module 07) | — |
-| 09 Lifestyle | — | BACPHLIP, PhaTYP/PhaBOX2 |
+| 09 Lifestyle | — | PhaTYP/PhaBOX2 |
 | 10 Taxonomy | — | taxmyPHAGE |
 | 11 Counter-defense | — | hmmsearch + dbAPIS |
 | 12 RBP/depolymerase | — (parses Module 07) | hmmsearch + PhageRBPdetect HMMs |
@@ -1178,10 +1178,11 @@ are **auto-skipped with a warning** when absent, never aborting the pipeline.
 - **Module 13 similarity** is a VIRIDIC-style re-implementation (aligned
   identity via blastn) for *within-sample* redundancy/cocktail reasoning — it is
   not a substitute for ICTV placement (use Module 10, taxmyPHAGE).
-- `BACPHLIP` is not in the conda environment (its pinned scikit-learn 0.23.1
-  conflicts with Python ≥3.11); install it separately with `pip install bacphlip`
-  if lifestyle BACPHLIP evidence is wanted. The built-in integrase marker is the
-  always-available fallback.
+- `PhaTYP` (PhaBOX2) is the lifestyle predictor. It is installed into the main
+  phageflow environment (`pip install phabox`, then download the PhaBOX2 DB and
+  set `lifestyle.phatyp_db`); it reuses the PyTorch stack already present for
+  Phold. When PhaTYP is unavailable, the built-in Pharokka integrase marker is
+  the always-available fallback.
 
 ### Roadmap / pending work
 

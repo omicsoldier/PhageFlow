@@ -116,7 +116,6 @@ class TaxonomyConfig:
 @dataclass
 class LifestyleConfig:
     # Module 09 — lytic vs temperate prediction
-    bacphlip:       bool  = True
     phatyp:         bool  = True
     phatyp_db:      Optional[Path] = None   # PhaBOX2 database directory
     min_confidence: float = 0.5             # threshold for high-confidence calls
@@ -435,7 +434,6 @@ def load_config(
     # lifestyle
     if raw.get("lifestyle"):
         ls = raw["lifestyle"]
-        cfg.lifestyle.bacphlip       = bool( ls.get("bacphlip",       cfg.lifestyle.bacphlip))
         cfg.lifestyle.phatyp         = bool( ls.get("phatyp",         cfg.lifestyle.phatyp))
         cfg.lifestyle.min_confidence = float(ls.get("min_confidence", cfg.lifestyle.min_confidence))
         phatyp_db = ls.get("phatyp_db")

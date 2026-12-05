@@ -8,27 +8,23 @@ transduction, so they are generally excluded from therapeutic use.
 
 The prediction is run on genomes already confirmed as viral and quality-tiered
 by Modules 04–05, which is important: lifestyle classifiers assume a phage
-genome as input and mis-call whole bacterial chromosomes as temperate
-(Hockenberry & Wilke 2021).
+genome as input and mis-call whole bacterial chromosomes as temperate.
 
-Evidence sources (dual/triple-evidence, mirroring resistance.py)
-----------------------------------------------------------------
-1. BACPHLIP  — Random Forest over conserved lysogeny-associated protein
-   domains (HMMER). High accuracy on *complete* genomes.
-   Hockenberry & Wilke 2021, PeerJ 9:e11396.
-2. PhaTYP    — BERT model (PhaBOX2). Designed to also work on *fragmented*
-   contigs, complementing BACPHLIP on MQ/LQ tiers.
+Evidence sources (dual-evidence, mirroring resistance.py)
+---------------------------------------------------------
+1. PhaTYP    — BERT model (PhaBOX2). Works on both complete and *fragmented*
+   contigs, so it covers every quality tier.
    Shang et al. 2023, Brief Bioinform 24:bbac487.
-3. Integrase evidence — presence of an integrase / recombinase / excisionase
+2. Integrase evidence — presence of an integrase / recombinase / excisionase
    among the Pharokka PHROG annotations (Module 07) is a direct, mechanistic
    marker of lysogeny and is combined as supporting evidence.
 
 Consensus
 ---------
-A candidate is called TEMPERATE when a high-confidence predictor says so or an
-integrase is annotated; LYTIC when the predictor(s) agree on virulent with no
-integrase; otherwise UNCERTAIN. ``temperate_flag = YES`` whenever any temperate
-evidence is present — a conservative biosafety stance.
+A candidate is called TEMPERATE when PhaTYP calls it temperate with high
+confidence or an integrase is annotated; LYTIC when PhaTYP calls it virulent
+with no integrase; otherwise UNCERTAIN. ``temperate_flag = YES`` whenever any
+temperate evidence is present — a conservative biosafety stance.
 
 IMPORTANT: these are *predictions*. Lifestyle must be confirmed experimentally
 (e.g. induction assays) before therapeutic use
@@ -37,7 +33,6 @@ IMPORTANT: these are *predictions*. Lifestyle must be confirmed experimentally
 from __future__ import annotations
 
 import csv
-import shutil
 from pathlib import Path
 
 from rich.panel import Panel
@@ -110,20 +105,12 @@ def run(
         return summary_tsv
 
     lc = getattr(cfg, "lifestyle", None)
-    use_bacphlip = getattr(lc, "bacphlip", True)
     use_phatyp   = getattr(lc, "phatyp",   True)
     min_conf     = float(getattr(lc, "min_confidence", _MIN_CONFIDENCE_DEFAULT))
 
     active_warnings: list[str] = []
 
-    # ── 1. BACPHLIP ────────────────────────────────────────────────────────────
-    bacphlip = {"call": "", "prob": "", "status": "skipped"}
-    if use_bacphlip:
-        bacphlip = _run_bacphlip(genome, out_dir, log_f)
-        if bacphlip["status"] == "missing_tool":
-            active_warnings.append("BACPHLIP not in PATH — install with `pip install bacphlip`")
-
-    # ── 2. PhaTYP (PhaBOX2) ──────────────────────────────────────────────────────
+    # ── 1. PhaTYP (PhaBOX2) ──────────────────────────────────────────────────────
     phatyp = {"call": "", "prob": "", "status": "skipped"}
     if use_phatyp:
         phatyp = _run_phatyp(genome, candidate_id, out_dir, cfg, log_f)
@@ -132,12 +119,12 @@ def run(
         elif phatyp["status"] == "missing_db":
             active_warnings.append("PhaTYP database not set — set lifestyle.phatyp_db in config")
 
-    # ── 3. Integrase evidence (Pharokka) ─────────────────────────────────────────
+    # ── 2. Integrase evidence (Pharokka) ─────────────────────────────────────────
     integrase = _integrase_evidence(cfg, sample_id, candidate_id)
 
     # ── Consensus ────────────────────────────────────────────────────────────────
     final_call, rationale, temperate_flag = _consensus(
-        bacphlip, phatyp, integrase, min_conf,
+        phatyp, integrase, min_conf,
     )
 
     row = {
@@ -145,8 +132,6 @@ def run(
         "candidate_id":      candidate_id,
         "final_call":        final_call,
         "temperate_flag":    "YES" if temperate_flag else "NO",
-        "bacphlip_call":     bacphlip["call"] or "NA",
-        "bacphlip_prob":     bacphlip["prob"] or "NA",
         "phatyp_call":       phatyp["call"] or "NA",
         "phatyp_prob":       phatyp["prob"] or "NA",
         "integrase_found":   "YES" if integrase["found"] else "NO",
@@ -160,65 +145,6 @@ def run(
 
     log_step(f"Module 09 completed ✓  [{candidate_id}]")
     return summary_tsv
-
-
-# ── BACPHLIP ──────────────────────────────────────────────────────────────────
-
-def _run_bacphlip(genome: Path, out_dir: Path, log_f: Path) -> dict:
-    """Run BACPHLIP on a single genome and parse its probability output.
-
-    BACPHLIP writes ``<input>.bacphlip`` next to the input file, so the genome
-    is copied into *out_dir* first to keep the annotation_ready directory clean.
-    """
-    if not check_tool("bacphlip"):
-        log_warn("  [BACPHLIP] not found in PATH — skipping")
-        return {"call": "", "prob": "", "status": "missing_tool"}
-
-    local = out_dir / genome.name
-    try:
-        shutil.copyfile(genome, local)
-    except Exception as e:  # pragma: no cover - defensive
-        log_warn(f"  [BACPHLIP] could not stage genome: {e}")
-        return {"call": "", "prob": "", "status": "error"}
-
-    try:
-        run_silent(
-            ["bacphlip", "-i", str(local), "--force_overwrite"],
-            log_file=log_f, check=True,
-        )
-    except Exception as e:
-        log_warn(f"  [BACPHLIP] failed: {e}")
-        return {"call": "", "prob": "", "status": "error"}
-
-    result = _parse_bacphlip(Path(str(local) + ".bacphlip"))
-    if result["status"] == "ok":
-        log_ok(f"  [BACPHLIP] {result['call']} (P={result['prob']})")
-    return result
-
-
-def _parse_bacphlip(path: Path) -> dict:
-    """Parse a BACPHLIP ``.bacphlip`` TSV (columns: Virulent, Temperate)."""
-    if not Path(path).exists():
-        return {"call": "", "prob": "", "status": "error"}
-    try:
-        with open(path, newline="") as f:
-            reader = csv.reader(f, delimiter="\t")
-            header = next(reader, [])
-            data   = next(reader, [])
-        # header like ["", "Virulent", "Temperate"]; data like ["0", "0.98", "0.02"]
-        cols = {name.strip().lower(): i for i, name in enumerate(header)}
-        vi = cols.get("virulent")
-        ti = cols.get("temperate")
-        if vi is None or ti is None:
-            return {"call": "", "prob": "", "status": "error"}
-        p_vir  = float(data[vi])
-        p_temp = float(data[ti])
-    except Exception:
-        return {"call": "", "prob": "", "status": "error"}
-
-    if p_temp >= p_vir:
-        return {"call": _CALL_TEMPERATE, "prob": f"{p_temp:.3f}", "status": "ok"}
-    return {"call": _CALL_LYTIC, "prob": f"{p_vir:.3f}", "status": "ok"}
 
 
 # ── PhaTYP (PhaBOX2) ────────────────────────────────────────────────────────────
@@ -351,8 +277,8 @@ def _integrase_evidence(cfg, sample_id: str, candidate_id: str) -> dict:
 
 # ── Consensus ────────────────────────────────────────────────────────────────
 
-def _consensus(bacphlip: dict, phatyp: dict, integrase: dict, min_conf: float):
-    """Combine predictors + integrase evidence into a final call.
+def _consensus(phatyp: dict, integrase: dict, min_conf: float):
+    """Combine the PhaTYP prediction + integrase evidence into a final call.
 
     Returns (final_call, rationale, temperate_flag).
     """
@@ -366,22 +292,20 @@ def _consensus(bacphlip: dict, phatyp: dict, integrase: dict, min_conf: float):
 
     temperate_votes = 0
     lytic_votes     = 0
-    for name, pred in (("BACPHLIP", bacphlip), ("PhaTYP", phatyp)):
-        if pred.get("status") != "ok" or not pred.get("call"):
-            continue
-        hc = _high_conf(pred)
-        reasons.append(f"{name}={pred['call']}"
-                       + (f"({pred['prob']})" if pred.get("prob") else "")
+    if phatyp.get("status") == "ok" and phatyp.get("call"):
+        hc = _high_conf(phatyp)
+        reasons.append(f"PhaTYP={phatyp['call']}"
+                       + (f"({phatyp['prob']})" if phatyp.get("prob") else "")
                        + ("" if hc else " [low-conf]"))
-        if pred["call"] == _CALL_TEMPERATE:
+        if phatyp["call"] == _CALL_TEMPERATE:
             temperate_votes += 1 if hc else 0
-        elif pred["call"] == _CALL_LYTIC:
+        elif phatyp["call"] == _CALL_LYTIC:
             lytic_votes += 1 if hc else 0
 
     if integrase["found"]:
         reasons.append("integrase annotated")
 
-    have_predictor = (bacphlip.get("status") == "ok") or (phatyp.get("status") == "ok")
+    have_predictor = phatyp.get("status") == "ok"
 
     # Decision
     if integrase["found"] or temperate_votes > 0:
@@ -403,7 +327,7 @@ def _consensus(bacphlip: dict, phatyp: dict, integrase: dict, min_conf: float):
 
 _HEADERS = [
     "sample_id", "candidate_id", "final_call", "temperate_flag",
-    "bacphlip_call", "bacphlip_prob", "phatyp_call", "phatyp_prob",
+    "phatyp_call", "phatyp_prob",
     "integrase_found", "integrase_hits", "rationale",
 ]
 
@@ -419,7 +343,6 @@ def _print_panel(candidate_id, out_dir, rpt_dir, row, active_warnings) -> None:
         f"  [cyan]Temperate flag:[/cyan] [{flag_color}]{row['temperate_flag']}[/{flag_color}]",
         "",
         "[bold]Evidence[/bold]",
-        f"  [cyan]BACPHLIP :[/cyan] {row['bacphlip_call']} (P={row['bacphlip_prob']})",
         f"  [cyan]PhaTYP   :[/cyan] {row['phatyp_call']} (score={row['phatyp_prob']})",
         f"  [cyan]Integrase:[/cyan] {row['integrase_found']}"
         + (f"  ({row['integrase_hits']})" if row['integrase_hits'] else ""),
