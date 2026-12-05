@@ -394,6 +394,53 @@ def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
 
 # ── Step 2: Phold ─────────────────────────────────────────────────────────────
 
+def _idx_to_letters(i: int, width: int = 4) -> str:
+    """Encode a 0-based index as a fixed-width lowercase-letter string
+    (0 -> 'aaaa', 1 -> 'aaab', ...). Letters only, so the result can never be
+    mistaken for an accession-like identifier."""
+    s = ""
+    for _ in range(width):
+        s = chr(ord("a") + (i % 26)) + s
+        i //= 26
+    return s
+
+
+def _contig_alias_map(real_ids: list) -> dict:
+    """Map each real contig id to a Foldseek-safe alias 'pfctg<letters>'.
+
+    Phold forms a per-CDS Foldseek query id as '{contig}:{cds}'. Foldseek
+    mangles that id when the contig name looks accession-like (letters + digits
+    + underscores, e.g. 'uce01_001'), dropping leading characters
+    ('uce01_001' -> 'e01_001') and crashing Phold's topfunction with a KeyError.
+    A plain lowercase-letter token with no digits or separators is safe. Aliases
+    are unique, so restoring the real id in Phold's outputs is an unambiguous
+    textual substitution."""
+    return {rid: "pfctg" + _idx_to_letters(i) for i, rid in enumerate(real_ids)}
+
+
+def _gpu_available() -> bool:
+    """True when an NVIDIA GPU is actually usable on this machine.
+
+    Checks torch CUDA first (Phold's own runtime) and falls back to probing
+    nvidia-smi, so a CPU-only machine never wastes a failed --foldseek_gpu
+    attempt. Any detection error is treated as "no GPU"."""
+    try:
+        import torch  # Phold depends on torch, so it is importable here
+        if torch.cuda.is_available():
+            return True
+    except Exception:
+        pass
+    from shutil import which
+    if which("nvidia-smi"):
+        import subprocess
+        try:
+            subprocess.run(["nvidia-smi"], capture_output=True, timeout=10, check=True)
+            return True
+        except Exception:
+            return False
+    return False
+
+
 def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force):
     if gbk_out.exists() and gbk_out.stat().st_size > 0 and not force:
         log_info("  [Phold] already exists — skipping  (--force to re-run)")
@@ -404,7 +451,12 @@ def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force)
         return
 
     phold_db   = cfg.databases.phold
-    use_gpu    = getattr(cfg.annotate, "phold_gpu",        True)
+    # GPU policy: use the GPU only when the config allows it AND a GPU is
+    # actually present; otherwise go straight to CPU (no wasted failed attempt).
+    want_gpu   = getattr(cfg.annotate, "phold_gpu", True)
+    use_gpu    = want_gpu and _gpu_available()
+    if want_gpu and not use_gpu:
+        log_info("  [Phold] no GPU detected — using CPU")
     # Defensive: --foldseek_gpu needs the GPU-formatted structure DB
     # (all_phold_structures_gpu). If it is missing, fall back to CPU so
     # annotation still runs instead of failing with a Phold exit 1.
@@ -420,9 +472,35 @@ def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force)
     # phold_finetune default matches AnnotateConfig and config.yaml (True)
     finetune   = getattr(cfg.annotate, "phold_finetune",   True)
 
+    # Foldseek-safe contig aliasing (see _contig_alias_map): feed Phold a GBK
+    # whose contig ids are plain-letter aliases so Foldseek does not truncate
+    # the query id; the real ids are restored in Phold's outputs afterwards, so
+    # every downstream consumer (delta report, modules 08/12, plots) still sees
+    # the real contig id. Falls back to the Pharokka GBK as-is if aliasing fails.
+    phold_input = input_gbk
+    alias_map: dict = {}
+    try:
+        from Bio import SeqIO
+        _recs = list(SeqIO.parse(str(input_gbk), "genbank"))
+        if _recs:
+            alias_map = _contig_alias_map([r.id for r in _recs])
+            for r in _recs:
+                a = alias_map[r.id]
+                r.id = a
+                r.name = a
+                r.annotations.setdefault("molecule_type", "DNA")
+            aliased = phold_dir.parent / f"{candidate_id}_phold_input.gbk"
+            SeqIO.write(_recs, str(aliased), "genbank")
+            phold_input = aliased
+            log_info(f"  [Phold] contig aliasing ON ({len(alias_map)} contig(s)) — Foldseek-safe ids")
+    except Exception as exc:
+        log_warn(f"  [Phold] contig aliasing skipped ({exc}) — using Pharokka GBK as-is")
+        phold_input = input_gbk
+        alias_map = {}
+
     cmd = [
         "phold", "run",
-        "-i", str(input_gbk),
+        "-i", str(phold_input),
         "-o", str(phold_dir),
         "-p", candidate_id,
         "-d", str(phold_db),
@@ -469,8 +547,31 @@ def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force)
             gbk_out.parent.mkdir(parents=True, exist_ok=True)
             _sh.copy2(input_gbk, gbk_out)
 
+    def _restore_aliases() -> None:
+        """Replace Foldseek-safe aliases with the real contig ids in every Phold
+        output file (GBK + TSVs). Aliases are unique tokens, so the textual
+        substitution cannot touch anything else."""
+        if not alias_map:
+            return
+        rev = {a: r for r, a in alias_map.items()}
+        for p in list(phold_dir.glob("*.gbk")) + list(phold_dir.glob("*.tsv")):
+            try:
+                txt = p.read_text(errors="replace")
+            except Exception:
+                continue
+            new = txt
+            for alias, real in rev.items():
+                if alias in new:
+                    new = new.replace(alias, real)
+            if new != txt:
+                try:
+                    p.write_text(new)
+                except Exception:
+                    pass
+
     try:
         run_silent(cmd, log_file=phold_log)
+        _restore_aliases()
         log_ok("  [Phold] OK")
         return
     except Exception as exc:
@@ -484,6 +585,7 @@ def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force)
             cmd_cpu = ["--cpu" if c == "--foldseek_gpu" else c for c in cmd]
             try:
                 run_silent(cmd_cpu, log_file=phold_log)
+                _restore_aliases()
                 log_ok("  [Phold] OK (CPU fallback)")
                 return
             except Exception as exc2:
