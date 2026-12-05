@@ -12,6 +12,7 @@ build/
 # Pipeline outputs — use phageflow init to keep outputs outside repo
 results/
 reports/
+results_datasets/
 
 # HuggingFace / model caches
 cache/
@@ -26,6 +27,9 @@ cache/
 *.bam
 *.bam.bai
 *.sam
+
+# Local test datasets (input reads/genomes used for module-by-module testing)
+datasets_test/
 
 # Assembly index files
 *.bwt.2bit.64
