@@ -178,10 +178,13 @@ def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None, rbp=No
 
     # ── Taxonomy (placeable) ─────────────────────────────────────────────────
     genus  = (tax.get("genus") or "").strip()
-    status = (tax.get("status") or "").strip().lower()
+    # Aggregates written before Module 10 normalised taxmyPHAGE placeholders may
+    # still carry "New_genus"/"Unknown" as a genus — that is not a placement.
+    if genus.lower() in ("new_genus", "unknown", "not defined yet", "nan"):
+        genus = ""
     if not tax:
         tax_gate = "unknown"
-    elif genus or status == "ok":
+    elif genus:
         tax_gate = "pass"
     else:
         tax_gate = "review"

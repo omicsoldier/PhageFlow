@@ -421,29 +421,79 @@ def test_lifestyle_consensus_no_predictor_uncertain():
 
 # ── taxonomy (taxmyPHAGE) ──────────────────────────────────────────────────
 
+# Real taxmyPHAGE 0.3.x Summary_taxonomy.tsv: pandas to_csv(sep="\t") with its
+# unnamed index column, then Genome … Full_taxonomy, Message (actions.py).
+_TAX_HDR = ("\tGenome\tRealm\tKingdom\tPhylum\tClass\tOrder\tFamily\t"
+            "Subfamily\tGenus\tSpecies\tFull_taxonomy\tMessage\n")
+
+
 def test_taxonomy_parse_summary(tmp_path: Path):
     from phageflow.modules import taxonomy
     out = tmp_path / "tax"
-    (out / "Results_per_genome").mkdir(parents=True)
-    summ = out / "cand_Summary_taxonomy.tsv"
-    summ.write_text(
-        "Query sequence header\tRealm\tKingdom\tPhylum\tClass\tOrder\tFamily\t"
-        "Subfamily\tGenus\tSpecies\tFull classification\tMessage\n"
-        "c1\tDuplodnaviria\tHeunggongvirae\tUroviricota\tCaudoviricetes\t\t"
-        "Drexlerviridae\t\tWarwickvirus\tWarwickvirus ccl11\t"
-        "Duplodnaviria;...;Warwickvirus\tGenus+species assigned\n"
+    out.mkdir()
+    (out / "Summary_taxonomy.tsv").write_text(
+        _TAX_HDR
+        + "0\tc1\tDuplodnaviria\tHeunggongvirae\tUroviricota\tCaudoviricetes\t"
+          "Not Defined Yet\tDrexlerviridae\tNot Defined Yet\tWarwickvirus\t"
+          "Warwickvirus ccl11\tr__Duplodnaviria;g__Warwickvirus\tGenus+species assigned\n"
     )
-    r = taxonomy._parse_summary(out, "cand")
+    r = taxonomy._parse_summary(out)
     assert r["status"] == "ok"
     assert r["ranks"]["genus"] == "Warwickvirus"
     assert r["ranks"]["species"] == "Warwickvirus ccl11"
     assert r["ranks"]["family"] == "Drexlerviridae"
+    assert r["ranks"]["order"] == "" and r["ranks"]["subfamily"] == ""  # placeholders dropped
+    assert r["full"].startswith("r__Duplodnaviria")                     # Full_taxonomy read
     assert "assigned" in r["message"]
+
+
+def test_taxonomy_no_hits_is_novel_genus_not_a_genus(tmp_path: Path):
+    # "No hits" is reported inside a normal summary, not via a non-zero exit.
+    from phageflow.modules import taxonomy
+    (tmp_path / "Summary_taxonomy.tsv").write_text(
+        _TAX_HDR
+        + "0\tc1\tUnknown\tUnknown\tUnknown\tUnknown\tUnknown\tUnknown\tUnknown\t"
+          "New_genus\tNew_species\tr__;g__New_genus\tNo hits were found with the default settings\n"
+    )
+    r = taxonomy._parse_summary(tmp_path)
+    assert r["status"] == "novel_genus"
+    assert r["ranks"]["genus"] == "" and r["ranks"]["species"] == ""
+
+
+def test_taxonomy_multi_contig_uses_longest_record(tmp_path: Path):
+    from phageflow.modules import taxonomy
+    genome = tmp_path / "cand.fasta"
+    genome.write_text(">frag_1 small\nACGT\n>big:contig 2\n" + "A" * 500 + "\n")
+    (tmp_path / "Summary_taxonomy.tsv").write_text(
+        _TAX_HDR
+        + "0\tfrag_1\tU\tU\tU\tU\tU\tU\tU\tNew_genus\tNew_species\t\tNo hits\n"
+        + "1\tbig_contig\tD\tH\tU\tC\tO\tF\tS\tTequatrovirus\tNew_species\t\tgenus\n"
+    )
+    r = taxonomy._parse_summary(tmp_path, genome)
+    assert r["ranks"]["genus"] == "Tequatrovirus" and r["status"] == "novel_species"
+
+
+def test_taxonomy_failure_is_error_not_unclassified(tmp_path: Path, monkeypatch):
+    from phageflow.modules import taxonomy
+    from phageflow.utils.config import Config
+    import subprocess
+    monkeypatch.setattr(taxonomy, "check_tool", lambda name: True)
+    seen = {}
+    def boom(cmd, **kw):
+        seen["cmd"] = cmd
+        raise subprocess.CalledProcessError(1, cmd)
+    monkeypatch.setattr(taxonomy, "run_silent", boom)
+    warns: list = []
+    out = tmp_path / "out"; out.mkdir()
+    res = taxonomy._run_taxmyphage(tmp_path / "g.fasta", "cand", out, Config(),
+                                   tmp_path / "log", True, warns)
+    assert res["status"] == "error" and warns
+    assert "-f" in seen["cmd"]   # otherwise taxmyPHAGE skips existing results on --force
 
 
 def test_taxonomy_no_output(tmp_path: Path):
     from phageflow.modules import taxonomy
-    assert taxonomy._parse_summary(tmp_path, "cand")["status"] == "no_output"
+    assert taxonomy._parse_summary(tmp_path)["status"] == "no_output"
 
 
 def test_taxonomy_skipped_when_tool_missing(tmp_path: Path, monkeypatch):

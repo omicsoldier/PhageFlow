@@ -116,11 +116,16 @@ def _run_taxmyphage(genome, candidate_id, out_dir, cfg, log_f, force,
         return {**empty, "status": "missing_tool"}
 
     db = getattr(getattr(cfg, "taxonomy", None), "db", None)
+    # -f: taxmyPHAGE silently *skips* any genome whose Results_per_genome/<id>
+    # folder already exists ("Ignoring <id>") and then writes an empty summary,
+    # so without it a `--force` re-run produced no classification at all.
+    # PhageFlow's own summary check above already decides whether to re-run.
     cmd = ["taxmyphage", "run",
            "-i", str(genome),
            "-o", str(out_dir),
            "-t", str(cfg.threads),
-           "-p", candidate_id]
+           "-p", candidate_id,
+           "-f"]
     if db:
         if not Path(db).exists():
             log_warn("  [taxmyPHAGE] configured database not found — skipping")
@@ -128,47 +133,103 @@ def _run_taxmyphage(genome, candidate_id, out_dir, cfg, log_f, force,
             return {**empty, "status": "missing_db"}
         cmd += ["-db", str(db)]
 
+    # Never parse a summary left over from an earlier run.
+    (out_dir / "Summary_taxonomy.tsv").unlink(missing_ok=True)
     try:
         run_silent(cmd, log_file=log_f, check=True)
-    except Exception as e:
-        # No close ICTV relative / non-dsDNA input can make taxmyPHAGE exit
-        # non-zero; that is "unclassified", not a pipeline failure.
-        log_warn(f"  [taxmyPHAGE] non-zero exit (treated as unclassified): {e}")
-        active_warnings.append("taxmyphage returned no classification")
-        return {**empty, "status": "unclassified"}
+    except Exception as e:  # noqa: BLE001 — reported, not fatal for the pipeline
+        # taxmyPHAGE reports "no close ICTV relative" *inside* a normal summary
+        # (Genus=New_genus, "No hits were found…"), so a non-zero exit is a real
+        # failure (missing DB, crash) — never a biological "unclassified" call.
+        code = getattr(e, "returncode", "?")
+        log_warn(f"  [taxmyPHAGE] failed (exit {code}) — see {log_f}")
+        active_warnings.append(f"taxmyphage failed — see {log_f}")
+        return {**empty, "status": "error"}
 
-    parsed = _parse_summary(out_dir, candidate_id)
-    if parsed["status"] == "ok":
+    parsed = _parse_summary(out_dir, genome)
+    if parsed["status"] in ("ok", "novel_species", "novel_genus"):
         g = parsed["ranks"].get("genus", "") or "—"
         s = parsed["ranks"].get("species", "") or "—"
-        log_ok(f"  [taxmyPHAGE] genus={g}  species={s}")
+        log_ok(f"  [taxmyPHAGE] genus={g}  species={s}  ({parsed['status']})")
     else:
-        log_info("  [taxmyPHAGE] no Summary_taxonomy.tsv parsed — unclassified")
+        log_warn(f"  [taxmyPHAGE] no usable summary ({parsed['status']})")
+        active_warnings.append(f"taxmyphage produced no usable summary ({parsed['status']})")
     return parsed
 
 
-def _parse_summary(out_dir: Path, candidate_id: str) -> dict:
-    """Parse taxmyPHAGE ``Summary_taxonomy.tsv`` (first data row)."""
+# Values taxmyPHAGE writes when a rank is not resolved. They must not be
+# reported as taxa (e.g. the manifest would otherwise name a candidate
+# "New_genus sp. …"); novelty is carried by ``status`` instead.
+_PLACEHOLDERS = {"", "nan", "unknown", "not defined yet", "new_genus", "new_species"}
+
+# Characters taxmyPHAGE replaces with "_" in genome ids (actions.py).
+_ID_UNSAFE = " /|:()[]{}<>#%&+$="
+
+
+def _sanitize_id(seq_id: str) -> str:
+    for ch in _ID_UNSAFE:
+        seq_id = seq_id.replace(ch, "_")
+    return seq_id
+
+
+def _longest_record_id(genome: Path) -> str:
+    """Id of the longest record in *genome* (taxmyPHAGE classifies each record)."""
+    best_id, best_len, cur_id, cur_len = "", -1, "", 0
+    try:
+        with open(genome) as f:
+            for line in f:
+                if line.startswith(">"):
+                    if cur_id and cur_len > best_len:
+                        best_id, best_len = cur_id, cur_len
+                    parts = line[1:].split()
+                    cur_id, cur_len = (parts[0] if parts else ""), 0
+                else:
+                    cur_len += len(line.strip())
+        if cur_id and cur_len > best_len:
+            best_id = cur_id
+    except OSError:
+        return ""
+    return best_id
+
+
+def _parse_summary(out_dir: Path, genome: Path | None = None) -> dict:
+    """Parse taxmyPHAGE ``Summary_taxonomy.tsv`` into one per-candidate call.
+
+    The file has one row per FASTA record (a fragmented candidate yields several);
+    the row of the longest record is used. Header (v0.3.x, written by pandas with
+    an unnamed index column)::
+
+        <idx>  Genome  Realm … Subfamily  Genus  Species  Full_taxonomy  Message
+
+    ``status`` is ``ok`` (genus resolved), ``novel_species`` (genus resolved, no
+    species), ``novel_genus`` (no genus — includes "No hits were found"), or a
+    failure state (``no_output`` / ``parse_error`` / ``empty``).
+    """
     out_dir = Path(out_dir)
-    # The summary is written at the top of the output dir; the prefix may or may
-    # not be prepended depending on version, so search for it.
-    candidates = sorted(out_dir.rglob("*Summary_taxonomy.tsv")) \
-        or sorted(out_dir.rglob("*summary*taxonom*.tsv"))
+    top = out_dir / "Summary_taxonomy.tsv"
+    candidates = [top] if top.exists() else sorted(out_dir.rglob("*Summary_taxonomy.tsv"))
     if not candidates:
         return {"status": "no_output", "ranks": {}, "full": "", "message": ""}
 
-    path = candidates[0]
     try:
-        with open(path, newline="") as f:
+        with open(candidates[0], newline="") as f:
             rows = list(csv.DictReader(f, delimiter="\t"))
-    except Exception:
+    except (OSError, csv.Error):
         return {"status": "parse_error", "ranks": {}, "full": "", "message": ""}
     if not rows:
         return {"status": "empty", "ranks": {}, "full": "", "message": ""}
 
     row = rows[0]
-    # Normalise headers: lower-case, spaces/underscores collapsed.
-    norm = {k.lower().replace("_", " ").strip(): k for k in row}
+    if genome is not None and len(rows) > 1:
+        want = _longest_record_id(Path(genome))
+        for r in rows:
+            gid = (r.get("Genome") or "").strip()
+            if want and gid in (want, _sanitize_id(want)):
+                row = r
+                break
+
+    # Normalise headers: lower-case, underscores → spaces.
+    norm = {(k or "").lower().replace("_", " ").strip(): k for k in row}
 
     def _get(*names) -> str:
         for n in names:
@@ -177,10 +238,17 @@ def _parse_summary(out_dir: Path, candidate_id: str) -> dict:
                 return (row.get(key) or "").strip()
         return ""
 
-    ranks = {r: _get(r) for r in _RANKS}
-    full = _get("full classification", "classification", "taxonomy")
+    raw = {r: _get(r) for r in _RANKS}
+    ranks = {r: ("" if v.lower() in _PLACEHOLDERS else v) for r, v in raw.items()}
+    if not ranks["genus"]:
+        status = "novel_genus"
+    elif not ranks["species"]:
+        status = "novel_species"
+    else:
+        status = "ok"
+    full = _get("full taxonomy", "full classification", "classification")
     message = _get("message", "note")
-    return {"status": "ok", "ranks": ranks, "full": full, "message": message}
+    return {"status": status, "ranks": ranks, "full": full, "message": message}
 
 
 # ── Output ─────────────────────────────────────────────────────────────────────
@@ -196,11 +264,17 @@ def _print_panel(candidate_id, rpt_dir, row, active_warnings) -> None:
     genus   = row.get("genus") or "—"
     species = row.get("species") or "—"
     family  = row.get("family") or "—"
+    status_txt = {
+        "ok": "classified",
+        "novel_species": "new species (genus known)",
+        "novel_genus": "new genus / no close ICTV relative",
+    }.get(row.get("status", ""), row.get("status", ""))
     lines = [
         "[bold]ICTV taxonomy (taxmyPHAGE)[/bold]",
         f"  [cyan]Family  :[/cyan] {family}",
         f"  [cyan]Genus   :[/cyan] [bold]{genus}[/bold]",
         f"  [cyan]Species :[/cyan] [bold]{species}[/bold]",
+        f"  [cyan]Status  :[/cyan] {status_txt}",
     ]
     if row.get("full_classification"):
         lines.append(f"  [dim]{row['full_classification']}[/dim]")
