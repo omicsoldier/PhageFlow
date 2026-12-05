@@ -57,15 +57,15 @@ dependencies:
   - mmseqs2=15.6f452
 
   # ── Module 09 — Lifestyle (lytic vs temperate) ───────────────────────────────
-  # No dedicated tool is required here. Module 09 derives a lytic/temperate call
-  # from the integrase / lysogeny-gene marker already present in the Pharokka
-  # annotation (Module 07), which needs no extra install. The two optional
-  # probabilistic predictors are NOT bundled because both are problematic:
-  #   • BACPHLIP — its bioconda build pins scikit-learn 0.23.1 (Python 3.6–3.8
-  #     only), which makes the whole environment unsolvable; install it in a
-  #     separate env if desired (`pip install bacphlip`).
-  #   • PhaTYP (PhaBOX2) — pulls a heavy PyTorch stack and its own database.
-  # Module 09 skips either gracefully when absent.
+  # The probabilistic predictor is PhaTYP (PhaBOX2). It reuses the PyTorch stack
+  # already pulled in for Phold (Module 07) and needs its own database, so it is
+  # installed into THIS environment (no separate env) via pip plus a one-time
+  # DB download:
+  #     pip install phabox
+  #     # download the PhaBOX2 DB, then set lifestyle.phatyp_db in config
+  # Module 09 also derives a lytic/temperate signal from the integrase /
+  # lysogeny-gene marker in the Pharokka annotation (Module 07), which needs no
+  # extra install, and it skips PhaTYP gracefully when the tool or DB is absent.
 
   # ── Module 10 — ICTV taxonomy ────────────────────────────────────────────────
   - taxmyphage>=0.3       # genus/species per ICTV (Millard 2025); needs `taxmyphage install`
