@@ -394,6 +394,29 @@ def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
 
 # ── Step 2: Phold ─────────────────────────────────────────────────────────────
 
+def _gpu_available() -> bool:
+    """True when an NVIDIA GPU is actually usable on this machine.
+
+    Checks torch CUDA first (Phold's own runtime) and falls back to probing
+    nvidia-smi, so a CPU-only machine never wastes a failed --foldseek_gpu
+    attempt. Any detection error is treated as "no GPU"."""
+    try:
+        import torch  # Phold depends on torch, so it is importable here
+        if torch.cuda.is_available():
+            return True
+    except Exception:
+        pass
+    from shutil import which
+    if which("nvidia-smi"):
+        import subprocess
+        try:
+            subprocess.run(["nvidia-smi"], capture_output=True, timeout=10, check=True)
+            return True
+        except Exception:
+            return False
+    return False
+
+
 def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force):
     if gbk_out.exists() and gbk_out.stat().st_size > 0 and not force:
         log_info("  [Phold] already exists — skipping  (--force to re-run)")
@@ -404,7 +427,12 @@ def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force)
         return
 
     phold_db   = cfg.databases.phold
-    use_gpu    = getattr(cfg.annotate, "phold_gpu",        True)
+    # GPU policy: use the GPU only when the config allows it AND a GPU is
+    # actually present; otherwise go straight to CPU (no wasted failed attempt).
+    want_gpu   = getattr(cfg.annotate, "phold_gpu", True)
+    use_gpu    = want_gpu and _gpu_available()
+    if want_gpu and not use_gpu:
+        log_info("  [Phold] no GPU detected — using CPU")
     # Defensive: --foldseek_gpu needs the GPU-formatted structure DB
     # (all_phold_structures_gpu). If it is missing, fall back to CPU so
     # annotation still runs instead of failing with a Phold exit 1.
