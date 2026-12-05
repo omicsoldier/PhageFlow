@@ -13,7 +13,7 @@ dependencies:
   - pyyaml>=6.0
   - biopython>=1.80
   - pandas>=2.0
-  - numpy>=1.24
+  - numpy>=1.24,<2       # taxmyPHAGE (Module 10) requires numpy<2
   - matplotlib>=3.7
   - pygenomeviz>=0.4.0
 
@@ -57,15 +57,19 @@ dependencies:
   - mmseqs2=15.6f452
 
   # ── Module 09 — Lifestyle (lytic vs temperate) ───────────────────────────────
-  # The probabilistic predictor is PhaTYP (PhaBOX2). It reuses the PyTorch stack
-  # already pulled in for Phold (Module 07) and needs its own database, so it is
-  # installed into THIS environment (no separate env) from bioconda plus a
-  # one-time DB download (PhaBOX2 is not on PyPI; the package is `phabox`):
-  #     conda install -c conda-forge -c bioconda phabox
-  #     # download the PhaBOX2 DB, then set lifestyle.phatyp_db in config
-  # Module 09 also derives a lytic/temperate signal from the integrase /
-  # lysogeny-gene marker in the Pharokka annotation (Module 07), which needs no
-  # extra install, and it skips PhaTYP gracefully when the tool or DB is absent.
+  # The probabilistic predictor is PhaStyle (ProkBERT genomic language model).
+  # It reuses the PyTorch stack already pulled in for Phold (Module 07) and runs
+  # in THIS environment (no separate env). Its `prokbert` dependency must be
+  # installed WITHOUT dependencies (its metadata would otherwise pull torchvision
+  # and replace the CUDA torch build Phold uses):
+  #     pip install --no-deps prokbert==0.0.48
+  #     phageflow download-databases --phastyle -o <db_dir>   # repo + model
+  # PhaStyle passes `tokenizer=` to transformers' Trainer, which transformers 5
+  # removed; >=4.56 is prokbert's floor and Phold accepts >=4.34.
+  - transformers>=4.56,<5
+  # Module 09 also derives a lytic/temperate signal from integrase /
+  # lysogeny-gene annotations (Module 07), which needs no extra install, and it
+  # skips PhaStyle gracefully when it is not configured.
 
   # ── Module 10 — ICTV taxonomy ────────────────────────────────────────────────
   - taxmyphage>=0.3       # genus/species per ICTV (Millard 2025); needs `taxmyphage install`

@@ -10,6 +10,7 @@ produced it — a prerequisite for reproducible viral genomics
 from __future__ import annotations
 
 import csv
+import importlib.metadata
 import platform
 import sys
 from datetime import datetime
@@ -42,12 +43,24 @@ _TOOLS: list[tuple[str, tuple[str, ...]]] = [
     ("mash",        ("--version",)),
     ("pharokka.py", ("--version",)),
     ("phold",       ("--version",)),
-    ("phabox2",     ("--version",)),
     ("taxmyphage",  ("--version",)),
     ("hmmsearch",   ("-h",)),           # HMMER — dbAPIS counter-defense search
 ]
 
+# Python packages whose versions decide whether the deep-learning steps run at
+# all (Phold, PhaStyle): the HuggingFace/PyTorch stack is the most common source
+# of breakage between environments, so it is recorded explicitly.
+_PY_PACKAGES = ("torch", "transformers", "datasets", "huggingface_hub",
+                "tokenizers", "numpy", "prokbert", "phold")
+
 _HEADERS = ["category", "name", "value"]
+
+
+def _pkg_version(name: str) -> str:
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return "not installed"
 
 
 def _db_version(path: Path) -> str:
@@ -84,6 +97,9 @@ def collect(cfg) -> list[dict]:
     for tool, flags in _TOOLS:
         add("tool", tool, get_tool_version(tool, *flags))
 
+    for pkg in _PY_PACKAGES:
+        add("python_package", pkg, _pkg_version(pkg))
+
     dbs = getattr(cfg, "databases", None)
     if dbs is not None:
         for key in ("checkv", "genomad", "pharokka", "phold", "kraken2"):
@@ -94,9 +110,9 @@ def collect(cfg) -> list[dict]:
     # Databases configured on the newer per-candidate modules live outside the
     # central ``databases`` block, so capture them here too.
     lc = getattr(cfg, "lifestyle", None)
-    phatyp_db = getattr(lc, "phatyp_db", None) if lc is not None else None
-    if phatyp_db:
-        add("database", "phatyp", f"{phatyp_db} ({_db_version(Path(phatyp_db))})")
+    if lc is not None and getattr(lc, "phastyle_path", None):
+        add("database", "phastyle", str(lc.phastyle_path))
+        add("database", "phastyle_model", getattr(lc, "phastyle_model", ""))
 
     tc = getattr(cfg, "taxonomy", None)
     tax_db = getattr(tc, "db", None) if tc is not None else None

@@ -29,7 +29,7 @@
 | 06 | Quality & selection | `quality` | CheckV |
 | 07 | Annotation | `annotate` | Pharokka → Phold |
 | 08 | Resistance & biosafety | `resistance` | CARD · VFDB · DefenseFinder |
-| 09 | Lifestyle prediction | `lifestyle` | integrase marker · PhaTYP (optional) |
+| 09 | Lifestyle prediction | `lifestyle` | PhaStyle (ProkBERT) · integrase marker |
 | 10 | ICTV taxonomy | `taxonomy` | taxmyPHAGE |
 | 11 | Counter-defense arsenal | `counterdefense` | dbAPIS · HMMER |
 | 12 | RBP & depolymerases | `rbp` | Phold/Pharokka signatures (+ optional HMMs) |
@@ -120,7 +120,7 @@ full methodology and parameters behind each.
     ▼  ── CHARACTERISATION ·· per candidate genome ─────────────────────
     │    07   annotate      genes + function           Pharokka → Phold
     │    08   resistance    AMR · virulence · defense   → biosafety_flag
-    │    09   lifestyle     lytic vs temperate         integrase · PhaTYP (opt.)
+    │    09   lifestyle     lytic vs temperate         PhaStyle · integrase
     │    10   taxonomy      ICTV genus / species       taxmyPHAGE
     │    11   counterdefense anti-defense arsenal      dbAPIS · HMMER
     │    12   rbp           RBPs + depolymerases       Phold/Pharokka signatures
@@ -220,7 +220,8 @@ them automatically.
 ### One-command setup (recommended)
 
 ```bash
-# Download everything (~47 GB total) — CheckV, geNomad, Pharokka, Phold, Kraken2
+# Download everything (~50 GB total) — CheckV, geNomad, Pharokka, Phold, Kraken2,
+# taxmyPHAGE, dbAPIS and PhaStyle
 phageflow download-databases --all -o ~/phageflow_databases
 ```
 
@@ -244,7 +245,10 @@ phageflow download-databases --kraken2 -o ~/phageflow_databases
 | `--pharokka` | Pharokka | ~2 GB | Pharokka databases |
 | `--phold` | Phold | ~18 GB | Phold install |
 | `--kraken2` | Kraken2 standard-16GB | ~16 GB | AWS genome-idx |
-| `--all` | All of the above | ~47 GB | — |
+| `--taxmyphage` | taxmyPHAGE ICTV DB (Module 10) | ~2–6 GB | `taxmyphage install` |
+| `--dbapis` | dbAPIS anti-defense HMMs (Module 11) | ~30 MB | bcb.unl.edu/dbAPIS |
+| `--phastyle` | PhaStyle repo + ProkBERT model (Module 09) | ~100 MB | GitHub + Hugging Face |
+| `--all` | All of the above | ~50 GB | — |
 
 ### Configuration priority
 
@@ -257,7 +261,8 @@ Database paths are resolved in this order (highest first):
 5. Bundled defaults
 
 `PHAGEFLOW_DB` must contain the layout created by `download-databases`
-(`checkv_db/checkv-db-vX.Y`, `genomad_db`, `pharokka_db`, `phold_db`, `k2_db`).
+(`checkv_db/checkv-db-vX.Y`, `genomad_db`, `pharokka_db`, `phold_db`, `k2_db`,
+and optionally `taxmyphage_db`, `dbapis/dbAPIS.hmm`, `PhaStyle`).
 Keys missing from a project/user config fall back to `PHAGEFLOW_DB`.
 
 ### Manual setup (alternative)
@@ -646,35 +651,50 @@ toxin-antitoxin are informational (relevant for phage-host interaction interpret
 
 ### Module 09: Lifestyle Prediction (lytic vs temperate)
 
-**Command**: `phageflow lifestyle` | **Tools**: PhaTYP / PhaBOX2 (+ Pharokka integrase marker)
+**Command**: `phageflow lifestyle` | **Tools**: PhaStyle / ProkBERT (+ Pharokka/Phold integrase marker)
 
 Predicts whether each annotation-ready candidate is **virulent (lytic)** or
 **temperate (lysogenic)** — a primary candidate-selection and biosafety criterion
 for phage therapy, since temperate phages can integrate and mobilise host genes
 (including AMR/virulence) by transduction. Run on genomes already confirmed viral
-by Modules 04–05, because these classifiers assume a phage genome as input.
+by Modules 05–06, because these classifiers assume a phage genome as input.
 
 #### Evidence (consensus of two lines)
 
 | Source | Method | Reference |
 |--------|--------|-----------|
-| PhaTYP | BERT model (PhaBOX2); works on complete and fragmented contigs | Shang et al. 2023, Brief Bioinform 24:bbac487 |
-| Integrase | Pharokka PHROG lysogeny markers (integrase/recombinase/excisionase) | Bouras et al. 2023 |
+| PhaStyle | Fine-tuned ProkBERT genomic language model on the nucleotide sequence (512-nt segments, aggregated per contig); works on complete and fragmented contigs; uses the GPU when available | Ligeti et al. 2024, Front Microbiol 14:1331233 |
+| Integrase | PHROG "integration and excision" category, integrases, excisionases and site-specific recombinases in the Pharokka **and** Phold annotations | Bouras et al. 2023 |
 
-A candidate is called **temperate** when PhaTYP calls it temperate with high
-confidence or an integrase is annotated; **lytic** when PhaTYP calls it virulent
-with no integrase; otherwise **uncertain**. `temperate_flag: YES` whenever any
+A candidate is called **temperate** when PhaStyle calls it temperate with high
+confidence (`min_confidence`, default 0.7) or an integrase is annotated; **lytic**
+when PhaStyle calls it virulent with high confidence and no integrase; otherwise
+**uncertain**. Homologous-recombination enzymes (e.g. T4 UvsX, RecT) are *not*
+treated as lysogeny markers, since they occur in strictly lytic phages. `temperate_flag: YES` whenever any
 temperate evidence is present (conservative biosafety stance).
 
 > These are **predictions** — confirm lysogeny experimentally (e.g. induction
 > assays) before therapeutic use.
 
-PhaTYP is skipped unless `phabox2` is installed (in the main phageflow
-environment) and `lifestyle.phatyp_db` points at a PhaBOX2 database. It must only
-be run on confirmed phage genomes (classifiers mis-call bacterial chromosomes as
-temperate), which is why it sits after viral identification and quality tiering.
-When PhaTYP is unavailable, Module 09 falls back to the Pharokka integrase marker
-alone.
+PhaStyle runs in the main phageflow environment (no separate env). Setup:
+
+```bash
+pip install --no-deps prokbert==0.0.48
+phageflow download-databases --phastyle -o ~/phageflow_databases
+```
+
+`--no-deps` matters: prokbert's metadata would otherwise pull `torchvision` and
+can replace the CUDA PyTorch build Phold uses. PhaStyle needs **prokbert 0.0.48**
+(later releases dropped an import PhaStyle's script relies on) and
+**transformers 4.56–4.x** (transformers 5 removed `Trainer(tokenizer=…)`, which
+PhaStyle passes). PhageFlow launches it with `USE_TF=0`, so a TensorFlow/Keras 3
+install (pulled in by geNomad) cannot break it. PhaStyle is licensed CC BY-NC-ND
+4.0 (non-commercial/academic use).
+
+It must only be run on confirmed phage genomes (classifiers mis-call bacterial
+chromosomes as temperate), which is why it sits after viral identification and
+quality tiering. When PhaStyle is not configured, Module 09 falls back to the
+integrase marker alone.
 
 ---
 
@@ -911,9 +931,11 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `phatyp` | true | Run PhaTYP / PhaBOX2 (needs `phatyp_db`; skipped otherwise) |
-| `phatyp_db` | — | PhaBOX2 database directory |
-| `min_confidence` | 0.5 | Probability threshold for a high-confidence call |
+| `phastyle` | true | Run PhaStyle (skipped if `phastyle_path` is unset) |
+| `phastyle_path` | — | Cloned PhaStyle repo (or its `bin/PhaStyle.py`) |
+| `phastyle_model` | `neuralbioinfo/PhaStyle-mini` | Hugging Face id or local model directory |
+| `phastyle_batch_size` | 32 | Inference batch size |
+| `min_confidence` | 0.7 | High-confidence threshold (binary classifier: the winner is always ≥ 0.5) |
 
 ---
 
@@ -1007,7 +1029,7 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
 │   │   ├── {candidate_id}_acr.tsv
 │   │   ├── {candidate_id}_defense.tsv
 │   │   └── {candidate_id}_toxin_antitoxin.tsv
-│   ├── 09_lifestyle/{sample}/{candidate_id}/  ← integrase marker / PhaTYP (optional) outputs
+│   ├── 09_lifestyle/{sample}/{candidate_id}/  ← PhaStyle + integrase outputs
 │   ├── 10_taxonomy/{sample}/{candidate_id}/   ← taxmyPHAGE outputs
 │   ├── 11_counterdefense/{sample}/{candidate_id}/ ← dbAPIS hmmsearch table + hits
 │   └── 12_rbp/{sample}/{candidate_id}/        ← RBP/depolymerase detail + HMM table
@@ -1090,7 +1112,7 @@ Commands:
   quality       Genome quality and selection (CheckV)
   annotate      Structural annotation (Pharokka → Phold)
   resistance    AMR + virulence + ACR + defense screening
-  lifestyle     Lytic vs temperate prediction (PhaTYP + integrase)
+  lifestyle     Lytic vs temperate prediction (PhaStyle + integrase)
   taxonomy      ICTV genus/species classification (taxmyPHAGE)
   counterdefense  Anti-defense arsenal prediction (dbAPIS + HMMER)
   rbp           Receptor-binding proteins & depolymerases
@@ -1160,7 +1182,7 @@ are **auto-skipped with a warning** when absent, never aborting the pipeline.
 | 06 Quality | CheckV | blastn, minimap2 (coverage validation) |
 | 07 Annotation | Pharokka, Phold | — |
 | 08 Resistance | — (parses Module 07) | — |
-| 09 Lifestyle | — | PhaTYP/PhaBOX2 |
+| 09 Lifestyle | — | PhaStyle (ProkBERT) |
 | 10 Taxonomy | — | taxmyPHAGE |
 | 11 Counter-defense | — | hmmsearch + dbAPIS |
 | 12 RBP/depolymerase | — (parses Module 07) | hmmsearch + PhageRBPdetect HMMs |
@@ -1178,12 +1200,10 @@ are **auto-skipped with a warning** when absent, never aborting the pipeline.
 - **Module 13 similarity** is a VIRIDIC-style re-implementation (aligned
   identity via blastn) for *within-sample* redundancy/cocktail reasoning — it is
   not a substitute for ICTV placement (use Module 10, taxmyPHAGE).
-- `PhaTYP` (PhaBOX2) is the lifestyle predictor. It is installed into the main
-  phageflow environment from bioconda (`conda install -c conda-forge -c bioconda
-  phabox` — PhaBOX2 is not on PyPI — then download the PhaBOX2 DB and set
-  `lifestyle.phatyp_db`); it reuses the PyTorch stack already present for
-  Phold. When PhaTYP is unavailable, the built-in Pharokka integrase marker is
-  the always-available fallback.
+- **PhaStyle pins part of the HuggingFace stack**: it needs prokbert 0.0.48 and
+  transformers 4.56–4.x (see Module 09). PhaBOX2/PhaTYP was dropped because its
+  2024 code is incompatible with the current PyTorch/transformers stack Phold
+  uses and could not share the main environment.
 
 ### Roadmap / pending work
 
@@ -1201,7 +1221,7 @@ Planned, not yet implemented — each awaits explicit go-ahead:
   combines viral_confidence, quality tier, lifestyle and taxonomy into a single
   ranked candidate table.
 - [ ] **`download-databases` wiring** for the optional DBs (VirSorter2, dbAPIS,
-  PhageRBPdetect HMMs, taxmyPHAGE, PhaBOX2) so they install in one command.
+  PhageRBPdetect HMMs) so they install in one command.
 
 ---
 

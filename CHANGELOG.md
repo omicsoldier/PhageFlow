@@ -5,7 +5,88 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Removed
+- **PhaBOX2 / PhaTYP removed entirely (Module 09)**: the PhaBOX2 integration for
+  lifestyle prediction is gone — dropped the `phabox2 contig` subprocess call,
+  the `lifestyle.phatyp` / `lifestyle.phatyp_db` config keys, the `--phabox2`
+  download flag, the `phabox2` provenance probe and the `$PHAGEFLOW_DB`
+  `phabox_db_v2_2/` fallback. Rationale: PhaBOX2's bundled dependencies are
+  mutually incompatible with the rest of the environment — its Diamond database
+  needs an older Diamond, and its transformers/datasets/Keras pins conflict with
+  Phold (transformers ≥4.34) and taxmyPHAGE (numpy <2), so no single environment
+  could run PhaBOX2, Phold and taxmyPHAGE together without breaking one of them.
+
+### Added
+- **PhaStyle replaces PhaBOX2/PhaTYP for lifestyle (Module 09)**: lifestyle is
+  now predicted with **PhaStyle** (Ligeti et al. 2024, *Front Microbiol*
+  14:1331233), a fine-tuned **ProkBERT** genomic language model that handles both
+  complete and fragmented contigs and runs as a plain Python subprocess — no
+  Diamond DB, no conflicting pins. The call is combined with integrase evidence
+  from the Pharokka/Phold "integration and excision" annotations into a single
+  consensus (temperate when an integrase is present or a high-confidence
+  temperate call; lytic on a high-confidence lytic call; otherwise uncertain).
+  New config: `lifestyle.phastyle`, `phastyle_path`, `phastyle_model`,
+  `phastyle_batch_size`, `min_confidence` (0.7). Needs `prokbert==0.0.48` and
+  `transformers >=4.56,<5` (installed with `pip install --no-deps`); auto-skips
+  to integrase-only evidence when either is missing. The subprocess runs with
+  `USE_TF=0 USE_TORCH=1` so a TensorFlow/Keras-3 install in the same environment
+  does not break the transformers import. Model note: PhaStyle is CC BY-NC-ND 4.0
+  (academic use).
+
 ### Fixed
+- **Module 09/11/12 found no predicted proteins (silent, wrong results)**:
+  modules 11 (counterdefense) and 12 (rbp) looked for the amino-acid FASTA at
+  `pharokka/<candidate>.faa`, a name Pharokka only writes in *protein* mode. In
+  the genome mode PhageFlow runs, the FASTA is named after the gene caller
+  (`phanotate.faa`, or `prodigal-gv.faa` in meta mode), so both modules silently
+  found nothing and reported an empty arsenal / no RBPs for every candidate. Added
+  the shared `tools.find_annotation_proteins` (tries the real gene-caller names,
+  falls back to Phold's `<prefix>_aa.fasta`) and routed both modules through it.
+- **missing-prerequisite summaries were never retried**: a module that recorded a
+  missing tool / unconfigured DB / un-run upstream / error wrote a summary file,
+  and the "skip if the summary exists" check then meant a plain re-run kept
+  reporting the old failure even after the user installed the tool or downloaded
+  the database — only `--force` recovered. Added `tsv.summary_is_final` /
+  `RETRYABLE_STATUSES`: such summaries are recomputed automatically while a real
+  result stays cached (Modules 10, 11, 12).
+- **Module 10 (taxonomy) — taxmyPHAGE integration**, verified against the
+  taxmyPHAGE 0.3.x source:
+  - `--force` re-runs produced no classification: taxmyPHAGE skips any genome
+    whose `Results_per_genome/<id>` exists and then writes an empty summary, so
+    `-f` is now always passed (PhageFlow's own check decides whether to re-run)
+    and a stale `Summary_taxonomy.tsv` is removed first.
+  - a non-zero exit was reported as "unclassified"; it is now `error`, because
+    taxmyPHAGE reports "no close ICTV relative" *inside* a normal summary, so a
+    crash is a real failure, not a biological call.
+  - the full lineage (`Full_taxonomy` column) was never parsed (the code looked
+    for "full classification"); placeholder ranks (`Unknown`, `Not Defined Yet`,
+    `New_genus`, `New_species`) were reported as real taxa — they now map to ""
+    with novelty carried by `status` (`ok` / `novel_species` / `novel_genus`).
+  - a fragmented candidate is classified per record; the longest record's row is
+    now used instead of the first.
+- **Module 14 (therapeutic) gave a stale verdict and a false novelty caution**:
+  it cached its own summary, so the verdict went stale after any upstream module
+  was re-run — the cache is dropped (the scorecard is a cheap re-synthesis). A
+  blank genus from a *failed or absent* taxonomy was reported as "review
+  (possible novel phage)"; a failed/missing taxonomy aggregate is now "unknown"
+  (no novelty claim), and placeholder genera in older aggregates are normalised
+  via `taxonomy.clean_rank`. The manifest reads taxmyPHAGE ranks through the same
+  helper, so a candidate is never named "New_genus sp. …".
+- **Module 13 (compare) representative pick**: ties used only the FASTA-header
+  `length` tag, which bin-rescue candidates lack; the real summed sequence length
+  is now used. Fixed two stale "Module 09" references to taxonomy (now Module 10).
+- **log ordering**: `tools.run_silent` / `run_cmd` now flush the `$ cmd` header
+  before the subprocess writes, so module logs no longer show the command *after*
+  its own output.
+
+### Dependencies
+- Pinned `numpy >=1.24,<2` (taxmyPHAGE requires numpy 1.x) and added
+  `transformers >=4.56,<5` across `environment.yml`, `pyproject.toml` and the
+  conda recipe. Added the previously missing `mmseqs2 =15.6f452` (needed by
+  Pharokka), `taxmyphage >=0.3` and `hmmer >=3.3` to `conda-recipe/meta.yaml`,
+  plus import smoke-tests for the characterisation modules.
+
+### Fixed (bibliographic)
 - **citation depuration (bibliographic)**: corrected inaccurate references found
   during a reference audit; documentation-only, no behaviour change.
   - `taxonomy.py`: taxmyPHAGE citation had a placeholder volume (`PHAGE 6:xxx`)
@@ -103,15 +184,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   the whole pipeline.
 - **optional databases wired into `download-databases`**: the setup command now
   fetches the **taxmyPHAGE** ICTV database (Module 10, `--taxmyphage`), the
-  **dbAPIS** anti-defense HMM profiles (Module 11, `--dbapis`) and the
-  **PhaBOX2** database for PhaTYP lifestyle (Module 09, `--phabox2`), writing each
-  into its own config section (`taxonomy.db`, `counterdefense.db`,
-  `lifestyle.phatyp_db`). `--all` now covers taxmyPHAGE and dbAPIS (their tools
-  ship in `environment.yml`); `--phabox2` stays opt-in because PhaBOX2 is an
-  external tool. The same three databases now also resolve from `$PHAGEFLOW_DB`
-  (sub-dirs `taxmyphage_db/`, `dbapis/dbAPIS.hmm`, `phabox_db_v2_2/`) when a
-  config file does not set them, so a bioconda install configured only with
-  `$PHAGEFLOW_DB` finds every database. Explicit config paths still win.
+  **dbAPIS** anti-defense HMM profiles (Module 11, `--dbapis`) and sets up
+  **PhaStyle** for lifestyle (Module 09, `--phastyle`: clones the repo and
+  snapshots the ProkBERT model), writing each into its own config section
+  (`taxonomy.db`, `counterdefense.db`, `lifestyle.phastyle_path` /
+  `lifestyle.phastyle_model`). `--all` now covers taxmyPHAGE, dbAPIS and
+  PhaStyle. The databases also resolve from `$PHAGEFLOW_DB` (sub-dirs
+  `taxmyphage_db/`, `dbapis/dbAPIS.hmm`, `PhaStyle/`) when a config file does not
+  set them, so a bioconda install configured only with `$PHAGEFLOW_DB` finds
+  every database. Explicit config paths still win.
 - **consensus viral identification (Module 05, optional)**: geNomad calls can now
   be cross-checked against **VirSorter2** (Guo et al. 2021, *Microbiome* 9:37), an
   orthogonal random-forest classifier, to assign a per-contig `viral_confidence`

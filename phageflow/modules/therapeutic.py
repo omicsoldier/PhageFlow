@@ -36,10 +36,11 @@ from pathlib import Path
 
 from rich.panel import Panel
 
+from phageflow.modules.taxonomy import clean_rank
 from phageflow.utils.config import Config
 from phageflow.utils.logger import console, log_info, log_step, log_warn
 from phageflow.utils.tools import fasta_header_tags, mkdirs
-from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
+from phageflow.utils.tsv import RETRYABLE_STATUSES, upsert_aggregate, write_row_tsv
 
 STEP = "14_therapeutic"
 
@@ -81,9 +82,10 @@ def run(
         log_info("  therapeutic scorecard disabled in config — skipping")
         return summary_tsv
 
-    if summary_tsv.exists() and not force:
-        log_info("  Already scored — skipping  (--force to re-run)")
-        return summary_tsv
+    # No "already scored" shortcut: the scorecard is a cheap synthesis of the
+    # upstream aggregates, and caching it left a stale verdict whenever an
+    # upstream module (lifestyle, resistance, taxonomy …) was re-run.
+    del force
 
     if not genome.exists():
         log_warn(f"  Genome not found: {genome}")
@@ -177,11 +179,16 @@ def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None, rbp=No
         cautions.append(f"completeness {completeness:.0f}% < {min_comp:.0f}%")
 
     # ── Taxonomy (placeable) ─────────────────────────────────────────────────
-    genus  = (tax.get("genus") or "").strip()
-    status = (tax.get("status") or "").strip().lower()
-    if not tax:
+    # Aggregates written before Module 10 normalised taxmyPHAGE placeholders may
+    # still carry "New_genus"/"Unknown" as a genus — that is not a placement.
+    genus  = clean_rank(tax.get("genus"))
+    tax_status = (tax.get("status") or "").strip()
+    if not tax or tax_status in RETRYABLE_STATUSES:
+        # Not run / tool missing / taxmyPHAGE failed — no evidence of novelty.
         tax_gate = "unknown"
-    elif genus or status == "ok":
+        if tax:
+            cautions.append(f"taxonomy not available ({tax_status})")
+    elif genus:
         tax_gate = "pass"
     else:
         tax_gate = "review"

@@ -19,6 +19,7 @@ import csv
 import hashlib
 from pathlib import Path
 
+from phageflow.modules.taxonomy import clean_rank
 from phageflow.utils.config import Config
 from phageflow.utils.logger import log_info, log_ok, log_step
 from phageflow.utils.tsv import upsert_aggregate
@@ -59,9 +60,9 @@ def build(cfg: Config, sample_id: str, candidates: list[Path]) -> Path | None:
         ther = _first_row(_summary(cfg, _THERAPEUTIC, sample_id, candidate_id, "therapeutic"))
 
         genomad_family = (meta.get("genomad_family") or "").strip()
-        tax_family     = (tax.get("family")  or "").strip()
-        tax_genus      = (tax.get("genus")   or "").strip()
-        tax_species    = (tax.get("species") or "").strip()
+        tax_family     = clean_rank(tax.get("family"))
+        tax_genus      = clean_rank(tax.get("genus"))
+        tax_species    = clean_rank(tax.get("species"))
 
         # Name evolution, tracked: the provisional label is what Module 05/06
         # geNomad alone can say; the final display_name upgrades to the

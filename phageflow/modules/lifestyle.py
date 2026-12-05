@@ -7,32 +7,39 @@ the host chromosome and mobilise bacterial genes (including AMR / virulence) via
 transduction, so they are generally excluded from therapeutic use.
 
 The prediction is run on genomes already confirmed as viral and quality-tiered
-by Modules 04–05, which is important: lifestyle classifiers assume a phage
+by Modules 05–06, which is important: lifestyle classifiers assume a phage
 genome as input and mis-call whole bacterial chromosomes as temperate.
 
 Evidence sources (dual-evidence, mirroring resistance.py)
 ---------------------------------------------------------
-1. PhaTYP    — BERT model (PhaBOX2). Works on both complete and *fragmented*
-   contigs, so it covers every quality tier.
-   Shang et al. 2023, Brief Bioinform 24:bbac487.
-2. Integrase evidence — presence of an integrase / recombinase / excisionase
-   among the Pharokka PHROG annotations (Module 07) is a direct, mechanistic
-   marker of lysogeny and is combined as supporting evidence.
+1. PhaStyle  — fine-tuned ProkBERT genomic language model working directly on
+   the nucleotide sequence (contigs are split into 512-nt segments whose
+   probabilities are aggregated), so it handles complete *and* fragmented
+   genomes. Runs on GPU automatically when one is available.
+   Ligeti et al. 2024, Front Microbiol 14:1331233 (ProkBERT family);
+   github.com/nbrg-ppcu/PhaStyle (CC BY-NC-ND 4.0 — academic use).
+2. Integrase evidence — an integrase / recombinase / excisionase, or a PHROG
+   "integration and excision" category, among the Module 07 annotations
+   (Pharokka and, when present, Phold structural annotations) is a direct,
+   mechanistic marker of lysogeny and is combined as supporting evidence.
 
 Consensus
 ---------
-A candidate is called TEMPERATE when PhaTYP calls it temperate with high
-confidence or an integrase is annotated; LYTIC when PhaTYP calls it virulent
-with no integrase; otherwise UNCERTAIN. ``temperate_flag = YES`` whenever any
-temperate evidence is present — a conservative biosafety stance.
+A candidate is called TEMPERATE when PhaStyle calls it temperate with high
+confidence or an integrase is annotated; LYTIC when PhaStyle calls it virulent
+with high confidence and no integrase; otherwise UNCERTAIN.
+``temperate_flag = YES`` whenever any temperate evidence is present — a
+conservative biosafety stance.
 
 IMPORTANT: these are *predictions*. Lifestyle must be confirmed experimentally
-(e.g. induction assays) before therapeutic use
-(Pharmaceuticals 2025 review on phage genomics for therapeutic development).
+(e.g. induction assays) before therapeutic use.
 """
 from __future__ import annotations
 
 import csv
+import importlib.util
+import os
+import sys
 from pathlib import Path
 
 from rich.panel import Panel
@@ -41,24 +48,39 @@ from phageflow.utils.config import Config
 from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, console,
 )
-from phageflow.utils.tools import check_tool, run_silent, mkdirs
+from phageflow.utils.tools import run_silent, mkdirs
 from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
 
 STEP = "09_lifestyle"
 
 # Probability at/above which a predictor call is treated as "high confidence".
-_MIN_CONFIDENCE_DEFAULT = 0.5
+# PhaStyle is a binary classifier, so the winning class always has p >= 0.5:
+# a 0.5 threshold would make every call "confident" and UNCERTAIN unreachable.
+_MIN_CONFIDENCE_DEFAULT = 0.7
 
-# PHROG-annotation keywords that mechanistically indicate lysogeny. Matched
-# case-insensitively against the Pharokka per-CDS annotation text.
+# Hugging Face id of the fine-tuned PhaStyle model (downloaded on first use
+# into the Hugging Face cache; a local directory path also works).
+_PHASTYLE_MODEL_DEFAULT = "neuralbioinfo/PhaStyle-mini"
+
+# PhaStyle's own script relies on prokbert 0.0.48 (later prokbert releases
+# dropped the star-import chain that supplies `argparse` to PhaStyle.py).
+_PROKBERT_HINT = "pip install --no-deps prokbert==0.0.48"
+
+# Annotation keywords that mechanistically indicate lysogeny. Matched
+# case-insensitively against the Pharokka / Phold per-CDS annotation text.
+# "integration and excision" is the PHROG functional category that groups
+# integrases, excisionases and site-specific recombinases. A bare "recombinase"
+# is deliberately NOT used: homologous-recombination enzymes such as T4's
+# "UvsX-like recombinase" or Red/RecT-like recombinases occur in strictly lytic
+# phages and would turn them into false temperate calls.
 _LYSOGENY_KEYWORDS = (
+    "integration and excision",
     "integrase",
-    "recombinase",
     "excisionase",
-    "transposase",
-    "cre recombinase",
+    "site-specific recombinase",
     "serine recombinase",
     "tyrosine recombinase",
+    "transposase",
 )
 
 _CALL_TEMPERATE = "temperate"
@@ -104,36 +126,45 @@ def run(
         log_info("  Already predicted — skipping  (--force to re-run)")
         return summary_tsv
 
+    # Start a fresh log per prediction so stale errors from earlier attempts
+    # are not mistaken for the current run's.
+    log_f.unlink(missing_ok=True)
+
     lc = getattr(cfg, "lifestyle", None)
-    use_phatyp   = getattr(lc, "phatyp",   True)
+    use_phastyle = getattr(lc, "phastyle", True)
     min_conf     = float(getattr(lc, "min_confidence", _MIN_CONFIDENCE_DEFAULT))
 
     active_warnings: list[str] = []
 
-    # ── 1. PhaTYP (PhaBOX2) ──────────────────────────────────────────────────────
-    phatyp = {"call": "", "prob": "", "status": "skipped"}
-    if use_phatyp:
-        phatyp = _run_phatyp(genome, candidate_id, out_dir, cfg, log_f)
-        if phatyp["status"] == "missing_tool":
-            active_warnings.append("PhaTYP (phabox2) not in PATH — install PhaBOX2 to enable")
-        elif phatyp["status"] == "missing_db":
-            active_warnings.append("PhaTYP database not set — set lifestyle.phatyp_db in config")
+    # ── 1. PhaStyle (ProkBERT) ───────────────────────────────────────────────
+    phastyle = {"call": "", "prob": "", "status": "skipped"}
+    if use_phastyle:
+        phastyle = _run_phastyle(genome, out_dir, cfg, log_f)
+        if phastyle["status"] == "missing_tool":
+            active_warnings.append(
+                "PhaStyle not configured — set lifestyle.phastyle_path to the "
+                "cloned PhaStyle repo (git clone https://github.com/nbrg-ppcu/PhaStyle)")
+        elif phastyle["status"] == "missing_prokbert":
+            active_warnings.append(f"prokbert not installed — {_PROKBERT_HINT}")
+        elif phastyle["status"] == "error":
+            active_warnings.append(f"PhaStyle failed — see {log_f}")
 
-    # ── 2. Integrase evidence (Pharokka) ─────────────────────────────────────────
+    # ── 2. Integrase evidence (Pharokka + Phold) ─────────────────────────────
     integrase = _integrase_evidence(cfg, sample_id, candidate_id)
+    if not integrase["annotation_found"]:
+        active_warnings.append(
+            "Module 07 annotation not found — integrase evidence unavailable")
 
-    # ── Consensus ────────────────────────────────────────────────────────────────
-    final_call, rationale, temperate_flag = _consensus(
-        phatyp, integrase, min_conf,
-    )
+    # ── Consensus ────────────────────────────────────────────────────────────
+    final_call, rationale, temperate_flag = _consensus(phastyle, integrase, min_conf)
 
     row = {
         "sample_id":         sample_id,
         "candidate_id":      candidate_id,
         "final_call":        final_call,
         "temperate_flag":    "YES" if temperate_flag else "NO",
-        "phatyp_call":       phatyp["call"] or "NA",
-        "phatyp_prob":       phatyp["prob"] or "NA",
+        "phastyle_call":     phastyle["call"] or "NA",
+        "phastyle_prob":     phastyle["prob"] or "NA",
         "integrase_found":   "YES" if integrase["found"] else "NO",
         "integrase_hits":    ";".join(integrase["hits"]) if integrase["hits"] else "",
         "rationale":         rationale,
@@ -141,148 +172,180 @@ def run(
 
     write_row_tsv(summary_tsv, _HEADERS, row)
     upsert_aggregate(cfg.reports(STEP) / "lifestyle_aggregate.tsv", _HEADERS, row)
-    _print_panel(candidate_id, out_dir, rpt_dir, row, active_warnings)
+    _print_panel(candidate_id, rpt_dir, row, active_warnings)
 
     log_step(f"Module 09 completed ✓  [{candidate_id}]")
     return summary_tsv
 
 
-# ── PhaTYP (PhaBOX2) ────────────────────────────────────────────────────────────
+# ── PhaStyle (ProkBERT) ─────────────────────────────────────────────────────────
 
-def _run_phatyp(genome: Path, candidate_id: str, out_dir: Path, cfg, log_f: Path) -> dict:
-    """Run PhaTYP via PhaBOX2 and parse its prediction table.
+def _phastyle_script(cfg) -> Path | None:
+    """Resolve ``lifestyle.phastyle_path`` (repo dir or the script) to PhaStyle.py."""
+    p = getattr(getattr(cfg, "lifestyle", None), "phastyle_path", None)
+    if not p:
+        return None
+    p = Path(p).expanduser()
+    if p.is_dir():
+        p = p / "bin" / "PhaStyle.py"
+    return p if p.is_file() else None
 
-    Gated on the ``phabox2`` executable and a configured ``lifestyle.phatyp_db``.
-    PhaBOX2 writes its lifestyle table under the output directory; the exact
-    filename varies by version, so the parser searches for it.
+
+def _phastyle_env() -> dict:
+    """Child environment for PhaStyle.
+
+    transformers 4.x imports its TensorFlow backend whenever TensorFlow is
+    installed (geNomad pulls it in), which aborts under Keras 3. PhaStyle is
+    pure PyTorch, so TensorFlow is switched off for the child process only.
     """
-    if not check_tool("phabox2"):
-        log_warn("  [PhaTYP] phabox2 not found in PATH — skipping")
+    env = dict(os.environ)
+    env["USE_TF"] = "0"
+    env["USE_TORCH"] = "1"
+    env.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+    env.setdefault("TOKENIZERS_PARALLELISM", "false")
+    return env
+
+
+def _run_phastyle(genome: Path, out_dir: Path, cfg, log_f: Path) -> dict:
+    """Run PhaStyle on *genome* and parse its per-contig prediction table.
+
+    Gated on a configured ``lifestyle.phastyle_path`` and an importable
+    ``prokbert``. PhaStyle is executed with this interpreter so it sees the
+    same environment as PhageFlow; it writes a scratch folder into its working
+    directory, so it runs inside the module's output folder.
+    """
+    script = _phastyle_script(cfg)
+    if script is None:
+        log_warn("  [PhaStyle] lifestyle.phastyle_path not set or invalid — skipping")
         return {"call": "", "prob": "", "status": "missing_tool"}
+    if importlib.util.find_spec("prokbert") is None:
+        log_warn(f"  [PhaStyle] prokbert not installed ({_PROKBERT_HINT}) — skipping")
+        return {"call": "", "prob": "", "status": "missing_prokbert"}
 
-    db = getattr(getattr(cfg, "lifestyle", None), "phatyp_db", None)
-    if not db or not Path(db).exists():
-        log_warn("  [PhaTYP] database not found — set lifestyle.phatyp_db — skipping")
-        return {"call": "", "prob": "", "status": "missing_db"}
+    lc        = getattr(cfg, "lifestyle", None)
+    model     = str(getattr(lc, "phastyle_model", None) or _PHASTYLE_MODEL_DEFAULT)
+    batch     = int(getattr(lc, "phastyle_batch_size", 32) or 32)
+    work_dir  = (out_dir / "phastyle").resolve()
+    pred_tsv  = work_dir / "phastyle_predictions.tsv"
+    mkdirs(work_dir)
+    pred_tsv.unlink(missing_ok=True)
 
-    phatyp_out = out_dir / "phatyp"
-    mkdirs(phatyp_out)
     try:
         run_silent(
-            ["phabox2", "--task", "phatyp",
-             "--contigs", str(genome),
-             "--outpth", str(phatyp_out),
-             "--dbdir", str(db),
-             "--threads", str(cfg.threads)],
-            log_file=log_f, check=True,
+            [sys.executable, str(script.resolve()),
+             "--fastain", str(genome.resolve()),
+             "--out", str(pred_tsv),
+             "--ftmodel", model,
+             "--num-cores", str(cfg.threads),
+             "--batch-size", str(batch)],
+            log_file=log_f, check=True, cwd=work_dir, env=_phastyle_env(),
         )
-    except Exception as e:
-        log_warn(f"  [PhaTYP] failed: {e}")
+    except Exception as e:  # noqa: BLE001 — degrade gracefully to integrase-only
+        code = getattr(e, "returncode", "?")
+        log_warn(f"  [PhaStyle] failed (exit {code})")
         return {"call": "", "prob": "", "status": "error"}
 
-    result = _parse_phatyp(phatyp_out)
+    result = _parse_phastyle(pred_tsv)
     if result["status"] == "ok":
-        log_ok(f"  [PhaTYP] {result['call']} (score={result['prob']})")
+        log_ok(f"  [PhaStyle] {result['call']} (p={result['prob']})")
+    else:
+        log_warn(f"  [PhaStyle] no usable prediction in {pred_tsv.name}")
     return result
 
 
-def _parse_phatyp(out_dir: Path) -> dict:
-    """Parse a PhaBOX2 PhaTYP prediction table (CSV or TSV).
+def _parse_phastyle(pred_tsv: Path) -> dict:
+    """Parse PhaStyle's TSV into a single per-candidate call.
 
-    Looks for a file whose name contains 'phatyp' and 'prediction', then reads
-    the first data row's lifestyle label and score. Column names vary across
-    PhaBOX versions, so candidate names are tried in order.
+    PhaStyle writes one row per FASTA record::
+
+        sequence_id  fasta_id  predicted_label  score_temperate  score_virulent
+
+    A multi-contig candidate is summarised by the mean of each class score; the
+    call is the higher mean and ``prob`` is that mean (the call's probability).
     """
-    out_dir = Path(out_dir)
-    if not out_dir.exists():
+    pred_tsv = Path(pred_tsv)
+    if not pred_tsv.exists():
         return {"call": "", "prob": "", "status": "error"}
-
-    candidates = sorted(
-        p for p in out_dir.rglob("*prediction*")
-        if p.suffix.lower() in (".tsv", ".csv") and "phatyp" in p.name.lower()
-    )
-    if not candidates:
-        candidates = sorted(
-            p for p in out_dir.rglob("*phatyp*")
-            if p.suffix.lower() in (".tsv", ".csv")
-        )
-    if not candidates:
-        return {"call": "", "prob": "", "status": "error"}
-
-    path = candidates[0]
-    delim = "\t" if path.suffix.lower() == ".tsv" else ","
     try:
-        with open(path, newline="") as f:
-            rows = list(csv.DictReader(f, delimiter=delim))
-    except Exception:
-        return {"call": "", "prob": "", "status": "error"}
-    if not rows:
+        with open(pred_tsv, newline="") as f:
+            rows = list(csv.DictReader(f, delimiter="\t"))
+    except (OSError, csv.Error):
         return {"call": "", "prob": "", "status": "error"}
 
-    row = rows[0]
-    lower = {k.lower(): k for k in row}
-
-    # PhaBOX2 (v2.x) writes `final_prediction/phatyp_prediction.tsv` with the
-    # header `Accession  Length  TYPE  PhaTYPScore` (TYPE = virulent/temperate,
-    # PhaTYPScore = deep-learning score). Older/alternative builds use Pred/Score,
-    # so accept both — including PhaBOX2's `PhaTYPScore` (no underscore).
-    pred_col  = next((lower[c] for c in ("type", "pred", "lifestyle", "prediction") if c in lower), None)
-    score_col = next((lower[c] for c in ("phatypscore", "score", "phatyp_score", "pred_score", "confidence") if c in lower), None)
-    if pred_col is None:
+    vir: list[float] = []
+    tem: list[float] = []
+    for r in rows:
+        try:
+            v = float(r.get("score_virulent", ""))
+            t = float(r.get("score_temperate", ""))
+        except (TypeError, ValueError):
+            continue
+        vir.append(v)
+        tem.append(t)
+    if not vir:
         return {"call": "", "prob": "", "status": "error"}
 
-    label = (row.get(pred_col) or "").strip().lower()
-    score = (row.get(score_col) or "").strip() if score_col else ""
-    if "temperate" in label or "lysogen" in label:
-        call = _CALL_TEMPERATE
-    elif "virulent" in label or "lytic" in label:
-        call = _CALL_LYTIC
-    else:
-        return {"call": "", "prob": "", "status": "error"}
-    return {"call": call, "prob": score, "status": "ok"}
+    mean_vir = sum(vir) / len(vir)
+    mean_tem = sum(tem) / len(tem)
+    if mean_vir >= mean_tem:
+        return {"call": _CALL_LYTIC, "prob": f"{mean_vir:.4f}", "status": "ok"}
+    return {"call": _CALL_TEMPERATE, "prob": f"{mean_tem:.4f}", "status": "ok"}
 
 
-# ── Integrase evidence (Pharokka) ───────────────────────────────────────────────
+# ── Integrase evidence (Pharokka + Phold) ───────────────────────────────────────
 
-def _integrase_evidence(cfg, sample_id: str, candidate_id: str) -> dict:
-    """Scan Pharokka per-CDS annotations for lysogeny-associated functions."""
+def _annotation_tables(cfg, sample_id: str, candidate_id: str) -> list[tuple[str, Path]]:
+    """Return the existing per-CDS annotation tables for *candidate_id*."""
     ann_dir = cfg.results("07_annotation") / sample_id / candidate_id
     if not ann_dir.exists():
         legacy = cfg.results("07_annotation") / candidate_id
         if (legacy / "pharokka").exists():
             ann_dir = legacy
+
+    tables: list[tuple[str, Path]] = []
     merged = ann_dir / "pharokka" / f"{candidate_id}_cds_final_merged_output.tsv"
+    if merged.exists():
+        tables.append(("pharokka", merged))
 
+    phold_dir = ann_dir / "phold"
+    phold = phold_dir / f"{candidate_id}_per_cds_predictions.tsv"
+    if not phold.exists() and phold_dir.exists():
+        found = sorted(phold_dir.glob("*per_cds*predictions*.tsv"))
+        phold = found[0] if found else phold
+    if phold.exists():
+        tables.append(("phold", phold))
+    return tables
+
+
+def _integrase_evidence(cfg, sample_id: str, candidate_id: str) -> dict:
+    """Scan Pharokka and Phold per-CDS annotations for lysogeny functions."""
+    tables = _annotation_tables(cfg, sample_id, candidate_id)
     hits: list[str] = []
-    if not merged.exists():
-        return {"found": False, "hits": hits}
+    for source, path in tables:
+        try:
+            with open(path, newline="") as f:
+                reader = csv.DictReader(f, delimiter="\t")
+                fields = reader.fieldnames or []
+                text_cols = [c for c in fields if c.lower() in
+                             ("annot", "product", "function", "category", "description")]
+                for r in reader:
+                    blob = " ".join((r.get(c) or "") for c in text_cols).lower()
+                    for kw in _LYSOGENY_KEYWORDS:
+                        if kw in blob:
+                            hits.append(f"{kw} ({source})")
+                            break
+        except (OSError, csv.Error):
+            continue
 
-    try:
-        with open(merged, newline="") as f:
-            reader = csv.DictReader(f, delimiter="\t")
-            # Annotation text may live in 'annot', 'product' or 'phrog'/'function'.
-            fields = reader.fieldnames or []
-            text_cols = [c for c in fields
-                         if c.lower() in ("annot", "product", "function", "description")]
-            for r in reader:
-                blob = " ".join((r.get(c) or "") for c in text_cols).lower()
-                for kw in _LYSOGENY_KEYWORDS:
-                    if kw in blob:
-                        hits.append(kw)
-                        break
-    except Exception:
-        return {"found": False, "hits": hits}
-
-    # De-duplicate while preserving order
     seen: set = set()
     uniq = [h for h in hits if not (h in seen or seen.add(h))]
-    return {"found": bool(uniq), "hits": uniq}
+    return {"found": bool(uniq), "hits": uniq, "annotation_found": bool(tables)}
 
 
 # ── Consensus ────────────────────────────────────────────────────────────────
 
-def _consensus(phatyp: dict, integrase: dict, min_conf: float):
-    """Combine the PhaTYP prediction + integrase evidence into a final call.
+def _consensus(phastyle: dict, integrase: dict, min_conf: float):
+    """Combine the PhaStyle prediction + integrase evidence into a final call.
 
     Returns (final_call, rationale, temperate_flag).
     """
@@ -290,39 +353,36 @@ def _consensus(phatyp: dict, integrase: dict, min_conf: float):
 
     def _high_conf(pred: dict) -> bool:
         try:
-            return pred["status"] == "ok" and float(pred["prob"]) >= min_conf
+            return float(pred["prob"]) >= min_conf
         except (ValueError, TypeError, KeyError):
-            return pred.get("status") == "ok"  # score missing but a call was made
+            return True  # a call was made but no score was reported
 
+    have_predictor = phastyle.get("status") == "ok" and bool(phastyle.get("call"))
     temperate_votes = 0
     lytic_votes     = 0
-    if phatyp.get("status") == "ok" and phatyp.get("call"):
-        hc = _high_conf(phatyp)
-        reasons.append(f"PhaTYP={phatyp['call']}"
-                       + (f"({phatyp['prob']})" if phatyp.get("prob") else "")
+    if have_predictor:
+        hc = _high_conf(phastyle)
+        reasons.append(f"PhaStyle={phastyle['call']}"
+                       + (f"({phastyle['prob']})" if phastyle.get("prob") else "")
                        + ("" if hc else " [low-conf]"))
-        if phatyp["call"] == _CALL_TEMPERATE:
-            temperate_votes += 1 if hc else 0
-        elif phatyp["call"] == _CALL_LYTIC:
-            lytic_votes += 1 if hc else 0
+        if hc and phastyle["call"] == _CALL_TEMPERATE:
+            temperate_votes += 1
+        elif hc and phastyle["call"] == _CALL_LYTIC:
+            lytic_votes += 1
 
     if integrase["found"]:
         reasons.append("integrase annotated")
 
-    have_predictor = phatyp.get("status") == "ok"
-
-    # Decision
     if integrase["found"] or temperate_votes > 0:
         final = _CALL_TEMPERATE
-    elif have_predictor and lytic_votes > 0 and temperate_votes == 0:
+    elif lytic_votes > 0:
         final = _CALL_LYTIC
-    elif not have_predictor:
-        final = _CALL_UNCERTAIN
-        reasons.append("no predictor available")
     else:
         final = _CALL_UNCERTAIN
+        if not have_predictor:
+            reasons.append("no predictor available")
 
-    temperate_flag = final == _CALL_TEMPERATE or integrase["found"]
+    temperate_flag = final == _CALL_TEMPERATE
     rationale = "; ".join(reasons) if reasons else "no evidence"
     return final, rationale, temperate_flag
 
@@ -331,12 +391,12 @@ def _consensus(phatyp: dict, integrase: dict, min_conf: float):
 
 _HEADERS = [
     "sample_id", "candidate_id", "final_call", "temperate_flag",
-    "phatyp_call", "phatyp_prob",
+    "phastyle_call", "phastyle_prob",
     "integrase_found", "integrase_hits", "rationale",
 ]
 
 
-def _print_panel(candidate_id, out_dir, rpt_dir, row, active_warnings) -> None:
+def _print_panel(candidate_id, rpt_dir, row, active_warnings) -> None:
     call = row["final_call"]
     color = {"temperate": "bold yellow", "lytic": "bold green"}.get(call, "bold white")
     flag_color = "bold red" if row["temperate_flag"] == "YES" else "bold green"
@@ -347,7 +407,7 @@ def _print_panel(candidate_id, out_dir, rpt_dir, row, active_warnings) -> None:
         f"  [cyan]Temperate flag:[/cyan] [{flag_color}]{row['temperate_flag']}[/{flag_color}]",
         "",
         "[bold]Evidence[/bold]",
-        f"  [cyan]PhaTYP   :[/cyan] {row['phatyp_call']} (score={row['phatyp_prob']})",
+        f"  [cyan]PhaStyle :[/cyan] {row['phastyle_call']} (p={row['phastyle_prob']})",
         f"  [cyan]Integrase:[/cyan] {row['integrase_found']}"
         + (f"  ({row['integrase_hits']})" if row['integrase_hits'] else ""),
         "",

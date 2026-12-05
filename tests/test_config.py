@@ -83,7 +83,7 @@ def test_relative_and_absolute_db_paths(tmp_path):
 def _make_env_db(root: Path) -> Path:
     (root / "checkv_db" / "checkv-db-v1.6").mkdir(parents=True)
     for d in ("genomad_db", "pharokka_db", "phold_db", "k2_db", "taxmyphage_db",
-              "phabox_db_v2_2"):
+              "PhaStyle"):
         (root / d).mkdir(parents=True)
     (root / "dbapis").mkdir(parents=True)
     (root / "dbapis" / "dbAPIS.hmm").write_text("")
@@ -106,7 +106,7 @@ def test_env_db_resolves_optional_module_databases(tmp_path, monkeypatch):
     cfg = load_config(BUNDLED, workdir=tmp_path, is_bundled=True)
     assert cfg.taxonomy.db == db / "taxmyphage_db"
     assert cfg.counterdefense.db == db / "dbapis" / "dbAPIS.hmm"
-    assert cfg.lifestyle.phatyp_db == db / "phabox_db_v2_2"
+    assert cfg.lifestyle.phastyle_path == db / "PhaStyle"
 
 
 def test_explicit_section_db_beats_env_db(tmp_path, monkeypatch):

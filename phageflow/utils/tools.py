@@ -87,6 +87,7 @@ def run(
         log_file.parent.mkdir(parents=True, exist_ok=True)
         with open(log_file, "a") as lf:
             lf.write(f"\n$ {cmd_str}\n")
+            lf.flush()  # header must precede the child's output in the log
             result = subprocess.run(
                 cmd, stdout=lf, stderr=lf,
                 shell=shell, cwd=cwd, env=env,
@@ -109,8 +110,13 @@ def run_silent(
     check: bool = True,
     cwd: Optional[Path] = None,
     shell: bool = False,
+    env: Optional[dict] = None,
 ) -> subprocess.CompletedProcess:
-    """Run command silently (capture all output)."""
+    """Run command silently (capture all output).
+
+    ``env`` replaces the child's environment when given (pass a copy of
+    ``os.environ`` with the overrides you need).
+    """
     if isinstance(cmd, list):
         cmd_str = " ".join(str(c) for c in cmd)
     else:
@@ -120,12 +126,15 @@ def run_silent(
         log_file.parent.mkdir(parents=True, exist_ok=True)
         with open(log_file, "a") as lf:
             lf.write(f"\n$ {cmd_str}\n")
+            # Flush before the child writes to the same fd, otherwise the
+            # buffered "$ cmd" header lands *after* the tool's output.
+            lf.flush()
             result = subprocess.run(
-                cmd, stdout=lf, stderr=lf, cwd=cwd, shell=shell
+                cmd, stdout=lf, stderr=lf, cwd=cwd, shell=shell, env=env,
             )
     else:
         result = subprocess.run(
-            cmd, capture_output=True, text=True, cwd=cwd, shell=shell
+            cmd, capture_output=True, text=True, cwd=cwd, shell=shell, env=env,
         )
 
     if check and result.returncode != 0:
@@ -282,6 +291,25 @@ def resolve_hmm(db, prefer=()) -> Optional[Path]:
         hmms = sorted(db.glob("*.hmm"))
         if hmms:
             return hmms[0]
+    return None
+
+
+def find_annotation_proteins(ann_dir: Path, candidate_id: str) -> Optional[Path]:
+    """Return the predicted-protein FASTA of a Module 07 annotation directory.
+
+    Pharokka genome mode names its amino-acid FASTA after the gene caller
+    (``phanotate.faa`` for a single contig, ``prodigal-gv.faa`` in meta mode,
+    ``prodigal.faa`` with ``-g prodigal``) — never ``<prefix>.faa``, which only
+    ``pharokka_proteins.py`` writes. Phold's ``<prefix>_aa.fasta`` carries the
+    same locus tags and is used as a fallback.
+    """
+    ann_dir = Path(ann_dir)
+    pk = ann_dir / "pharokka"
+    for p in (pk / "phanotate.faa", pk / "prodigal-gv.faa", pk / "prodigal.faa",
+              pk / f"{candidate_id}.faa",
+              ann_dir / "phold" / f"{candidate_id}_aa.fasta"):
+        if p.exists() and p.stat().st_size > 0:
+            return p
     return None
 
 
