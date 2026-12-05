@@ -806,3 +806,71 @@ def test_pharokka_locustag_equals_contig_id(tmp_path: Path, monkeypatch):
         f"locustag {locustag!r} diverges from contig id — Phold will truncate "
         f"the contig name"
     )
+
+
+def test_contig_alias_map_is_foldseek_safe():
+    from phageflow.modules import annotate
+    import re
+    m = annotate._contig_alias_map(["uce01_001", "uisek02_003", "uce01_001"])
+    # aliases are unique per distinct real id and purely pfctg + lowercase
+    # letters (no digits, no separators) so Foldseek cannot read them as an
+    # accession-like id and truncate the query.
+    for real, alias in m.items():
+        assert re.fullmatch(r"pfctg[a-z]+", alias), f"unsafe alias {alias!r}"
+    assert len(set(m.values())) == len(m)
+
+
+def test_run_phold_aliases_contig_and_restores_real_id(tmp_path: Path, monkeypatch):
+    # Regression for the Foldseek contig-name truncation (uce01_001 -> e01_001).
+    # _run_phold must (1) feed Phold a GBK whose contig id is a Foldseek-safe
+    # alias, and (2) restore the real contig id in every Phold output file, so
+    # downstream modules never see the alias.
+    from phageflow.modules import annotate
+    from phageflow.utils.config import Config
+    from Bio.Seq import Seq
+    from Bio.SeqRecord import SeqRecord
+    from Bio.SeqFeature import SeqFeature, FeatureLocation
+    from Bio import SeqIO
+
+    cfg = Config()
+    cfg.annotate.phold_gpu = False  # no GPU path in the test
+
+    cdir = tmp_path / "uce01_001"; cdir.mkdir()
+    phold_dir = cdir / "phold"; phold_dir.mkdir()
+    rpt_dir   = tmp_path / "rpt"; rpt_dir.mkdir()
+    input_gbk = cdir / "pharokka.gbk"
+    gbk_out   = phold_dir / "uce01_001.gbk"
+
+    rec = SeqRecord(Seq("ATG" * 40), id="uce01_001", name="uce01_001",
+                    annotations={"molecule_type": "DNA", "topology": "linear"})
+    rec.features = [SeqFeature(FeatureLocation(0, 90), type="CDS",
+                    qualifiers={"locus_tag": ["uce01_001_CDS_0001"]})]
+    SeqIO.write([rec], str(input_gbk), "genbank")
+
+    def _fake_phold(cmd, **kw):
+        # Simulate Phold: discover the aliased input it was given and write
+        # outputs that carry the ALIAS as the contig id (as real Phold would).
+        inp  = Path(cmd[cmd.index("-i") + 1])
+        outd = Path(cmd[cmd.index("-o") + 1])
+        pref = cmd[cmd.index("-p") + 1]
+        alias = list(SeqIO.parse(str(inp), "genbank"))[0].id
+        assert alias.startswith("pfctg") and alias.isalpha(), (
+            f"Phold was handed an unsafe contig id {alias!r}"
+        )
+        outd.mkdir(parents=True, exist_ok=True)
+        (outd / f"{pref}.gbk").write_text(f"LOCUS       {alias}   120 bp\n//\n")
+        (outd / f"{pref}_per_cds_predictions.tsv").write_text(
+            "contig_id\tcds_id\tproduct\n"
+            f"{alias}\tuce01_001_CDS_0001\ttail protein\n"
+        )
+
+    monkeypatch.setattr(annotate, "run_silent", _fake_phold)
+
+    annotate._run_phold(cfg, "uce01_001", input_gbk, phold_dir, gbk_out,
+                        rpt_dir, force=False)
+
+    # The real contig id must be restored in every Phold output.
+    gbk_txt = (phold_dir / "uce01_001.gbk").read_text()
+    tsv_txt = (phold_dir / "uce01_001_per_cds_predictions.tsv").read_text()
+    assert "uce01_001" in gbk_txt and "pfctg" not in gbk_txt
+    assert "uce01_001" in tsv_txt and "pfctg" not in tsv_txt
