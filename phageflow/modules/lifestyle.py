@@ -222,8 +222,12 @@ def _parse_phatyp(out_dir: Path) -> dict:
     row = rows[0]
     lower = {k.lower(): k for k in row}
 
-    pred_col  = next((lower[c] for c in ("pred", "type", "lifestyle", "prediction") if c in lower), None)
-    score_col = next((lower[c] for c in ("score", "phatyp_score", "pred_score", "confidence") if c in lower), None)
+    # PhaBOX2 (v2.x) writes `final_prediction/phatyp_prediction.tsv` with the
+    # header `Accession  Length  TYPE  PhaTYPScore` (TYPE = virulent/temperate,
+    # PhaTYPScore = deep-learning score). Older/alternative builds use Pred/Score,
+    # so accept both — including PhaBOX2's `PhaTYPScore` (no underscore).
+    pred_col  = next((lower[c] for c in ("type", "pred", "lifestyle", "prediction") if c in lower), None)
+    score_col = next((lower[c] for c in ("phatypscore", "score", "phatyp_score", "pred_score", "confidence") if c in lower), None)
     if pred_col is None:
         return {"call": "", "prob": "", "status": "error"}
 
