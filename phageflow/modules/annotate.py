@@ -1,4 +1,4 @@
-"""PhageFlow Module 07 — Phage genome annotation (Pharokka → Phold → Phynteny).
+"""PhageFlow Module 07 — Phage genome annotation (Pharokka → Phold).
 
 Goal: functionally annotate annotation-ready viral genomes using a
 three-tier pipeline that combines database-based gene calling,
@@ -80,7 +80,7 @@ from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, log_error, console,
 )
 from phageflow.utils.tools import (
-    require_tools, run_silent, human_size, mkdirs, fasta_stats, check_tool,
+    require_tools, run_silent, human_size, mkdirs, fasta_stats,
 )
 
 STEP  = "07_annotation"
@@ -131,7 +131,7 @@ def run(
     genome:    Path,
     force:     bool = False,
 ) -> Path:
-    """Annotate a single phage candidate genome (Pharokka → Phold → Phynteny + plot)."""
+    """Annotate a single phage candidate genome (Pharokka → Phold + plot)."""
     require_tools(*TOOLS)
 
     genome       = Path(genome)
@@ -175,11 +175,9 @@ def run(
         f"largest={s['largest_bp']:,} bp | mode={mode}"
     )
     log_info(f"  Genetic code : {genetic_code}")
-    phynteny_on = getattr(cfg.annotate, "phynteny", True)
-    log_info("  [1/4] Pharokka  : PHANOTATE/prodigal-gv + PHROGs MMseqs2 + PyHMMER")
-    log_info(f"  [2/4] Phold     : ProstT5 + Foldseek --hyps {gpu_tag} (s={_PHOLD_SENSITIVITY})")
-    log_info(f"  [3/4] Phynteny  : synteny-based prediction {'(enabled)' if phynteny_on else '(disabled)'}")
-    log_info(f"  [4/4] Plot      : {plot_strategy} from Phold GBK")
+    log_info("  [1/3] Pharokka  : PHANOTATE/prodigal-gv + PHROGs MMseqs2 + PyHMMER")
+    log_info(f"  [2/3] Phold     : ProstT5 + Foldseek --hyps {gpu_tag} (s={_PHOLD_SENSITIVITY})")
+    log_info(f"  [3/3] Plot      : {plot_strategy} from Phold GBK")
 
     pharokka_dir = cdir / "pharokka"
     phold_dir    = cdir / "phold"
@@ -191,7 +189,6 @@ def run(
 
     tier1: dict = {}
     tier2: dict = {}
-    tier3: dict = {}
 
     with Progress(
         SpinnerColumn(spinner_name="dots2"),
@@ -202,10 +199,10 @@ def run(
         console=console,
         transient=True,
     ) as progress:
-        task = progress.add_task("Initializing...", total=4)
+        task = progress.add_task("Initializing...", total=3)
 
-        # 1/4 — Pharokka
-        progress.update(task, description="[1/4] Pharokka  — gene calling + PHROG")
+        # 1/3 — Pharokka
+        progress.update(task, description="[1/3] Pharokka  — gene calling + PHROG")
         _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_pharokka,
                       n_ctg, rpt_dir, force)
         tier1 = _parse_pharokka_per_cds(pharokka_dir, candidate_id)
@@ -219,8 +216,8 @@ def run(
             )
         progress.advance(task)
 
-        # 2/4 — Phold
-        progress.update(task, description="[2/4] Phold     — structure-based upgrade")
+        # 2/3 — Phold
+        progress.update(task, description="[2/3] Phold     — structure-based upgrade")
         _run_phold(cfg, candidate_id, gbk_pharokka, phold_dir, gbk_phold,
                    rpt_dir, force)
         tier2 = _parse_phold_per_cds(phold_dir, candidate_id, tier1)
@@ -236,22 +233,8 @@ def run(
             _validate_noncds_in_phold(gbk_pharokka, gbk_phold, tier1)
         progress.advance(task)
 
-        # 3/4 — Phynteny (optional synteny-based prediction of residual hypotheticals)
-        progress.update(task, description="[3/4] Phynteny  — synteny-based prediction")
-        tier3 = _run_phynteny(cfg, candidate_id, pharokka_dir, phold_dir,
-                              cdir / "phynteny", tier1, tier2, rpt_dir, force)
-        if tier3.get("status") == "ok":
-            cum = tier1.get("annotated", 0) + tier2.get("upgraded", 0) + tier3["upgraded"]
-            tot = tier1.get("total_cds", 0)
-            pct = f"{cum / tot * 100:.1f}%" if tot else "?"
-            log_ok(
-                f"  [Tier 3 Phynteny] Δ+{tier3['upgraded']} predicted | "
-                f"cumulative {cum}/{tot} ({pct})"
-            )
-        progress.advance(task)
-
-        # 4/4 — Plot (phold circular OR pyGenomeViz linear)
-        progress.update(task, description=f"[4/4] plot      — {plot_strategy}")
+        # 3/3 — Plot (phold circular OR pyGenomeViz linear)
+        progress.update(task, description=f"[3/3] plot      — {plot_strategy}")
         _run_plots(candidate_id, gbk_phold, plots_dir, rpt_dir, n_ctg, force)
         progress.advance(task)
 
@@ -259,21 +242,21 @@ def run(
     delta_path = rpt_dir / f"{candidate_id}_delta_report.tsv"
     _save_delta_report(
         candidate_id, sample_id,
-        tier1, tier2, tier3,
+        tier1, tier2,
         delta_path,
     )
 
     # ── Aggregate summary TSV (shared across all candidates) ──────────────────
     _save_summary_tsv(
         candidate_id, sample_id, genome,
-        tier1, tier2, tier3,
+        tier1, tier2,
         rpt_base / "annotation_summary.tsv",
     )
 
     _print_completion_panel(
         candidate_id, gbk_phold,
         pharokka_dir, plots_dir,
-        tier1, tier2, tier3,
+        tier1, tier2,
         n_ctg,
     )
 
@@ -361,6 +344,21 @@ def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
     genetic_code = _parse_genetic_code_from_fasta(genome,
                    getattr(cfg.annotate, "genetic_code", 11))
 
+    # --locustag MUST equal the contig id (candidate_id).
+    #
+    # Pharokka uses --locustag verbatim as the CDS id prefix, producing CDS ids
+    # of the form "{locustag}_CDS_NNNN", and leaves the contig LOCUS/record.id
+    # as the input FASTA header (== candidate_id). Phold then reads the contig
+    # from record.id and the CDS id from the GFF "ID" qualifier and joins them
+    # as "{contig}:{cds_id}". If the locustag diverges from the contig id (an
+    # earlier version uppercased + stripped separators + truncated to 8 chars,
+    # e.g. "uce01_001" → "UCE0100"), Phold's internal 3Di/foldseek path mangles
+    # the contig name (observed: "uce01_001" → "e01_001", dropping exactly
+    # len(contig) − len(locustag) = 2 leading chars), which crashes topfunction
+    # with a KeyError. Keeping locustag == candidate_id yields the canonical
+    # "{contig}:{contig}_CDS_NNNN" convention Phold is built around and removes
+    # the divergence entirely. (In meta mode, below, Pharokka ignores --locustag
+    # and already uses "{contig}_CDS_NNNN", so multi-contig drafts are unaffected.)
     cmd = [
         "pharokka.py",
         "-i",        str(genome),
@@ -369,7 +367,7 @@ def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
         "-p",        candidate_id,
         "--threads", str(cfg.threads),
         "--coding_table", str(genetic_code),
-        "--locustag", candidate_id[:8].upper().replace("-", "").replace("_", ""),
+        "--locustag", candidate_id,
         "--force",
     ]
 
@@ -465,7 +463,7 @@ def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force)
     def _fallback_to_pharokka_gbk() -> None:
         """Use the Pharokka GBK as the canonical annotation output so the
         pipeline degrades to Pharokka-only annotation instead of leaving a
-        hole for Phynteny, plotting and the downstream modules."""
+        hole for plotting and the downstream modules."""
         import shutil as _sh
         if input_gbk.exists() and not gbk_out.exists():
             gbk_out.parent.mkdir(parents=True, exist_ok=True)
@@ -844,112 +842,11 @@ def _validate_noncds_in_phold(
                 f"  [non-CDS] {feat}: Pharokka={n_pk} vs Phold={n_ph}"
             )
 
-def _run_phynteny(
-    cfg, candidate_id: str,
-    pharokka_dir: Path, phold_dir: Path, phynteny_dir: Path,
-    tier1: dict, tier2: dict, rpt_dir: Path, force: bool,
-) -> dict:
-    """Tier 3 — Phynteny: predict PHROG categories for residual hypotheticals.
-
-    Phynteny (Grigson et al. 2023) uses gene synteny to assign a PHROG category
-    to proteins still unannotated after Pharokka (Tier 1) and Phold (Tier 2).
-    Optional: disabled via ``annotate.phynteny: false`` and auto-skipped when the
-    ``phynteny`` executable is absent, so a stock install is unaffected.
-
-    Returns a tier dict: ``{status, upgraded, source, phynteny_rows}``.
-    """
-    empty = {"status": "skipped", "upgraded": 0, "source": "", "phynteny_rows": []}
-
-    if not getattr(cfg.annotate, "phynteny", True):
-        return empty
-    if not check_tool("phynteny"):
-        log_info("  [Phynteny] not installed — skipping Tier 3 "
-                 "(pip install phynteny_transformer; phynteny install-models)")
-        return {**empty, "status": "missing_tool"}
-
-    out_gbk = phynteny_dir / "phynteny.gbk"
-    if out_gbk.exists() and not force:
-        log_info("  [Phynteny] output exists — parsing cached result")
-        return _parse_phynteny(out_gbk, tier1, tier2)
-
-    mkdirs(phynteny_dir)
-    gbk_in = pharokka_dir / f"{candidate_id}.gbk"
-    if not gbk_in.exists():
-        log_warn("  [Phynteny] Pharokka GenBank not found — skipping Tier 3")
-        return {**empty, "status": "error"}
-
-    cmd = ["phynteny", str(gbk_in), "-o", str(phynteny_dir), "-f"]
-    model = getattr(cfg.annotate, "phynteny_model", None)
-    if model:
-        cmd += ["-m", str(model)]
-    try:
-        run_silent(cmd, log_file=rpt_dir / f"{candidate_id}_phynteny.log", check=True)
-    except Exception as e:
-        # 120-gene LSTM limit, missing models, etc. — never fatal to annotation.
-        log_warn(f"  [Phynteny] failed (non-fatal): {e}")
-        return {**empty, "status": "error"}
-
-    if not out_gbk.exists():
-        log_warn("  [Phynteny] no phynteny.gbk produced — skipping Tier 3")
-        return {**empty, "status": "error"}
-    return _parse_phynteny(out_gbk, tier1, tier2)
-
-
-def _parse_phynteny(out_gbk: Path, tier1: dict, tier2: dict) -> dict:
-    """Count CDS Phynteny annotated that were hypothetical after Tiers 1 & 2.
-
-    Parses the Phynteny GenBank with Biopython and reads each CDS's predicted
-    PHROG category (``/function`` or ``/phrog`` qualifiers). A locus counts as
-    *upgraded* only when neither Pharokka nor Phold had already annotated it.
-    """
-    # Loci already annotated upstream — don't double-count them.
-    annotated_up: set = set()
-    for r in tier1.get("cds_rows", []):
-        annot = (r.get("annot") or "").strip().lower()
-        if annot and annot not in _UNKNOWN_CATS:
-            annotated_up.add((r.get("locus_tag") or "").strip())
-    for r in tier2.get("phold_rows", []):
-        prod = (r.get("product") or "").strip().lower()
-        if prod and prod not in _UNKNOWN_CATS:
-            annotated_up.add((r.get("cds_id") or r.get("locus_tag") or "").strip())
-
-    rows: list[dict] = []
-    upgraded = 0
-    try:
-        from Bio import SeqIO
-        records = list(SeqIO.parse(str(out_gbk), "genbank"))
-    except Exception as e:
-        log_warn(f"  [Phynteny] could not parse {out_gbk.name}: {e}")
-        return {"status": "error", "upgraded": 0, "source": "phynteny", "phynteny_rows": []}
-
-    for rec in records:
-        for feat in rec.features:
-            if feat.type != "CDS":
-                continue
-            quals = feat.qualifiers
-            locus = (quals.get("locus_tag") or quals.get("ID") or [""])[0].strip()
-            category = (quals.get("function") or quals.get("phrog_category")
-                        or quals.get("product") or [""])[0].strip()
-            cat_l = category.lower()
-            predicted = bool(category) and cat_l not in _UNKNOWN_CATS
-            rows.append({"locus_tag": locus, "phynteny_category": category})
-            if predicted and locus and locus not in annotated_up:
-                upgraded += 1
-
-    return {
-        "status":        "ok",
-        "upgraded":      upgraded,
-        "source":        "phynteny",
-        "phynteny_rows": rows,
-    }
-
-
 def _save_delta_report(
     candidate_id: str,
     sample_id:    str,
     tier1:        dict,
     tier2:        dict,
-    tier3:        dict,
     path:         Path,
 ) -> None:
     """
@@ -968,33 +865,23 @@ def _save_delta_report(
         (r.get("cds_id") or r.get("locus_tag") or "").strip(): r
         for r in tier2.get("phold_rows", [])
     }
-    p3_map: dict[str, dict] = {
-        (r.get("locus_tag") or "").strip(): r
-        for r in tier3.get("phynteny_rows", [])
-    }
-
-    all_loci = sorted(set(p1_map) | set(p2_map) | set(p3_map))
+    all_loci = sorted(set(p1_map) | set(p2_map))
 
     rows: list[dict] = []
     for locus in all_loci:
         r1 = p1_map.get(locus, {})
         r2 = p2_map.get(locus, {})
-        r3 = p3_map.get(locus, {})
 
         t1_annot = r1.get("annot", "").strip()
         t2_prod  = r2.get("product", "").strip()
-        t3_cat   = r3.get("phynteny_category", "").strip()
 
         t1_annotated = t1_annot.lower() not in _UNKNOWN_CATS and t1_annot != ""
         t2_annotated = t2_prod.lower()  not in _UNKNOWN_CATS and t2_prod  != ""
-        t3_predicted = t3_cat.lower()   not in _UNKNOWN_CATS and t3_cat   != ""
 
         if t1_annotated:
             improved = "1"
         elif t2_annotated:
             improved = "2"
-        elif t3_predicted:
-            improved = "3"
         else:
             improved = ""
 
@@ -1012,7 +899,6 @@ def _save_delta_report(
             "t2_foldseek_evalue":       r2.get("foldseek_evalue",      ""),
             "t2_foldseek_lddt":         r2.get("foldseek_lddt",        ""),
             "t2_tm_score":              r2.get("tm_score",             ""),
-            "t3_phynteny_category":     t3_cat,
             "improved_at_tier":         improved,
         })
 
@@ -1025,11 +911,10 @@ def _save_delta_report(
 
     n1 = sum(1 for r in rows if r["improved_at_tier"] == "1")
     n2 = sum(1 for r in rows if r["improved_at_tier"] == "2")
-    n3 = sum(1 for r in rows if r["improved_at_tier"] == "3")
     n0 = sum(1 for r in rows if r["improved_at_tier"] == "")
     log_ok(
         f"  [delta report] {len(rows)} CDS | "
-        f"tier1={n1} tier2={n2} tier3={n3} still_unknown={n0} "
+        f"tier1={n1} tier2={n2} still_unknown={n0} "
         f"→ {path.name}"
     )
 
@@ -1063,14 +948,12 @@ def _print_completion_panel(
     plots_dir:     Path,
     tier1:         dict,
     tier2:         dict,
-    tier3:         dict,
     n_ctg:         int,
 ) -> None:
     total = tier1.get("total_cds",  0)
     p1    = tier1.get("annotated",  0)
     p2    = tier2.get("upgraded",   0)
-    p3    = tier3.get("upgraded",   0)
-    final = p1 + p2 + p3
+    final = p1 + p2
     hypo  = max(0, total - final)
     plots = list(plots_dir.glob("*.png")) + list(plots_dir.glob("*.svg"))
 
@@ -1101,7 +984,7 @@ def _print_completion_panel(
         )
         pct3 = f"{final / total * 100:.1f}%"
         text.append(
-            f"  Final cumulative : +{p3}  → {final:>4}/{total} ({pct3})\n",
+            f"  Final cumulative : {final:>4}/{total} ({pct3})\n",
             style="bold green",
         )
     text.append(
@@ -1137,7 +1020,6 @@ _DELTA_HEADERS = [
     "t1_annot", "t1_phrog", "t1_category", "t1_vfdb_hit", "t1_card_hit",
     "t2_product", "t2_phrog_category", "t2_annotation_confidence",
     "t2_foldseek_evalue", "t2_foldseek_lddt", "t2_tm_score",
-    "t3_phynteny_category",
     "improved_at_tier",
 ]
 
@@ -1149,10 +1031,8 @@ _SUMMARY_HEADERS = [
     "n_trna", "n_tmrna", "n_crispr",
     "tier1_annotated", "tier1_pct",
     "tier2_upgraded", "tier2_high", "tier2_medium", "tier2_low",
-    "tier3_upgraded",
     "final_annotated", "final_pct", "final_hypothetical",
     "tier2_delta_source",
-    "tier3_delta_source",
 ]
 
 def _save_summary_tsv(
@@ -1161,7 +1041,6 @@ def _save_summary_tsv(
     genome:       Path,
     tier1:        dict,
     tier2:        dict,
-    tier3:        dict,
     path:         Path,
 ) -> None:
     """Append or update the aggregate annotation_summary.tsv."""
@@ -1180,8 +1059,7 @@ def _save_summary_tsv(
     total = tier1.get("total_cds",  0)
     p1    = tier1.get("annotated",  0)
     p2    = tier2.get("upgraded",   0)
-    p3    = tier3.get("upgraded",   0)
-    final = p1 + p2 + p3
+    final = p1 + p2
     hypo  = max(0, total - final)
 
     rows[(sample_id, candidate_id)] = {
@@ -1198,12 +1076,10 @@ def _save_summary_tsv(
         "tier2_high":         str(tier2.get("high_conf",   0)),
         "tier2_medium":       str(tier2.get("medium_conf", 0)),
         "tier2_low":          str(tier2.get("low_conf",    0)),
-        "tier3_upgraded":     str(p3),
         "final_annotated":    str(final),
         "final_pct":          f"{final / total * 100:.1f}%" if total else "",
         "final_hypothetical": str(hypo),
         "tier2_delta_source": "tsv",
-        "tier3_delta_source": tier3.get("source", ""),
     }
 
     with open(path, "w") as f:

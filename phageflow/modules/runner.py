@@ -11,7 +11,7 @@ Pipeline order
   04  coverage        : per-contig coverage profiling (CoverM)
   05  viral-id        : geNomad viral classification
   06  quality         : CheckV quality tiers + dereplication
-  07  annotate        : Pharokka + Phold + Phynteny per candidate
+  07  annotate        : Pharokka + Phold per candidate
   08  resistance      : AMR + virulence + ACR + defense screening
   09  lifestyle       : lytic vs temperate prediction per candidate
   10  taxonomy        : ICTV genus/species classification per candidate

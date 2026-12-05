@@ -366,7 +366,7 @@ def cli(quiet, verbose):
       coverage        Per-contig coverage profiling (CoverM)
       viral-id        Viral identification (geNomad)
       quality         Genome quality and selection (CheckV)
-      annotate        Structural annotation (Pharokka → Phold → Phynteny)
+      annotate        Structural annotation (Pharokka → Phold)
       resistance      AMR / virulence / anti-CRISPR / defense screening
       lifestyle       Lytic vs temperate prediction (BACPHLIP + PhaTYP)
       taxonomy        ICTV genus/species classification (taxmyPHAGE)
@@ -585,7 +585,7 @@ def cmd_quality(config, workdir, output_dir, reports_dir, threads, force, projec
 )
 def cmd_annotate(config, workdir, output_dir, reports_dir, threads, force, project,
                  sample_id, genome):
-    """Structural and functional annotation (Pharokka → Phold → Phynteny)."""
+    """Structural and functional annotation (Pharokka → Phold)."""
     cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
     # genome path: results/06_quality/{sample_id}/annotation_ready/phages/{candidate}.fasta
     # Try to recover sample_id from path structure before falling back to stem.

@@ -42,7 +42,6 @@ _TOOLS: list[tuple[str, tuple[str, ...]]] = [
     ("mash",        ("--version",)),
     ("pharokka.py", ("--version",)),
     ("phold",       ("--version",)),
-    ("phynteny",    ("--version",)),
     ("bacphlip",    ("--version",)),
     ("phabox2",     ("--version",)),
     ("taxmyphage",  ("--version",)),
