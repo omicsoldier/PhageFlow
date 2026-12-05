@@ -81,7 +81,7 @@ Coverage validation (read recruitment)
 
 Output layout
   results/06_quality/{sample_id}/
-    annotation_ready/phages/   {sample_id}_candidate_{N:03d}.fasta
+    annotation_ready/phages/   {sample_id}_{N:03d}.fasta        (e.g. uce01_001)
     annotation_ready/proviruses/
     drafts/                    {sample_id}_draft_{N:03d}.fasta
     checkv/                    raw CheckV output
@@ -774,9 +774,8 @@ def _cluster_blastn_circular(singles: list, seqs: dict, threads: int) -> list[li
       AND max single-hit pident >= 95%
 
     This is applied AFTER _cluster_blastn to catch cases it misses.
-    Only applies to Complete/DTR candidates (circular topology).
-
-    Antipov et al. 2016 (Bioinformatics 32:i60) — circular genome assembly.
+    Only applies to Complete/DTR candidates (circular topology): a circular
+    genome has no canonical start, so independent assemblies rotate it freely.
     """
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -1032,16 +1031,22 @@ def _write_outputs(
     counters: dict[str, int] = defaultdict(int)
 
     def _next_id(suffix: str) -> str:
-        """Stable, taxonomy-free candidate key: ``{sample}_{suffix}_{NNN}``.
+        """Stable, taxonomy-free candidate key.
 
-        The ID is deliberately decoupled from the (provisional) geNomad family
-        so it never becomes misleading if the classification is revised, and so
-        it stays constant across ``--from-module`` resumes. The geNomad family
-        and the authoritative taxmyPHAGE genus/species are carried as metadata
+        Candidates get the short ``{sample}_{NNN}`` (e.g. ``uce01_001``); drafts
+        keep a ``{sample}_draft_{NNN}`` tag to stay distinguishable. The ID is
+        deliberately decoupled from the (provisional) geNomad family so it never
+        becomes misleading if the classification is revised, and stays constant
+        across ``--from-module`` resumes. The geNomad family and the
+        authoritative taxmyPHAGE genus/species are carried as metadata
         (rename_map.tsv → candidates_manifest.tsv) instead of baked into paths.
+        Use ``run --sample-id`` to set a short, meaningful sample prefix.
         """
         counters[suffix] += 1
-        return f"{sample_id}_{suffix}_{counters[suffix]:03d}"
+        n = counters[suffix]
+        if suffix == "candidate":
+            return f"{sample_id}_{n:03d}"
+        return f"{sample_id}_{suffix}_{n:03d}"
 
     # ── Assign candidate IDs ──────────────────────────────────────────────────
 
@@ -1200,6 +1205,7 @@ def _write_rename_map(contigs: dict, path: Path) -> None:
                 "topology":          info["topology"],
                 "genetic_code":      info["genetic_code"],
                 "naming_level":      info["naming_level"],
+                "genomad_family":    info.get("genomad_family", ""),
                 "checkv_quality":    info["checkv_quality"],
                 "completeness":      f"{info['completeness']:.2f}",
                 "completeness_method": info.get("completeness_method", ""),

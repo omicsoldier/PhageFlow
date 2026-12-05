@@ -28,12 +28,14 @@ def _ann_contig(family: str, completeness: float, length: int) -> dict:
 
 
 def test_candidate_ids_are_stable_and_taxonomy_free(tmp_path: Path):
-    # Two annotation-ready contigs of *different* geNomad families.
+    # Two annotation-ready contigs of *different* geNomad families + one draft.
     contigs = {
         "ctgA": _ann_contig("Ackermannviridae", completeness=100.0, length=157_000),
         "ctgB": _ann_contig("Drexlerviridae",   completeness=95.0,  length=48_000),
+        "ctgC": {**_ann_contig("Phage", completeness=30.0, length=9_000),
+                 "tier": quality._TIER_LQ_DRAFT},
     }
-    seqs = {"ctgA": "ACGT" * 10, "ctgB": "TTGG" * 10}
+    seqs = {"ctgA": "ACGT" * 10, "ctgB": "TTGG" * 10, "ctgC": "AATT" * 10}
     phages = tmp_path / "phages"; phages.mkdir()
     prov   = tmp_path / "prov";   prov.mkdir()
     drafts = tmp_path / "drafts"; drafts.mkdir()
@@ -41,16 +43,22 @@ def test_candidate_ids_are_stable_and_taxonomy_free(tmp_path: Path):
 
     quality._write_outputs(contigs, seqs, phages, prov, drafts, rpt, sample_id="S1")
 
-    # IDs carry the sample, not the family, and are ordered best-first.
-    assert contigs["ctgA"]["candidate_id"] == "S1_candidate_001"
-    assert contigs["ctgB"]["candidate_id"] == "S1_candidate_002"
+    # Short IDs carry the sample, not the family, and are ordered best-first.
+    assert contigs["ctgA"]["candidate_id"] == "S1_001"
+    assert contigs["ctgB"]["candidate_id"] == "S1_002"
     assert {p.name for p in phages.glob("*.fasta")} == {
-        "S1_candidate_001.fasta", "S1_candidate_002.fasta",
+        "S1_001.fasta", "S1_002.fasta",
     }
-    # geNomad family is preserved as metadata in rename_map.tsv.
-    text = (rpt / "rename_map.tsv").read_text()
-    assert "genomad_family" in text.splitlines()[0]
-    assert "Ackermannviridae" in text
+    # Drafts keep a distinguishing tag and number independently of candidates.
+    assert contigs["ctgC"]["candidate_id"] == "S1_draft_001"
+    assert {p.name for p in drafts.glob("*.fasta")} == {"S1_draft_001.fasta"}
+    # geNomad family is preserved in its own rename_map.tsv column (not just
+    # incidentally present via naming_level).
+    import csv as _csv
+    with open(rpt / "rename_map.tsv", newline="") as fh:
+        by_cid = {r["candidate_id"]: r for r in _csv.DictReader(fh, delimiter="\t")}
+    assert by_cid["S1_001"]["genomad_family"] == "Ackermannviridae"
+    assert by_cid["S1_002"]["genomad_family"] == "Drexlerviridae"
 
 
 def test_label_precedence_and_source():
@@ -102,6 +110,12 @@ def test_manifest_build_joins_quality_and_taxonomy(tmp_path: Path):
         ["sample_id", "candidate_id", "verdict"],
         [sid, cid, "REVIEW"],
     )
+    _write_tsv(
+        cfg.reports("13_compare") / sid / "compare_clusters.tsv",
+        ["sample_id", "candidate_id", "species_cluster", "genus_cluster",
+         "representative", "n_redundant_with"],
+        [sid, cid, "1", "1", "YES", "0"],
+    )
 
     path = manifest.build(cfg, sample_id=sid, candidates=[genome])
     assert path is not None and path.exists()
@@ -121,6 +135,22 @@ def test_manifest_build_joins_quality_and_taxonomy(tmp_path: Path):
     assert r["taxmyphage_genus"] == "Taipeivirus"
     assert r["length_bp"] == "157511"
     assert r["therapeutic_verdict"] == "REVIEW"
+    # Module 13 cluster assignment is folded in (multi-phage disambiguation).
+    assert r["species_cluster"] == "1"
+    assert r["is_representative"] == "YES"
+    assert r["n_redundant_with"] == "0"
+    # Content fingerprint is a stable 12-hex identity, independent of _NNN order.
+    assert len(r["genome_sha1"]) == 12
+    assert all(c in "0123456789abcdef" for c in r["genome_sha1"])
+
+
+def test_genome_sha1_is_order_independent(tmp_path: Path):
+    # Same sequence, different candidate_id / header → same fingerprint.
+    a = tmp_path / "S1_candidate_001.fasta"
+    b = tmp_path / "S2_candidate_007.fasta"
+    a.write_text(">one\nACGTACGTAC\nGTACGT\n")
+    b.write_text(">another header\nacgtacgtacgtacgt\n")
+    assert manifest._genome_sha1(a) == manifest._genome_sha1(b)
 
 
 def test_manifest_build_no_candidates_returns_none(tmp_path: Path):

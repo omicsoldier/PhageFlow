@@ -6,7 +6,7 @@ only down to (around) family; taxmyPHAGE complements it with genus/species
 assignment against the ICTV reference set — the resolution expected for genome
 deposition and publication.
 
-Tool: taxmyPHAGE (Millard et al. 2025, PHAGE 6:xxx)
+Tool: taxmyPHAGE (Millard et al. 2025, PHAGE 6:5, doi:10.1089/phage.2024.0050)
   MASH screen against ICTV-classified dsDNA phage genomes to find the closest
   relatives, then BLASTn intergenomic similarity following the ICTV
   genus (70%) and species (95%) demarcation thresholds. The 95% species

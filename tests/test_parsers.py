@@ -781,3 +781,26 @@ def test_compare_skips_with_one_candidate(tmp_path: Path):
     import csv as _csv
     rows = list(_csv.DictReader(open(out), delimiter="\t"))
     assert len(rows) == 1 and rows[0]["representative"] == "YES"
+
+
+def test_count_noncds_gbk_single_pass(tmp_path: Path):
+    # Indented feature lines are counted by first token; CDS and the sequence
+    # body are ignored, and 'tmRNA' must not be miscounted as 'tRNA'.
+    from phageflow.modules import annotate
+    gbk = tmp_path / "x.gbk"
+    gbk.write_text(
+        "LOCUS       x   50 bp\n"
+        "FEATURES             Location/Qualifiers\n"
+        "     source          1..50\n"
+        "     CDS             1..30\n"
+        "     tRNA            31..40\n"
+        "     tRNA            41..45\n"
+        "     tmRNA           46..50\n"
+        "     repeat_region   1..10\n"
+        "ORIGIN\n"
+        "        1 tRNA repeat_region acgt\n"   # sequence body: not indented-feature
+        "//\n"
+    )
+    counts = annotate._count_noncds_gbk(gbk)
+    assert counts == {"tRNA": 2, "tmRNA": 1, "repeat_region": 1, "misc_feature": 0}
+    assert annotate._count_noncds_gbk(tmp_path / "missing.gbk") == {}

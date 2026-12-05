@@ -5,10 +5,63 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **citation depuration (bibliographic)**: corrected inaccurate references found
+  during a reference audit; documentation-only, no behaviour change.
+  - `taxonomy.py`: taxmyPHAGE citation had a placeholder volume (`PHAGE 6:xxx`)
+    → `Millard et al. 2025, PHAGE 6:5` (doi:10.1089/phage.2024.0050).
+  - `resistance.py` / README: anti-CRISPR references cited `Pawluk et al. 2016,
+    Science 351:aad8405`, which is not a real locator → unified to the correct
+    `Pawluk et al. 2016, Cell 167:1829`.
+  - `assembly.py` / `host_removal.py` / `quality.py` / README: `Antipov et al.
+    2016, Bioinformatics 32:i60 — plasmidSPAdes` was both mis-paginated
+    (plasmidSPAdes is *Bioinformatics* 32(22):3380) **and** mis-attributed — the
+    pipeline runs standard/meta SPAdes, not plasmidSPAdes. Replaced with the
+    SPAdes citation (`Bankevich et al. 2012, J Comput Biol 19:455`); removed the
+    irrelevant tool cite from the circular-rotation dereplication docstring and
+    the redundant plasmidSPAdes entry from the README bibliography.
+  - `rbp.py` / README: `Boeckaerts et al. 2022, Sci Rep 12:1676` does not exist
+    (Sci Rep is vol. 11, 2021) → the host-specificity claim is `Boeckaerts et al.
+    2021, Sci Rep 11:1467`.
+  - README references: added the previously missing taxMyPhage (Millard 2025) and
+    Boeckaerts 2021 entries for the tools cited inline.
+- **genetic-code documentation (bibliographic)**: comments and log messages
+  described genetic code 15 as "TGA=Trp". NCBI translation table 15 reassigns
+  **TAG→Gln**; TGA→Trp is table 4. Both codes occur in CrAss-like phages
+  (Yutin et al. 2021, *Nat Commun* 12:1044; code 15 experimentally validated by
+  Peters et al. 2022). Corrected across `viral_id.py` and `annotate.py`. The
+  pipeline already propagated geNomad's per-contig prediction, so only the
+  documentation/log wording changed — no behaviour change.
+
+### Performance
+- `annotate._count_noncds_gbk`: replaced four full-text `re.findall(...,
+  MULTILINE)` scans + a whole-file `read_text()` with a single streaming pass
+  that matches the first whitespace-delimited token of each indented line.
+  Same counts, one pass instead of four, and no longer loads the whole GenBank
+  file into memory. Added a direct regression test. (The compute-bound stages —
+  geNomad, CheckV, SPAdes, Pharokka/Phold and the all-vs-all `blastn` — were
+  already threaded via `--threads`/`-num_threads`, so this is the main
+  remaining Python-level hot spot.)
+
+### Removed
+- Dead code: unused `Config.logs()` method and the unused `warnings` parameter /
+  `active_warnings` list in `counterdefense._print_panel` (the module emits no
+  panel warnings). No functional change.
+
 ### Changed
+- **console verbosity control**: new global `-q/--quiet` and `--verbose` flags.
+  NORMAL (default) shows step rules, INFO, OK, WARN, ERROR; QUIET shows only
+  warnings/errors; VERBOSE adds per-item detail. Repetitive per-item lines (e.g.
+  one line per resistance/ACR hit) now go through `log_detail` and are hidden at
+  NORMAL — the Rich summary panels still list them — so the console no longer
+  saturates on candidates with many hits. Warnings and errors always print.
+- **short custom sample IDs**: `run --sample-id uce01` sets a short, meaningful
+  sample prefix (single-sample runs) instead of the long FASTQ-derived name
+  (`1_S1_L001`), keeping console output and file paths compact.
 - **stable, taxonomy-free candidate IDs (breaking)**: candidate identifiers are
-  now `{sample}_candidate_{NNN}` (e.g. `1_S1_L001_candidate_001`) instead of
-  carrying the geNomad family (`Ackermannviridae_candidate_001`). The ID is the
+  now the short `{sample}_{NNN}` (e.g. `uce01_001`; drafts stay
+  `{sample}_draft_{NNN}`) and no longer carry the geNomad family
+  (`Ackermannviridae_candidate_001`). The ID is the
   primary key used as the directory/file stem across every module, so decoupling
   it from the provisional geNomad classification means it never becomes
   misleading if the family is revised and it stays constant across
@@ -29,6 +82,12 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   (taxmyphage_genus > taxmyphage_family > genomad_family > unclassified) and a
   `name_changed` flag. Read-only and never fatal — columns for skipped/absent
   modules are left blank.
+  For samples that recover **several phages**, the manifest also carries a
+  content fingerprint (`genome_sha1`) giving each phage a stable identity
+  independent of the `_NNN` ordering or how many candidates share the sample,
+  and folds in the Module 13 clustering (`species_cluster`, `is_representative`,
+  `n_redundant_with`) so distinct vs redundant phages are obvious at a glance
+  (one representative per species for cocktail design).
 - **`phageflow manifest` command**: (re)builds the manifest from existing module
   reports for one sample (`--sample-id`) or all samples. Convenient when testing
   modules individually — refresh the manifest after any module without re-running

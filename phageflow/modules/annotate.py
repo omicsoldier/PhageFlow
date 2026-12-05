@@ -15,8 +15,8 @@ Tier 1: Pharokka (Bouras et al. 2023, Bioinformatics 39:btac776)
       on phage genomes with overlapping genes and non-canonical starts.
       McNair et al. 2019 (Bioinformatics 35:4537).
     Multi-contig mode  : prodigal-gv — handles alternative genetic codes
-      (code 15 for CrAss-like, code 4 for some Myoviridae) automatically.
-      Camargo et al. 2023 (Nat Biotechnol 41:1783).
+      (code 15 TAG->Gln and code 4 TGA->Trp, both seen in CrAss-like phages)
+      automatically. Camargo et al. 2023 (Nat Biotechnol 41:1783).
   Function assignment:
     MMseqs2 vs PHROGs : Phage HMM + Reference database Orthologous Groups.
       Terzian et al. 2021 (Nucleic Acids Res 49:D92).
@@ -28,10 +28,13 @@ Tier 1: Pharokka (Bouras et al. 2023, Bioinformatics 39:btac776)
       and GBK coordinates across samples.
       Bouras et al. 2023 — dnaapler documentation.
   Genetic code:
-    Read from genome FASTA header [genetic_code=N] (set by viral_id).
-    Passed to Pharokka --genetic_code. Critical for CrAss-like phages
-    (code 15, TGA=Trp) where default code 11 truncates proteins at TGA.
-    Yutin et al. 2018 (Nat Microbiol 3:1145).
+    Read from genome FASTA header [genetic_code=N] (set by viral_id, which
+    propagates geNomad's per-contig prediction). Passed to Pharokka
+    --genetic_code. Critical for CrAss-like phages, which recode a stop codon:
+    code 15 reassigns TAG->Gln and code 4 reassigns TGA->Trp — under the
+    default code 11 those codons are read as stop and proteins are truncated.
+    Yutin et al. 2021 (Nat Commun 12:1044); code 15 experimentally validated by
+    Peters et al. 2022 (mSystems / bioRxiv 2022.01.06.475225).
 
 Tier 2: Phold (Bouras et al. 2025, bioRxiv)
   Structure-informed annotation of hypothetical proteins using:
@@ -135,7 +138,7 @@ def run(
     candidate_id = genome.stem
     # Read genetic_code from FASTA header [genetic_code=N] written by quality.py.
     # Falls back to cfg.annotate.genetic_code (default 11) if not found.
-    # Critical for CrAss-like phages (code 15, TGA=Trp).
+    # Critical for CrAss-like phages (code 15 TAG->Gln, code 4 TGA->Trp).
     genetic_code = _parse_genetic_code_from_fasta(genome,
                    getattr(cfg.annotate, "genetic_code", 11))
 
@@ -293,8 +296,8 @@ def _parse_genetic_code_from_fasta(genome: Path, default: int = 11) -> int:
         >{sample}_candidate_001 [genetic_code=15] [topology=DTR] ...
 
     Returns the integer genetic code, or default (11) if not found.
-    Genetic code 15: TGA=Trp (CrAss-like phages, Yutin et al. 2018).
-    Genetic code 4:  TGA=Trp (some Myoviridae).
+    Genetic code 15: TAG=Gln (CrAss-like phages; Yutin et al. 2021).
+    Genetic code 4:  TGA=Trp (CrAss-like phages and some mitochondria/Mycoplasma).
     Genetic code 11: standard bacterial/phage (default).
     """
     if not genome.exists():
@@ -302,8 +305,7 @@ def _parse_genetic_code_from_fasta(genome: Path, default: int = 11) -> int:
     with open(genome) as f:
         for line in f:
             if line.startswith(">"):
-                import re as _re
-                m = _re.search(r"\[genetic_code=(\d+)\]", line)
+                m = re.search(r"\[genetic_code=(\d+)\]", line)
                 if m:
                     try:
                         return int(m.group(1))
@@ -355,7 +357,7 @@ def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
 
     # genetic_code: read from genome FASTA header [genetic_code=N].
     # Passed via caller (run()) as parameter.
-    # Default 11 (standard); 15 for CrAss-like (TGA=Trp).
+    # Default 11 (standard); CrAss-like use code 15 (TAG=Gln) or 4 (TGA=Trp).
     genetic_code = _parse_genetic_code_from_fasta(genome,
                    getattr(cfg.annotate, "genetic_code", 11))
 
@@ -799,15 +801,26 @@ def _parse_phold_per_cds(
     }
 
 def _count_noncds_gbk(gbk_path: Path) -> dict[str, int]:
-    """Count non-CDS feature lines in a GBK file by feature type keyword."""
+    """Count non-CDS feature lines in a GBK file by feature type keyword.
+
+    GBK feature lines are indented and begin with the feature-type keyword
+    (e.g. ``     tRNA            123..456``), so a single streaming pass that
+    matches the first whitespace-delimited token is equivalent to — and cheaper
+    than — scanning the whole file once per keyword, and avoids loading it all
+    into memory.
+    """
+    wanted = ("tRNA", "tmRNA", "repeat_region", "misc_feature")
+    counts: dict[str, int] = {k: 0 for k in wanted}
     if not gbk_path or not gbk_path.exists():
         return {}
-    counts: dict[str, int] = {}
-    text = gbk_path.read_text(errors="replace")
-    for feat_type in ("tRNA", "tmRNA", "repeat_region", "misc_feature"):
-        counts[feat_type] = len(
-            re.findall(rf"^\s+{feat_type}\s", text, re.MULTILINE)
-        )
+    wset = set(wanted)
+    with open(gbk_path, errors="replace") as fh:
+        for line in fh:
+            if not line[:1].isspace():   # feature lines are indented
+                continue
+            tok = line.split(None, 1)
+            if tok and tok[0] in wset:
+                counts[tok[0]] += 1
     return counts
 
 def _validate_noncds_in_phold(

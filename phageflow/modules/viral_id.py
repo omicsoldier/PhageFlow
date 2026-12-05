@@ -64,10 +64,12 @@ Provirus detection
   lysogenic phage characterisation from metagenomic data.
 
 Prodigal genetic code
-  geNomad predicts the genetic code per contig. CrAss-like phages use
-  genetic code 15 (TGA=Trp instead of Stop). This is propagated to
-  metadata_tsv and used by Pharokka (--genetic_code 15) in annotate.py.
-  Yutin et al. 2018 (Nat Microbiol 3:1145) — CrAss-like phages.
+  geNomad predicts the genetic code per contig. CrAss-like phages recode a
+  stop codon — code 15 reassigns TAG->Gln, code 4 reassigns TGA->Trp — so
+  under the default code 11 their proteins truncate. The predicted code is
+  propagated to metadata_tsv and used by Pharokka (--genetic_code N) in
+  annotate.py. Yutin et al. 2021 (Nat Commun 12:1044); code 15 experimentally
+  validated by Peters et al. 2022 (bioRxiv 2022.01.06.475225).
 """
 
 from __future__ import annotations
@@ -502,8 +504,8 @@ def _process_results(
     )
     if has_crasslike:
         log_info(
-            "  [taxonomy] CrAss-like phage detected (genetic_code=15, TGA=Trp) "
-            "— Pharokka will use --genetic_code 15"
+            "  [taxonomy] alternative genetic code 15 detected (TAG->Gln; "
+            "CrAss-like) — propagated per-contig to Pharokka --genetic_code"
         )
 
     # Propagate topology summary to log

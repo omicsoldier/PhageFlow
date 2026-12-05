@@ -48,7 +48,7 @@ Anti-CRISPR proteins
 Anti-CRISPR (Acr) proteins inhibit CRISPR-Cas immune systems in bacterial
 hosts. They are relevant for phage therapy (phage resistance to host immunity)
 and for understanding phage-host dynamics.
-Bondy-Denomy et al. 2013 (Nature 493:429); Pawluk et al. 2016 (Science 351:aad8405).
+Bondy-Denomy et al. 2013 (Nature 493:429); Pawluk et al. 2016 (Cell 167:1829).
 
 Defense systems
 ---------------
@@ -74,7 +74,7 @@ from rich.progress import (
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
-    log_step, log_info, log_ok, log_warn, console,
+    log_step, log_info, log_detail, log_ok, log_warn, console,
 )
 from phageflow.utils.tools import mkdirs
 from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
@@ -90,7 +90,7 @@ _QCOV_THRESH      = 0.40   # minimum query coverage for structure hits
 # ACR-specific thresholds — more permissive than general structure thresholds.
 # Anti-CRISPR proteins are among the most sequence-divergent phage proteins;
 # structural homology at low sequence identity is still meaningful.
-# Pawluk et al. 2016 (Science 351:aad8405); Stanley & Maxwell 2018 (Cell 175:1481).
+# Pawluk et al. 2016 (Cell 167:1829); Stanley & Maxwell 2018 (Cell 175:1481).
 _ACR_FIDENT_THRESH = 0.20   # lower identity threshold for ACR detection
 _ACR_QCOV_THRESH   = 0.35   # lower coverage threshold for ACR detection
 
@@ -372,7 +372,7 @@ def _screen_acr(phold_dir: Path) -> list[dict]:
     """Parse anti-CRISPR hits from Phold ACR database.
 
     Bondy-Denomy et al. 2013 (Nature 493:429).
-    Pawluk et al. 2016 (Science 351:aad8405).
+    Pawluk et al. 2016 (Cell 167:1829).
     """
     hits = []
     tsv = phold_dir / "sub_db_tophits" / "acr_cds_predictions.tsv"
@@ -502,16 +502,18 @@ def _log_findings(
         msg = f"{n} {label} hit(s) detected — review before therapeutic use"
         log_warn(f"  ⚠ {msg}")
         active_warnings.append(msg)
+        # Per-hit lines are verbose-only; the summary above and the panel below
+        # already enumerate them, so NORMAL output stays uncluttered.
         for h in hits:
             name = h.get("short_name") or h.get("hit") or h.get("acr_id") or "?"
             conf = h.get("confidence", "")
-            log_warn(f"    {h.get('cds_id','')} → {name} [{conf}]")
+            log_detail(f"    {h.get('cds_id','')} → {name} [{conf}]")
     else:
         log_ok(f"  [{label}] {n} hit(s) detected")
         for h in hits:
             name = h.get("short_name") or h.get("hit") or h.get("acr_id") or "?"
             conf = h.get("confidence", "")
-            log_info(f"    {h.get('cds_id','')} → {name} [{conf}]")
+            log_detail(f"    {h.get('cds_id','')} → {name} [{conf}]")
 
 
 # ── Output writers ────────────────────────────────────────────────────────────

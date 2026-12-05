@@ -76,8 +76,6 @@ def run(
         log_info("  Already screened — skipping  (--force to re-run)")
         return summary_tsv
 
-    active_warnings: list[str] = []
-
     # ── Gate: tool + database ────────────────────────────────────────────────
     if not check_tool("hmmsearch"):
         log_warn("  hmmsearch (HMMER) not installed — counter-defense skipped "
@@ -130,7 +128,7 @@ def run(
     else:
         log_info("  No anti-defense proteins detected")
 
-    _print_panel(candidate_id, rpt_dir, row, active_warnings)
+    _print_panel(candidate_id, rpt_dir, row)
     return summary_tsv
 
 
@@ -280,7 +278,7 @@ def _emit(cfg, summary_tsv: Path, row: dict) -> None:
     upsert_aggregate(cfg.reports(STEP) / "counterdefense_aggregate.tsv", _HEADERS, row)
 
 
-def _print_panel(candidate_id: str, rpt_dir: Path, row: dict, warnings: list[str]) -> None:
+def _print_panel(candidate_id: str, rpt_dir: Path, row: dict) -> None:
     n = row["n_anti_defense"]
     color = "bold green" if n != "0" else "dim"
     lines = [

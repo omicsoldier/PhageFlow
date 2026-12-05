@@ -358,11 +358,11 @@ phageflow quality \
     -o results/
 
 phageflow annotate \
-    --genome results/06_quality/sample/annotation_ready/phages/sample_candidate_001.fasta \
+    --genome results/06_quality/sample/annotation_ready/phages/sample_001.fasta \
     -o results/
 
 phageflow resistance \
-    --candidate-id sample_candidate_001 \
+    --candidate-id sample_001 \
     --sample-id sample \
     -o results/
 ```
@@ -691,7 +691,7 @@ is why it sits after viral identification and quality tiering.
 
 ACR-specific thresholds (fident ≥ 20%, qcov ≥ 35%): anti-CRISPR proteins are among
 the most sequence-divergent phage proteins; structural homology at low sequence
-identity is biologically meaningful (Pawluk et al. 2016, Science 351:aad8405).
+identity is biologically meaningful (Pawluk et al. 2016, Cell 167:1829).
 
 ---
 
@@ -751,8 +751,8 @@ The tip of the phage tail decides **which host it adsorbs to and how it breaches
 the surface** — the two most therapy-relevant structural traits:
 
 - **Receptor-binding proteins (RBPs)** — tail fibres, tailspikes, baseplate
-  components — set strain-level host specificity (Boeckaerts et al. 2022,
-  *Sci Rep* 12:1676).
+  components — set strain-level host specificity (Boeckaerts et al. 2021,
+  *Sci Rep* 11:1467).
 - **Depolymerases** — usually tailspike enzymes with a polysaccharide
   lyase/hydrolase domain — degrade capsule, exopolysaccharide and biofilm, a
   prized trait against encapsulated pathogens such as *Klebsiella pneumoniae*
@@ -1006,7 +1006,9 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
 │   │   └── {sample}_metadata.tsv           ← topology + genetic_code
 │   ├── 06_quality/{sample}/
 │   │   ├── annotation_ready/phages/
-│   │   │   └── {sample}_candidate_NNN.fasta   ← stable, taxonomy-free ID
+│   │   │   └── {sample}_NNN.fasta             ← short, stable, taxonomy-free ID
+│   │   │                                         (e.g. uce01_001; set sample with
+│   │   │                                          run --sample-id)
 │   │   ├── drafts/
 │   │   └── checkv/
 │   ├── 07_annotation/{sample}/{candidate_id}/
@@ -1027,9 +1029,11 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
 └── reports/
     ├── pipeline_status.tsv                 ← per-sample/module progress (phageflow status)
     ├── provenance.tsv                      ← tool + database versions (reproducibility)
-    ├── candidates_manifest.tsv            ← run-level: stable ID → geNomad family +
-    │                                         taxmyPHAGE genus/species + lifestyle +
-    │                                         therapeutic verdict + display_name
+    ├── candidates_manifest.tsv            ← run-level: stable ID + genome_sha1 →
+    │                                         geNomad family + taxmyPHAGE genus/species
+    │                                         + lifestyle + therapeutic verdict +
+    │                                         species_cluster/representative + display_name
+    │                                         (tracked provisional→final name)
     ├── 01_qc/{sample}/qc_summary.tsv
     ├── 02_host_removal/{sample}/host_removal_summary.tsv
     ├── 03_assembly/{sample}/assembly_summary.tsv
@@ -1264,8 +1268,8 @@ confidence levels (HIGH = both, MEDIUM = sequence only, LOW = structure only).
 ## References
 
 - Al-Shayeb B et al. (2020) Clades of huge phages from across Earth's ecosystems. *Nature* 578:425
-- Antipov D et al. (2016) plasmidSPAdes: assembling plasmids from whole genome sequencing data. *Bioinformatics* 32:i60
 - Bankevich A et al. (2012) SPAdes: a new genome assembly algorithm. *J Comput Biol* 19:455
+- Boeckaerts D et al. (2021) Predicting bacteriophage hosts based on sequences of annotated receptor-binding proteins. *Sci Rep* 11:1467
 - Bondy-Denomy J et al. (2013) Bacteriophage genes that inactivate the CRISPR/Cas bacterial immune system. *Nature* 493:429
 - Bouras G et al. (2023) Pharokka: a fast scalable bacteriophage annotation tool. *Bioinformatics* 39:btac776
 - Bouras G et al. (2025) Phold: structure-based functional annotation of phage proteins. *bioRxiv* 2025.08.05.668817
@@ -1278,8 +1282,9 @@ confidence levels (HIGH = both, MEDIUM = sequence only, LOW = structure only).
 - Holtgrewe M et al. (2013) Mason: a read simulator for second generation sequencing data. *PLoS ONE* 8:e61458
 - Li D et al. (2015) MEGAHIT: an ultra-fast single-node solution for large and complex metagenomics assembly. *Bioinformatics* 31:1674
 - McNair K et al. (2019) PHANOTATE: a novel approach to gene identification in phage genomes. *Bioinformatics* 35:4537
+- Millard A et al. (2025) taxMyPhage: automated taxonomy of dsDNA phage genomes at the genus and species level. *PHAGE* 6:5
 - Nayfach S et al. (2021) CheckV assesses the quality and completeness of metagenome-assembled viral genomes. *Nat Biotechnol* 39:578
-- Pawluk A et al. (2016) Naturally occurring off-switches for CRISPR-Cas that silence microbial immune systems. *Science* 351:aad8405
+- Pawluk A et al. (2016) Naturally occurring off-switches for CRISPR-Cas9. *Cell* 167:1829
 - Prjibelski A et al. (2020) Using SPAdes de novo assembler. *Curr Protoc Bioinf* 70:e102
 - Roux S et al. (2019) Minimum information about an uncultivated virus genome (MIUViG). *Nat Biotechnol* 37:29
 - Schmieder R & Edwards R (2011) Fast identification and removal of sequence contamination from genomic and metagenomic datasets. *PLoS ONE* 6:e17288
