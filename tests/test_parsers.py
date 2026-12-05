@@ -306,11 +306,24 @@ def test_lifestyle_parse_phatyp(tmp_path: Path):
     from phageflow.modules import lifestyle
     out = tmp_path / "phatyp"
     out.mkdir()
+    # Real PhaBOX2 v2.x header: Accession, Length, TYPE, PhaTYPScore (TSV).
     (out / "phatyp_prediction.tsv").write_text(
-        "Accession\tLength\tPred\tScore\nc1\t40000\ttemperate\t0.88\n"
+        "Accession\tLength\tTYPE\tPhaTYPScore\nc1\t40000\ttemperate\t0.88\n"
     )
     r = lifestyle._parse_phatyp(out)
     assert r["status"] == "ok" and r["call"] == "temperate" and r["prob"] == "0.88"
+
+
+def test_lifestyle_parse_phatyp_legacy_pred_score_headers(tmp_path: Path):
+    # Older/alternative builds use Pred/Score — still supported.
+    from phageflow.modules import lifestyle
+    out = tmp_path / "phatyp"
+    out.mkdir()
+    (out / "phatyp_prediction.tsv").write_text(
+        "Accession\tLength\tPred\tScore\nc1\t40000\tvirulent\t0.91\n"
+    )
+    r = lifestyle._parse_phatyp(out)
+    assert r["status"] == "ok" and r["call"] == "lytic" and r["prob"] == "0.91"
 
 
 def test_lifestyle_consensus_integrase_forces_temperate():
