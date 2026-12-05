@@ -111,3 +111,43 @@ def test_init_and_status(tmp_path: Path):
         assert (proj / sub).is_dir()
     res = runner.invoke(cli, ["status", "--project", str(proj)])
     assert res.exit_code == 0
+
+
+# ── download-databases resilience ──────────────────────────────────────────────
+
+def test_download_databases_partial_failure_still_writes_config(tmp_path, monkeypatch):
+    """One failing database must not abort the run or discard the paths of the
+    databases that succeeded: the config is still written and the failure is
+    reported in the summary (exit 0)."""
+    import subprocess as _sp
+    from phageflow import cli as climod
+
+    monkeypatch.setattr(climod.Path, "home", staticmethod(lambda: tmp_path))
+
+    def _fake_run(cmd, *a, **kw):
+        # checkv fails; pharokka "succeeds" (no-op).
+        if cmd and cmd[0] == "checkv":
+            raise _sp.CalledProcessError(1, cmd)
+        return _sp.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(climod.subprocess, "run", _fake_run)
+
+    out = tmp_path / "dbs"
+    res = CliRunner().invoke(
+        cli, ["download-databases", "--checkv", "--pharokka", "-o", str(out)])
+    assert res.exit_code == 0, res.output
+
+    cfg = tmp_path / ".config" / "phageflow" / "config.yaml"
+    assert cfg.exists(), "config must be written even when a database failed"
+    import yaml
+    data = yaml.safe_load(cfg.read_text())
+    # pharokka succeeded and is recorded; checkv failed and is not.
+    assert data.get("databases", {}).get("pharokka")
+    assert "checkv" not in data.get("databases", {})
+    assert "Failed" in res.output and "checkv" in res.output
+
+
+def test_download_databases_none_selected_is_noop(tmp_path):
+    res = CliRunner().invoke(cli, ["download-databases", "-o", str(tmp_path / "d")])
+    assert res.exit_code == 0
+    assert "No databases selected" in res.output

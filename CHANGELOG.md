@@ -6,6 +6,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **`download-databases` is now resilient (one failure no longer aborts `--all`)**:
+  every database was downloaded in a single flat sequence where any failure — a
+  dead mirror, a transient network error, a missing helper tool — raised and
+  aborted the whole command, discarding the paths of every database already
+  downloaded (the config was only written at the very end). A `--all` run could
+  therefore lose tens of GB of successful downloads to one bad step, and write no
+  config. Each database now runs in its own guard: failures are collected and
+  reported in a closing summary (with a retry hint), the run continues, and the
+  config is written from whatever succeeded — so re-running only needs to fetch
+  what is still missing. Added `accelerate` detection to the PhaStyle setup path
+  and CLI-level tests for the partial-failure and no-selection cases.
 - **PhaStyle (Module 09) needs `accelerate` — now checked and documented**: on a
   fresh install PhaStyle got through tokenization and then crashed at
   `TrainingArguments` with `ImportError: … requires accelerate>=0.26.0` (exit 1),

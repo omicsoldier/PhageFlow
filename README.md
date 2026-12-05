@@ -208,6 +208,24 @@ to publish if the three versions do not match the tag.
 > (Python 3.11 + samtools ≥1.23 conflict). PhageFlow uses Phold's built-in CARD
 > and VFDB databases instead.
 
+### Extra step for Module 09 (PhaStyle lifestyle)
+
+The conda/Bioconda install pulls in everything **except** `prokbert`, which must
+be installed **without its dependencies** (its metadata would otherwise pull
+`torchvision` and replace the CUDA PyTorch build Phold uses). After activating
+the environment:
+
+```bash
+pip install --no-deps prokbert==0.0.48
+pip install 'accelerate>=0.26.0'
+```
+
+That is the only pip step the pipeline needs beyond conda. If you skip it,
+Module 09 still runs — it falls back to the integrase marker alone and prints a
+one-line hint telling you these two commands. `accelerate` is in
+`environment.yml` and the conda recipe, so a fresh `environment.yml` install only
+needs the `prokbert` line.
+
 ---
 
 ## Database Setup
