@@ -48,7 +48,7 @@ Anti-CRISPR proteins
 Anti-CRISPR (Acr) proteins inhibit CRISPR-Cas immune systems in bacterial
 hosts. They are relevant for phage therapy (phage resistance to host immunity)
 and for understanding phage-host dynamics.
-Bondy-Denomy et al. 2013 (Nature 493:429); Pawluk et al. 2016 (Science 351:aad8405).
+Bondy-Denomy et al. 2013 (Nature 493:429); Pawluk et al. 2016 (Cell 167:1829).
 
 Defense systems
 ---------------
@@ -90,7 +90,7 @@ _QCOV_THRESH      = 0.40   # minimum query coverage for structure hits
 # ACR-specific thresholds — more permissive than general structure thresholds.
 # Anti-CRISPR proteins are among the most sequence-divergent phage proteins;
 # structural homology at low sequence identity is still meaningful.
-# Pawluk et al. 2016 (Science 351:aad8405); Stanley & Maxwell 2018 (Cell 175:1481).
+# Pawluk et al. 2016 (Cell 167:1829); Stanley & Maxwell 2018 (Cell 175:1481).
 _ACR_FIDENT_THRESH = 0.20   # lower identity threshold for ACR detection
 _ACR_QCOV_THRESH   = 0.35   # lower coverage threshold for ACR detection
 
@@ -372,7 +372,7 @@ def _screen_acr(phold_dir: Path) -> list[dict]:
     """Parse anti-CRISPR hits from Phold ACR database.
 
     Bondy-Denomy et al. 2013 (Nature 493:429).
-    Pawluk et al. 2016 (Science 351:aad8405).
+    Pawluk et al. 2016 (Cell 167:1829).
     """
     hits = []
     tsv = phold_dir / "sub_db_tophits" / "acr_cds_predictions.tsv"

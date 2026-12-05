@@ -6,7 +6,7 @@ therapeutic reasoning:
 
 * **Receptor-binding proteins (RBPs)** — tail fibres, tailspikes, and baseplate
   components — recognise the primary host receptor and set strain-level
-  specificity (Boeckaerts et al. 2022, *Sci Rep* 12:1676).
+  specificity (Boeckaerts et al. 2021, *Sci Rep* 11:1467).
 * **Depolymerases** — frequently tailspike enzymes carrying a polysaccharide
   lyase/hydrolase domain — degrade capsules, exopolysaccharide and biofilm. They
   are a sought-after therapeutic trait against encapsulated pathogens such as

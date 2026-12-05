@@ -42,7 +42,7 @@ Singleton recovery rationale
   that span the terminal repeat junction may have one mate map to host
   and one mate fail to map (or map to the virus). Retaining singletons
   ensures these reads contribute to assembly of genome termini.
-  Antipov et al. 2016 (Bioinformatics 32:i60) — SPAdes plasmidSPAdes.
+  Bankevich et al. 2012 (J Comput Biol 19:455) — SPAdes.
 """
 from __future__ import annotations
 import subprocess

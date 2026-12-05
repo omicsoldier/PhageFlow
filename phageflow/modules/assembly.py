@@ -27,7 +27,7 @@ SPAdes (Bankevich et al. 2012, J Comput Biol 19:455)
   Singletons (--s1): reads where only one mate mapped to host. These
     bridge terminal repeat junctions (DTR/ITR) in circular viral genomes
     and are critical for complete genome recovery.
-    Antipov et al. 2016 (Bioinformatics 32:i60) — plasmidSPAdes.
+    Bankevich et al. 2012 (J Comput Biol 19:455) — SPAdes.
 
 MEGAHIT (Li et al. 2015, Bioinformatics 31:1674)
   Succinct de Bruijn graph optimised for large datasets and high coverage.
@@ -176,7 +176,7 @@ def run(
              Singletons are reads where only one mate mapped to the host.
              Passing these to SPAdes --s1 improves assembly of terminal
              repeats (DTR/ITR) in circular viral genomes.
-             Antipov et al. 2016 (Bioinformatics 32:i60)
+             Bankevich et al. 2012 (J Comput Biol 19:455) — SPAdes.
 
     Returns
     -------

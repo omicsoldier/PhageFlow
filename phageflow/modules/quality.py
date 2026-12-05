@@ -774,9 +774,8 @@ def _cluster_blastn_circular(singles: list, seqs: dict, threads: int) -> list[li
       AND max single-hit pident >= 95%
 
     This is applied AFTER _cluster_blastn to catch cases it misses.
-    Only applies to Complete/DTR candidates (circular topology).
-
-    Antipov et al. 2016 (Bioinformatics 32:i60) — circular genome assembly.
+    Only applies to Complete/DTR candidates (circular topology): a circular
+    genome has no canonical start, so independent assemblies rotate it freely.
     """
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)

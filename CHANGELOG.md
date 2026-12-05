@@ -6,6 +6,25 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **citation depuration (bibliographic)**: corrected inaccurate references found
+  during a reference audit; documentation-only, no behaviour change.
+  - `taxonomy.py`: taxmyPHAGE citation had a placeholder volume (`PHAGE 6:xxx`)
+    → `Millard et al. 2025, PHAGE 6:5` (doi:10.1089/phage.2024.0050).
+  - `resistance.py` / README: anti-CRISPR references cited `Pawluk et al. 2016,
+    Science 351:aad8405`, which is not a real locator → unified to the correct
+    `Pawluk et al. 2016, Cell 167:1829`.
+  - `assembly.py` / `host_removal.py` / `quality.py` / README: `Antipov et al.
+    2016, Bioinformatics 32:i60 — plasmidSPAdes` was both mis-paginated
+    (plasmidSPAdes is *Bioinformatics* 32(22):3380) **and** mis-attributed — the
+    pipeline runs standard/meta SPAdes, not plasmidSPAdes. Replaced with the
+    SPAdes citation (`Bankevich et al. 2012, J Comput Biol 19:455`); removed the
+    irrelevant tool cite from the circular-rotation dereplication docstring and
+    the redundant plasmidSPAdes entry from the README bibliography.
+  - `rbp.py` / README: `Boeckaerts et al. 2022, Sci Rep 12:1676` does not exist
+    (Sci Rep is vol. 11, 2021) → the host-specificity claim is `Boeckaerts et al.
+    2021, Sci Rep 11:1467`.
+  - README references: added the previously missing taxMyPhage (Millard 2025) and
+    Boeckaerts 2021 entries for the tools cited inline.
 - **genetic-code documentation (bibliographic)**: comments and log messages
   described genetic code 15 as "TGA=Trp". NCBI translation table 15 reassigns
   **TAG→Gln**; TGA→Trp is table 4. Both codes occur in CrAss-like phages
