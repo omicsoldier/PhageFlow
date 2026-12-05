@@ -162,6 +162,12 @@ def _run_taxmyphage(genome, candidate_id, out_dir, cfg, log_f, force,
 # "New_genus sp. …"); novelty is carried by ``status`` instead.
 _PLACEHOLDERS = {"", "nan", "unknown", "not defined yet", "new_genus", "new_species"}
 
+def _is_new_name_species(species: str) -> bool:
+    """True for taxmyPHAGE's "<Genus> new_name" / "new_name" species placeholder."""
+    s = (species or "").strip().lower()
+    return s == "new_name" or s.endswith(" new_name")
+
+
 def clean_rank(value) -> str:
     """Return *value* stripped, or "" when it is a taxmyPHAGE placeholder.
 
@@ -250,6 +256,12 @@ def _parse_summary(out_dir: Path, genome: Path | None = None) -> dict:
 
     raw = {r: _get(r) for r in _RANKS}
     ranks = {r: clean_rank(v) for r, v in raw.items()}
+    # taxmyPHAGE writes "<Genus> new_name" in the Species column when the query
+    # falls inside a known genus but is a *new species* (classify.py
+    # current_genus_new_species). That is a novelty placeholder, not an assigned
+    # ICTV species, so it must not be reported as a species or counted as "ok".
+    if _is_new_name_species(ranks["species"]):
+        ranks["species"] = ""
     if not ranks["genus"]:
         status = "novel_genus"
     elif not ranks["species"]:

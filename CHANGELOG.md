@@ -6,6 +6,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **Module 10 reported a new species as an assigned one**: when taxmyPHAGE places
+  a genome in a *known genus* but it is a *new species*, it writes the Species
+  column as `"<Genus> new_name"` (classify.py `current_genus_new_species`) — a
+  novelty placeholder, not an ICTV species name. PhageFlow reported it verbatim
+  (`Species: Taipeivirus new_name`) with status `ok`, so a novel species looked
+  fully classified and the "possible novel phage" caution never fired. The
+  `<Genus> new_name` / `new_name` species placeholder is now cleared and the
+  status is `novel_species` (genus known, species new). Observed on `uce01_001`
+  (genus *Taipeivirus*). Added a regression test on the real summary format.
 - **`download-databases` is now resilient (one failure no longer aborts `--all`)**:
   every database was downloaded in a single flat sequence where any failure — a
   dead mirror, a transient network error, a missing helper tool — raised and

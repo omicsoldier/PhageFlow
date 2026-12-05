@@ -486,6 +486,26 @@ def test_taxonomy_no_hits_is_novel_genus_not_a_genus(tmp_path: Path):
     assert r["ranks"]["genus"] == "" and r["ranks"]["species"] == ""
 
 
+def test_taxonomy_current_genus_new_species_new_name_placeholder(tmp_path: Path):
+    # taxmyPHAGE writes "<Genus> new_name" in Species for a new species within a
+    # known genus (observed on uce01_001: genus Taipeivirus, species
+    # "Taipeivirus new_name"). It must read as novel_species with no species,
+    # not as an assigned species ("ok").
+    from phageflow.modules import taxonomy
+    (tmp_path / "Summary_taxonomy.tsv").write_text(
+        _TAX_HDR
+        + "0\tc1\tDuplodnaviria\tHeunggongvirae\tUroviricota\tCaudoviricetes\t"
+          "Pantevenvirales\tAckermannviridae\tNot Defined Yet\tTaipeivirus\t"
+          "Taipeivirus new_name\tr__Duplodnaviria;g__Taipeivirus;s__Taipeivirus new_name\t"
+          "consistent at the genus level\n"
+    )
+    r = taxonomy._parse_summary(tmp_path)
+    assert r["status"] == "novel_species"
+    assert r["ranks"]["genus"] == "Taipeivirus"
+    assert r["ranks"]["species"] == ""
+    assert r["ranks"]["family"] == "Ackermannviridae"
+
+
 def test_taxonomy_multi_contig_uses_longest_record(tmp_path: Path):
     from phageflow.modules import taxonomy
     genome = tmp_path / "cand.fasta"
