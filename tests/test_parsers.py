@@ -804,3 +804,31 @@ def test_count_noncds_gbk_single_pass(tmp_path: Path):
     counts = annotate._count_noncds_gbk(gbk)
     assert counts == {"tRNA": 2, "tmRNA": 1, "repeat_region": 1, "misc_feature": 0}
     assert annotate._count_noncds_gbk(tmp_path / "missing.gbk") == {}
+
+
+def test_run_phold_falls_back_to_pharokka_gbk_on_failure(tmp_path: Path, monkeypatch):
+    # When phold fails (e.g. GPU unavailable), annotation must degrade to the
+    # Pharokka GBK instead of crashing. Regression for an UnboundLocalError in
+    # the exception handler and for a missing generic-failure fallback.
+    import subprocess
+    from phageflow.modules import annotate
+    from phageflow.utils.config import Config
+
+    cfg = Config()
+    cfg.annotate.phold_gpu = False  # single CPU run, no GPU-retry branch
+
+    input_gbk = tmp_path / "pharokka" / "cand.gbk"
+    input_gbk.parent.mkdir(parents=True)
+    input_gbk.write_text("LOCUS       cand   10 bp\n//\n")
+    phold_dir = tmp_path / "phold"
+    gbk_out   = tmp_path / "phold" / "cand.gbk"
+    rpt_dir   = tmp_path / "rpt"; rpt_dir.mkdir()
+
+    def _boom(*a, **k):
+        raise subprocess.CalledProcessError(1, ["phold"])
+    monkeypatch.setattr(annotate, "run_silent", _boom)
+
+    # Must not raise, and must copy the Pharokka GBK to the Phold output path.
+    annotate._run_phold(cfg, "cand", input_gbk, phold_dir, gbk_out, rpt_dir, force=False)
+    assert gbk_out.exists()
+    assert gbk_out.read_text() == input_gbk.read_text()
