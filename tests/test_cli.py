@@ -113,6 +113,28 @@ def test_init_and_status(tmp_path: Path):
     assert res.exit_code == 0
 
 
+def test_resistance_requires_exactly_one_target(tmp_path: Path):
+    """resistance accepts --genome (like the other per-candidate modules) or the
+    legacy --candidate-id, but exactly one: neither and both are errors."""
+    runner = CliRunner()
+    g = tmp_path / "SAMPLE_candidate_001.fasta"
+    g.write_text(">c\nACGT\n")
+
+    # help advertises both options
+    h = runner.invoke(cli, ["resistance", "--help"])
+    assert h.exit_code == 0
+    assert "--genome" in h.output and "--candidate-id" in h.output
+
+    # neither target -> error
+    neither = runner.invoke(cli, ["resistance", "-o", str(tmp_path / "o")])
+    assert neither.exit_code == 1 and "exactly one" in neither.output
+
+    # both targets -> error
+    both = runner.invoke(cli, ["resistance", "-o", str(tmp_path / "o"),
+                               "--genome", str(g), "--candidate-id", "c1"])
+    assert both.exit_code == 1 and "exactly one" in both.output
+
+
 # ── download-databases resilience ──────────────────────────────────────────────
 
 def test_download_databases_partial_failure_still_writes_config(tmp_path, monkeypatch):

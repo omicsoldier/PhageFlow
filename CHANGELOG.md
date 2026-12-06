@@ -5,6 +5,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **`resistance` (Module 08) now accepts `--genome` like every other
+  per-candidate module**: previously it was the lone characterization command
+  that required `--candidate-id`, so the natural
+  `phageflow resistance --genome .../annotation_ready/phages/<cand>.fasta`
+  failed with `Error: No such option: '--genome'`. It now takes `--genome`
+  (candidate ID and sample ID derived from the path, as in modules 09–14) and
+  keeps `--candidate-id` as a legacy alternative; exactly one of the two is
+  required. Added a CLI test covering the help text and the neither/both error
+  paths.
+
 ### Fixed
 - **Module 09 never retried a failed lifestyle prediction (harmonisation)**:
   lifestyle gated its re-run on the summary file merely *existing*, unlike the

@@ -777,13 +777,30 @@ def cmd_config(output):
 @cli.command("resistance")
 @common_options
 @click.option("--sample-id", default=None,
-              help="Sample identifier.")
-@click.option("--candidate-id", required=True,
-              help="Candidate ID (stem of annotation_ready FASTA, e.g. SAMPLE_candidate_001).")
+              help="Sample identifier (derived from --genome path when omitted).")
+@click.option(
+    "--genome", default=None, type=click.Path(exists=True),
+    help="Candidate genome FASTA (annotation_ready/phages/*.fasta); "
+         "candidate ID is its stem. Preferred, like the other per-candidate modules.",
+)
+@click.option("--candidate-id", default=None,
+              help="Candidate ID (stem of annotation_ready FASTA, e.g. SAMPLE_candidate_001). "
+                   "Legacy alternative to --genome.")
 def cmd_resistance(config, workdir, output_dir, reports_dir, threads, force, project,
-                   sample_id, candidate_id):
+                   sample_id, genome, candidate_id):
     """AMR, virulence, anti-CRISPR and defense element screening."""
+    if bool(genome) == bool(candidate_id):
+        log_error("Pass exactly one of --genome or --candidate-id.")
+        sys.exit(1)
     cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    if genome:
+        candidate_id = Path(genome).stem
+        sid = sample_id or _sample_id_from_genome_path(genome)
+        if not sample_id:
+            log_info(f"  sample-id : {sid}  (inferred from path)")
+        from phageflow.modules.resistance import run
+        run(cfg, sample_id=sid, candidate_id=candidate_id, force=force)
+        return
     sid = sample_id
     if not sid:
         # Annotation outputs live in results/07_annotation/{sample}/{candidate}/
