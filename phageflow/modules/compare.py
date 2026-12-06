@@ -142,7 +142,8 @@ def run(
 
     # ── Fragment reconciliation (CheckV shared-reference + coverage) ──────────
     frag_tsv = rpt_dir / "compare_fragments.tsv"
-    recs, frag_groups = _reconcile_fragments(cfg, sample_id, cand_ids, sim, species_t)
+    recs, frag_groups = _reconcile_fragments(cfg, sample_id, cand_ids, sim,
+                                             species_t, genomes)
     if recs:
         _write_fragments(frag_tsv, sample_id, cand_ids, recs, frag_groups)
         if frag_groups:
@@ -387,7 +388,7 @@ def _num(v) -> float:
         return 0.0
 
 
-def _reconcile_fragments(cfg, sample_id, cand_ids, sim, species_t):
+def _reconcile_fragments(cfg, sample_id, cand_ids, sim, species_t, genomes=None):
     """Identify candidates that are co-linear fragments of a single genome.
 
     Short reads cannot assemble across repeats longer than the insert size, so
@@ -406,7 +407,7 @@ def _reconcile_fragments(cfg, sample_id, cand_ids, sim, species_t):
     Never raises.
     """
     try:
-        recs = _load_fragment_data(cfg, sample_id, set(cand_ids))
+        recs = _load_fragment_data(cfg, sample_id, set(cand_ids), genomes)
     except Exception:
         return {}, []
     if not recs:
@@ -423,22 +424,60 @@ def _reconcile_fragments(cfg, sample_id, cand_ids, sim, species_t):
     return recs, [g for g in groups if len(g["members"]) >= 2]
 
 
-def _load_fragment_data(cfg, sample_id, cand_set) -> dict:
+def _quality_sample_dir(genomes) -> Path | None:
+    """The Module 06 ``results/06_quality/<sample>/`` directory, derived from a
+    candidate FASTA path (``.../06_quality/<sample>/annotation_ready/phages/x.fasta``).
+
+    `compare` is handed the annotation-ready candidates, which live *inside* the
+    quality results tree, so this locates the sibling ``checkv/`` and
+    ``rename_map`` reliably even when a user ``config.yaml`` redirects
+    ``cfg.results``/``cfg.reports`` away from the actual run output.
+    """
+    for g in genomes or []:
+        try:
+            qdir = Path(g).resolve().parent  # phages/
+            if qdir.name == "phages" and qdir.parent.name == "annotation_ready":
+                return qdir.parent.parent     # .../06_quality/<sample>/
+        except (OSError, IndexError):
+            continue
+    return None
+
+
+def _first_existing(*paths: Path) -> Path | None:
+    for p in paths:
+        try:
+            if p and p.exists():
+                return p
+        except OSError:
+            continue
+    return None
+
+
+def _load_fragment_data(cfg, sample_id, cand_set, genomes=None) -> dict:
     """Join rename_map.tsv (06_quality reports) with CheckV completeness.tsv.
 
     Returns ``{candidate_id: {completeness, contig_length, depth, expected_len}}``
     for the compared candidates only. Missing files → ``{}``.
     """
-    # Mirror quality.py's layout: out_dir = cfg.results(STEP) / sample_id;
-    # rpt_dir = cfg.reports(STEP) / sample_id. (cfg.results(step, sample) would
-    # invert the order to results/<sample>/<step>/ — not what Module 06 writes.)
-    rename_map = cfg.reports("06_quality") / sample_id / "rename_map.tsv"
-    checkv     = cfg.results("06_quality") / sample_id / "checkv" / "completeness.tsv"
-    if not rename_map.exists():
+    # Module 06 writes out_dir = cfg.results(STEP)/sample_id and
+    # rpt_dir = cfg.reports(STEP)/sample_id. A user config.yaml can redirect
+    # cfg.results/cfg.reports away from the run's actual output, so prefer the
+    # directory derived from the candidate FASTAs themselves (they live inside
+    # the quality results tree) and fall back to the cfg-based layout.
+    qdir = _quality_sample_dir(genomes)
+    rename_map = _first_existing(
+        cfg.reports("06_quality") / sample_id / "rename_map.tsv",
+        (qdir / "rename_map.tsv") if qdir else None,
+    )
+    checkv = _first_existing(
+        (qdir / "checkv" / "completeness.tsv") if qdir else None,
+        cfg.results("06_quality") / sample_id / "checkv" / "completeness.tsv",
+    )
+    if rename_map is None:
         return {}
 
     exp_len: dict[str, float] = {}
-    if checkv.exists():
+    if checkv is not None:
         with open(checkv) as f:
             for row in csv.DictReader(f, delimiter="\t"):
                 exp_len[(row.get("contig_id") or "").strip()] = \
