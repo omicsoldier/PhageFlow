@@ -846,9 +846,25 @@ candidates.
   (per-candidate species/genus cluster + representative flag) and a run-level
   `compare_summary.tsv` (candidates / distinct groups / redundant per sample).
 
-> Scope: compares candidates **to each other** for redundancy/cocktail design.
-> For publication-grade ICTV placement against reference phages, use Module 10
-> (taxmyPHAGE).
+**Fragment reconciliation.** Redundancy is only half the story: short reads
+cannot assemble across repeats longer than the insert size, so a *single* genome
+often shatters into several **non-overlapping** contigs that each look like a
+separate candidate. This stage cross-references CheckV's per-contig
+closest-reference length (`aai_expected_length`) with read depth and groups
+candidates that (a) are mutually dissimilar, (b) map to a reference of the **same
+length**, and (c) share a **compatible coverage** — reporting them as *one*
+fragmented genome with combined completeness, not N phages. It writes
+`compare_fragments.tsv` (per-candidate `fragment_group` + combined completeness)
+and warns when a genome is split, recommending long-read/hybrid sequencing to
+close it. Advisory, reuses existing CheckV output (**no new dependency**), never
+fatal. Evidence: Nayfach et al. 2021, *Nat Biotechnol* 39:578 (CheckV); Elek et
+al. 2023, *Microb Genom* 9:001065 (HYPPA — DTRs/structure lost in short-read &
+naive hybrid assemblies); Adler et al. 2022, *Environ Microbiol* 24:2136
+(microdiversity fragments assemblies).
+
+> Scope: compares candidates **to each other** for redundancy/cocktail design
+> and reconciles assembly fragments of one genome. For publication-grade ICTV
+> placement against reference phages, use Module 10 (taxmyPHAGE).
 
 ### Module 14: Therapeutic Suitability Scorecard
 

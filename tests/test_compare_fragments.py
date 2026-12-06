@@ -1,0 +1,136 @@
+"""Tests for fragment reconciliation in Module 13 (compare).
+
+A single phage genome that short reads cannot assemble across repeats shatters
+into several non-overlapping candidates. Reconciliation groups candidates that
+(a) are mutually dissimilar, (b) map to a CheckV reference of the same length,
+and (c) share a compatible read depth — reporting them as ONE genome rather
+than N distinct phages.
+"""
+from phageflow.modules import compare
+from phageflow.utils.config import Config
+
+
+# Coverage/length profile of the real uce04 run (3 fragments of one genome at
+# ~250x + a lower-abundance pair at ~22x, all mapping to the same ~158 kb ref).
+_UCE04 = {
+    "uce04_001": {"completeness": 38.99, "contig_length": 61621, "depth": 250.8, "expected_len": 158024.0},
+    "uce04_002": {"completeness": 31.21, "contig_length": 49344, "depth": 246.3, "expected_len": 158110.0},
+    "uce04_003": {"completeness": 25.62, "contig_length": 40476, "depth": 251.0, "expected_len": 157996.0},
+    "uce04_004": {"completeness": 13.51, "contig_length": 21357, "depth": 20.4, "expected_len": 158057.0},
+    "uce04_005": {"completeness": 13.43, "contig_length": 21225, "depth": 24.7, "expected_len": 158021.0},
+}
+
+
+def test_fragments_compatible_predicate():
+    a = _UCE04["uce04_001"]; b = _UCE04["uce04_002"]; c = _UCE04["uce04_004"]
+    # same length + same coverage tier → compatible
+    assert compare._fragments_compatible(a, b, 0.15, 4.0) is True
+    # same length but 12x coverage gap → different populations → incompatible
+    assert compare._fragments_compatible(a, c, 0.15, 4.0) is False
+    # divergent expected length → incompatible
+    far = {"expected_len": 40000.0, "depth": 250.0}
+    assert compare._fragments_compatible(a, far, 0.15, 4.0) is False
+    # coverage known for only one → cannot confirm
+    one = {"expected_len": 158000.0, "depth": 0.0}
+    assert compare._fragments_compatible(a, one, 0.15, 4.0) is False
+
+
+def test_group_fragments_splits_by_coverage_tier():
+    groups = compare._group_fragments(_UCE04, {}, 95.0, 0.15, 4.0)
+    multi = [g for g in groups if len(g["members"]) >= 2]
+    assert len(multi) == 2
+
+    # Ordered by combined completeness: dominant genome first.
+    g1, g2 = multi
+    assert set(g1["members"]) == {"uce04_001", "uce04_002", "uce04_003"}
+    assert round(g1["combined_completeness"], 1) == 95.8
+    assert 240 <= g1["mean_depth"] <= 255
+    assert abs(g1["expected_len"] - 158_000) < 1000
+
+    assert set(g2["members"]) == {"uce04_004", "uce04_005"}
+    assert round(g2["combined_completeness"], 1) == 26.9
+    assert 20 <= g2["mean_depth"] <= 25
+
+
+def test_group_fragments_no_coverage_groups_by_length_only():
+    """When depth is unavailable, same-reference fragments still group."""
+    frags = {k: {**v, "depth": 0.0} for k, v in _UCE04.items()}
+    groups = compare._group_fragments(frags, {}, 95.0, 0.15, 4.0)
+    multi = [g for g in groups if len(g["members"]) >= 2]
+    # No coverage to separate the two populations → one length-based group.
+    assert len(multi) == 1
+    assert len(multi[0]["members"]) == 5
+
+
+def test_high_similarity_pairs_not_grouped():
+    """Two near-identical (redundant, overlapping) candidates are not fragments."""
+    frags = {k: _UCE04[k] for k in ("uce04_001", "uce04_002")}
+    sim = {frozenset({"uce04_001", "uce04_002"}): 99.0}  # near-identical
+    groups = compare._group_fragments(frags, sim, 95.0, 0.15, 4.0)
+    multi = [g for g in groups if len(g["members"]) >= 2]
+    assert multi == [], "redundant pair must not be reported as one fragmented genome"
+
+
+# ── File-loading + end-to-end reconciliation ────────────────────────────────────
+
+def _write_uce04_reports(cfg: Config, sample: str) -> None:
+    rm_dir = cfg.reports("06_quality") / sample
+    rm_dir.mkdir(parents=True, exist_ok=True)
+    ckv_dir = cfg.results("06_quality", sample) / "checkv"
+    ckv_dir.mkdir(parents=True, exist_ok=True)
+
+    rm = ["\t".join(["seq_name", "candidate_id", "completeness",
+                     "contig_length", "mean_depth"])]
+    ckv = ["\t".join(["contig_id", "contig_length", "aai_expected_length"])]
+    for cid, r in _UCE04.items():
+        seq = f"CONTIG_{cid}"
+        rm.append("\t".join([seq, cid, str(r["completeness"]),
+                             str(r["contig_length"]), str(r["depth"])]))
+        ckv.append("\t".join([seq, str(r["contig_length"]), str(r["expected_len"])]))
+    (rm_dir / "rename_map.tsv").write_text("\n".join(rm) + "\n")
+    (ckv_dir / "completeness.tsv").write_text("\n".join(ckv) + "\n")
+
+
+def test_load_fragment_data(tmp_path):
+    cfg = Config(workdir=tmp_path)
+    _write_uce04_reports(cfg, "uce04")
+    recs = compare._load_fragment_data(cfg, "uce04", set(_UCE04))
+    assert set(recs) == set(_UCE04)
+    assert abs(recs["uce04_001"]["expected_len"] - 158024.0) < 1
+    assert recs["uce04_001"]["depth"] == 250.8
+    assert recs["uce04_004"]["contig_length"] == 21357
+
+
+def test_reconcile_end_to_end(tmp_path):
+    cfg = Config(workdir=tmp_path)
+    _write_uce04_reports(cfg, "uce04")
+    recs, groups = compare._reconcile_fragments(
+        cfg, "uce04", list(_UCE04), sim={}, species_t=95.0)
+    assert recs
+    assert len(groups) == 2
+    assert round(groups[0]["combined_completeness"], 1) == 95.8
+
+
+def test_reconcile_missing_data_is_silent(tmp_path):
+    cfg = Config(workdir=tmp_path)  # no reports written
+    recs, groups = compare._reconcile_fragments(
+        cfg, "uce04", list(_UCE04), sim={}, species_t=95.0)
+    assert recs == {}
+    assert groups == []
+
+
+def test_write_fragments_tsv(tmp_path):
+    cfg = Config(workdir=tmp_path)
+    _write_uce04_reports(cfg, "uce04")
+    recs, groups = compare._reconcile_fragments(
+        cfg, "uce04", list(_UCE04), sim={}, species_t=95.0)
+    out = tmp_path / "compare_fragments.tsv"
+    compare._write_fragments(out, "uce04", list(_UCE04), recs, groups)
+    lines = out.read_text().strip().splitlines()
+    assert lines[0].split("\t") == compare._FRAGMENT_HEADERS
+    assert len(lines) == 1 + len(_UCE04)
+    body = out.read_text()
+    assert "G1" in body and "G2" in body
+    # every compared candidate appears exactly once
+    for cid in _UCE04:
+        assert body.count(cid) == 1
