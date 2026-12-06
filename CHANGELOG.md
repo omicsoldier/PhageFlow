@@ -5,6 +5,19 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **Pharokka aborted (0 CDS) on genome fragments because `--dnaapler` failed**:
+  in single-contig mode Module 07 passed `--dnaapler`, which runs
+  `dnaapler phage` to reorient the genome to the terminase large subunit. On a
+  candidate that is a *fragment* of a genome (no terminase anchor), dnaapler
+  exits non-zero and aborts Pharokka entirely — yielding 0 CDS and cascading to
+  empty lifestyle/counter-defense/RBP results (observed on a sample whose phage
+  assembled into several fragments: 3 of 5 candidates annotated nothing).
+  Reorientation is cosmetic, so Pharokka single-contig now **retries once
+  without `--dnaapler`** when the reoriented run fails, preserving the
+  annotation. Meta mode (multi-contig) is unchanged (it never used --dnaapler).
+  Added tests for the retry, the success-no-retry and meta paths.
+
 ### Changed
 - **Compact per-candidate console output for multi-candidate samples**: when a
   sample has several annotation-ready candidates, modules 07–14 previously
