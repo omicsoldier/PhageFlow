@@ -5,6 +5,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **De-duplicated the five per-candidate CLI commands** (`lifestyle`,
+  `taxonomy`, `counterdefense`, `rbp`, `therapeutic`): they had byte-identical
+  option blocks and bodies, differing only in the module imported — the kind of
+  copy-paste that let `resistance` silently drift to a different flag. They now
+  share a `candidate_genome_options` decorator (mirroring the existing
+  `common_options`) and a `_dispatch_candidate` helper, so the `--sample-id` /
+  `--genome` contract lives in one place. No behavior change; added a
+  parametrized test locking the shared contract.
+
 ### Added
 - **`phageflow bundle` — final per-candidate output folder**: a new command
   (also run automatically at the end of `phageflow run`) that gathers each

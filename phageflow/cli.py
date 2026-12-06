@@ -1,6 +1,7 @@
 """PhageFlow command-line interface."""
 
 from __future__ import annotations
+import importlib
 import multiprocessing
 import re
 import subprocess
@@ -608,6 +609,37 @@ def _sample_id_from_genome_path(genome: str) -> str:
     return p.stem
 
 
+def candidate_genome_options(f):
+    """The ``--sample-id`` / ``--genome`` pair shared by every per-candidate command.
+
+    Mirrors :func:`common_options`: a single source of truth so the five
+    characterization commands (lifestyle, taxonomy, counterdefense, rbp,
+    therapeutic) cannot drift apart in how they accept a candidate genome.
+    """
+    f = click.option(
+        "--genome", required=True, type=click.Path(exists=True),
+        help="Candidate genome FASTA (annotation_ready/phages/*.fasta).",
+    )(f)
+    f = click.option(
+        "--sample-id", default=None,
+        help="Sample identifier (derived from --genome path when omitted).",
+    )(f)
+    return f
+
+
+def _dispatch_candidate(module_name, config, workdir, output_dir, reports_dir,
+                        threads, project, sample_id, genome, force):
+    """Shared body of the per-candidate commands: load config, resolve the
+    sample id from the genome path, then call the module's ``run(cfg, sample_id,
+    genome, force)``. *module_name* is a submodule of ``phageflow.modules``."""
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    sid = sample_id or _sample_id_from_genome_path(genome)
+    if not sample_id:
+        log_info(f"  sample-id : {sid}  (inferred from path)")
+    mod = importlib.import_module(f"phageflow.modules.{module_name}")
+    mod.run(cfg, sample_id=sid, genome=Path(genome), force=force)
+
+
 # ---------------------------------------------------------------------------
 # run  (master runner — directory-based, no samples.tsv)
 # ---------------------------------------------------------------------------
@@ -871,21 +903,12 @@ def cmd_manifest(config, workdir, output_dir, reports_dir, threads, force, proje
 # ---------------------------------------------------------------------------
 @cli.command("lifestyle")
 @common_options
-@click.option("--sample-id", default=None,
-              help="Sample identifier (derived from --genome path when omitted).")
-@click.option(
-    "--genome", required=True, type=click.Path(exists=True),
-    help="Candidate genome FASTA (annotation_ready/phages/*.fasta).",
-)
+@candidate_genome_options
 def cmd_lifestyle(config, workdir, output_dir, reports_dir, threads, force, project,
                   sample_id, genome):
     """Predict lytic vs temperate lifestyle (PhaStyle + integrase)."""
-    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
-    sid = sample_id or _sample_id_from_genome_path(genome)
-    if not sample_id:
-        log_info(f"  sample-id : {sid}  (inferred from path)")
-    from phageflow.modules.lifestyle import run
-    run(cfg, sample_id=sid, genome=Path(genome), force=force)
+    _dispatch_candidate("lifestyle", config, workdir, output_dir, reports_dir,
+                        threads, project, sample_id, genome, force)
 
 
 # ---------------------------------------------------------------------------
@@ -893,21 +916,12 @@ def cmd_lifestyle(config, workdir, output_dir, reports_dir, threads, force, proj
 # ---------------------------------------------------------------------------
 @cli.command("taxonomy")
 @common_options
-@click.option("--sample-id", default=None,
-              help="Sample identifier (derived from --genome path when omitted).")
-@click.option(
-    "--genome", required=True, type=click.Path(exists=True),
-    help="Candidate genome FASTA (annotation_ready/phages/*.fasta).",
-)
+@candidate_genome_options
 def cmd_taxonomy(config, workdir, output_dir, reports_dir, threads, force, project,
                  sample_id, genome):
     """ICTV genus/species classification with taxmyPHAGE (dsDNA phages)."""
-    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
-    sid = sample_id or _sample_id_from_genome_path(genome)
-    if not sample_id:
-        log_info(f"  sample-id : {sid}  (inferred from path)")
-    from phageflow.modules.taxonomy import run
-    run(cfg, sample_id=sid, genome=Path(genome), force=force)
+    _dispatch_candidate("taxonomy", config, workdir, output_dir, reports_dir,
+                        threads, project, sample_id, genome, force)
 
 
 # ---------------------------------------------------------------------------
@@ -915,12 +929,7 @@ def cmd_taxonomy(config, workdir, output_dir, reports_dir, threads, force, proje
 # ---------------------------------------------------------------------------
 @cli.command("counterdefense")
 @common_options
-@click.option("--sample-id", default=None,
-              help="Sample identifier (derived from --genome path when omitted).")
-@click.option(
-    "--genome", required=True, type=click.Path(exists=True),
-    help="Candidate genome FASTA (annotation_ready/phages/*.fasta).",
-)
+@candidate_genome_options
 def cmd_counterdefense(config, workdir, output_dir, reports_dir, threads, force, project,
                        sample_id, genome):
     """Predict the anti-defense (counter-defense) arsenal with dbAPIS (HMMER).
@@ -929,12 +938,8 @@ def cmd_counterdefense(config, workdir, output_dir, reports_dir, threads, force,
     immune-system families to report which host defenses the phage can counter.
     Requires hmmsearch and a configured dbAPIS database; auto-skips otherwise.
     """
-    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
-    sid = sample_id or _sample_id_from_genome_path(genome)
-    if not sample_id:
-        log_info(f"  sample-id : {sid}  (inferred from path)")
-    from phageflow.modules.counterdefense import run
-    run(cfg, sample_id=sid, genome=Path(genome), force=force)
+    _dispatch_candidate("counterdefense", config, workdir, output_dir, reports_dir,
+                        threads, project, sample_id, genome, force)
 
 
 # ---------------------------------------------------------------------------
@@ -942,12 +947,7 @@ def cmd_counterdefense(config, workdir, output_dir, reports_dir, threads, force,
 # ---------------------------------------------------------------------------
 @cli.command("rbp")
 @common_options
-@click.option("--sample-id", default=None,
-              help="Sample identifier (derived from --genome path when omitted).")
-@click.option(
-    "--genome", required=True, type=click.Path(exists=True),
-    help="Candidate genome FASTA (annotation_ready/phages/*.fasta).",
-)
+@candidate_genome_options
 def cmd_rbp(config, workdir, output_dir, reports_dir, threads, force, project,
             sample_id, genome):
     """Detect receptor-binding proteins and depolymerases (host range / anti-capsule).
@@ -957,12 +957,8 @@ def cmd_rbp(config, workdir, output_dir, reports_dir, threads, force, project,
     (capsule/biofilm-degrading enzymes). Run annotate first. An optional
     PhageRBPdetect-style HMM set (rbp.hmm_db) adds profile evidence.
     """
-    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
-    sid = sample_id or _sample_id_from_genome_path(genome)
-    if not sample_id:
-        log_info(f"  sample-id : {sid}  (inferred from path)")
-    from phageflow.modules.rbp import run
-    run(cfg, sample_id=sid, genome=Path(genome), force=force)
+    _dispatch_candidate("rbp", config, workdir, output_dir, reports_dir,
+                        threads, project, sample_id, genome, force)
 
 
 # ---------------------------------------------------------------------------
@@ -970,12 +966,7 @@ def cmd_rbp(config, workdir, output_dir, reports_dir, threads, force, project,
 # ---------------------------------------------------------------------------
 @cli.command("therapeutic")
 @common_options
-@click.option("--sample-id", default=None,
-              help="Sample identifier (derived from --genome path when omitted).")
-@click.option(
-    "--genome", required=True, type=click.Path(exists=True),
-    help="Candidate genome FASTA (annotation_ready/phages/*.fasta).",
-)
+@candidate_genome_options
 def cmd_therapeutic(config, workdir, output_dir, reports_dir, threads, force, project,
                     sample_id, genome):
     """Therapeutic suitability scorecard (lifestyle + resistance + quality + taxonomy).
@@ -984,12 +975,8 @@ def cmd_therapeutic(config, workdir, output_dir, reports_dir, threads, force, pr
     CheckV completeness and emits a single PASS / REVIEW / FAIL verdict with the
     reasons. Run the upstream modules first.
     """
-    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
-    sid = sample_id or _sample_id_from_genome_path(genome)
-    if not sample_id:
-        log_info(f"  sample-id : {sid}  (inferred from path)")
-    from phageflow.modules.therapeutic import run
-    run(cfg, sample_id=sid, genome=Path(genome), force=force)
+    _dispatch_candidate("therapeutic", config, workdir, output_dir, reports_dir,
+                        threads, project, sample_id, genome, force)
 
 
 # ---------------------------------------------------------------------------

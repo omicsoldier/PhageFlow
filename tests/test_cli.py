@@ -113,6 +113,22 @@ def test_init_and_status(tmp_path: Path):
     assert res.exit_code == 0
 
 
+@pytest.mark.parametrize("command", [
+    "lifestyle", "taxonomy", "counterdefense", "rbp", "therapeutic",
+])
+def test_per_candidate_commands_share_genome_contract(command):
+    """The five characterization commands are built from candidate_genome_options:
+    each must expose --genome/--sample-id and require --genome."""
+    runner = CliRunner()
+    h = runner.invoke(cli, [command, "--help"])
+    assert h.exit_code == 0
+    assert "--genome" in h.output and "--sample-id" in h.output
+    # --genome is required: invoking without it is a usage error (exit 2)
+    missing = runner.invoke(cli, [command, "-o", "/tmp/phageflow_x"])
+    assert missing.exit_code == 2
+    assert "--genome" in missing.output
+
+
 def test_resistance_requires_exactly_one_target(tmp_path: Path):
     """resistance accepts --genome (like the other per-candidate modules) or the
     legacy --candidate-id, but exactly one: neither and both are errors."""
