@@ -1088,7 +1088,8 @@ def test_summary_is_final_true_for_real_result(tmp_path: Path):
 
 def test_summary_is_final_false_for_retryable_status(tmp_path: Path):
     from phageflow.utils.tsv import summary_is_final, write_row_tsv
-    for st in ("missing_tool", "no_db", "error", "no_proteins", "skipped"):
+    for st in ("missing_tool", "no_db", "error", "no_proteins", "skipped",
+               "missing_accelerate", "no_predictor"):
         p = tmp_path / f"s_{st}.tsv"
         write_row_tsv(p, ["sample_id", "candidate_id", "status"],
                       {"sample_id": "s", "candidate_id": "c", "status": st})
