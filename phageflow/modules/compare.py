@@ -429,8 +429,11 @@ def _load_fragment_data(cfg, sample_id, cand_set) -> dict:
     Returns ``{candidate_id: {completeness, contig_length, depth, expected_len}}``
     for the compared candidates only. Missing files → ``{}``.
     """
+    # Mirror quality.py's layout: out_dir = cfg.results(STEP) / sample_id;
+    # rpt_dir = cfg.reports(STEP) / sample_id. (cfg.results(step, sample) would
+    # invert the order to results/<sample>/<step>/ — not what Module 06 writes.)
     rename_map = cfg.reports("06_quality") / sample_id / "rename_map.tsv"
-    checkv     = cfg.results("06_quality", sample_id) / "checkv" / "completeness.tsv"
+    checkv     = cfg.results("06_quality") / sample_id / "checkv" / "completeness.tsv"
     if not rename_map.exists():
         return {}
 

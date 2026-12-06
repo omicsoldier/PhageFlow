@@ -74,9 +74,12 @@ def test_high_similarity_pairs_not_grouped():
 # ── File-loading + end-to-end reconciliation ────────────────────────────────────
 
 def _write_uce04_reports(cfg: Config, sample: str) -> None:
+    # Exactly where Module 06 (quality.py) writes these:
+    #   rpt_dir = cfg.reports(STEP) / sample_id   → reports/06_quality/<sample>/
+    #   out_dir = cfg.results(STEP) / sample_id   → results/06_quality/<sample>/
     rm_dir = cfg.reports("06_quality") / sample
     rm_dir.mkdir(parents=True, exist_ok=True)
-    ckv_dir = cfg.results("06_quality", sample) / "checkv"
+    ckv_dir = cfg.results("06_quality") / sample / "checkv"
     ckv_dir.mkdir(parents=True, exist_ok=True)
 
     rm = ["\t".join(["seq_name", "candidate_id", "completeness",
