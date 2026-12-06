@@ -6,6 +6,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- **Compact per-candidate console output for multi-candidate samples**: when a
+  sample has several annotation-ready candidates, modules 07–14 previously
+  printed a full bordered Rich panel *per candidate* — dozens of boxes scrolling
+  past in one console. They now print **one concise OK/WARN line per candidate**
+  under a single per-module header (e.g. `OK  SAMPLE_002  LYTIC  PhaStyle=…`),
+  with the full panels reserved for single-candidate runs and the standalone
+  module commands. This is automatic when a sample has >1 candidate; pass
+  `phageflow run --full` to force the full panels. Safety warnings are still
+  collected and shown, and the per-candidate TSVs / `final/` bundle are
+  unchanged — only the console rendering is condensed. Implemented via
+  `logger.set_compact` / `log_completion`; added a test module.
 - **De-duplicated the five per-candidate CLI commands** (`lifestyle`,
   `taxonomy`, `counterdefense`, `rbp`, `therapeutic`): they had byte-identical
   option blocks and bodies, differing only in the module imported — the kind of

@@ -75,6 +75,7 @@ from rich.progress import (
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
     log_step, log_info, log_detail, log_ok, log_warn, console,
+    is_compact, log_completion,
 )
 from phageflow.utils.tools import mkdirs
 from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
@@ -121,7 +122,8 @@ def run(
 
     summary_tsv = rpt_dir / f"{candidate_id}_resistance_summary.tsv"
 
-    log_step(f"Module 08 — resistance screening  [{candidate_id}]")
+    if not is_compact():
+        log_step(f"Module 08 — resistance screening  [{candidate_id}]")
 
     if summary_tsv.exists() and not force:
         log_info("  Already screened — skipping  (--force to re-run)")
@@ -182,11 +184,14 @@ def run(
         progress.advance(task)
 
     # ── Log findings ──────────────────────────────────────────────────────────
-    _log_findings("AMR (CARD)",      amr_hits,     active_warnings, flag=True)
-    _log_findings("Virulence (VFDB)", vf_hits,     active_warnings, flag=True)
-    _log_findings("Anti-CRISPR",     acr_hits,     active_warnings, flag=False)
-    _log_findings("Defense systems", defense_hits, active_warnings, flag=False)
-    _log_findings("Toxin-antitoxin", ta_hits,      active_warnings, flag=False)
+    # In compact mode the per-category lines are suppressed (one summary line per
+    # candidate instead); active_warnings must still be collected, so run the
+    # findings pass either way and only gate its console output.
+    _log_findings("AMR (CARD)",      amr_hits,     active_warnings, flag=True,  quiet=is_compact())
+    _log_findings("Virulence (VFDB)", vf_hits,     active_warnings, flag=True,  quiet=is_compact())
+    _log_findings("Anti-CRISPR",     acr_hits,     active_warnings, flag=False, quiet=is_compact())
+    _log_findings("Defense systems", defense_hits, active_warnings, flag=False, quiet=is_compact())
+    _log_findings("Toxin-antitoxin", ta_hits,      active_warnings, flag=False, quiet=is_compact())
 
     # ── Write outputs ─────────────────────────────────────────────────────────
     _write_detail_tsvs(
@@ -203,13 +208,21 @@ def run(
         amr_hits, vf_hits, acr_hits, defense_hits, ta_hits,
     )
 
-    _print_completion_panel(
-        candidate_id, out_dir, rpt_dir,
-        amr_hits, vf_hits, acr_hits, defense_hits, ta_hits,
-        active_warnings,
+    biosafety = "YES" if (amr_hits or vf_hits) else "NO"
+    compact_summary = (f"biosafety={biosafety}  AMR={len(amr_hits)} "
+                       f"VF={len(vf_hits)} ACR={len(acr_hits)} "
+                       f"def={len(defense_hits)} TA={len(ta_hits)}")
+    log_completion(
+        candidate_id, compact_summary,
+        lambda: _print_completion_panel(
+            candidate_id, out_dir, rpt_dir,
+            amr_hits, vf_hits, acr_hits, defense_hits, ta_hits,
+            active_warnings),
+        warn=bool(amr_hits or vf_hits),
     )
 
-    log_step(f"Module 08 completed ✓  [{candidate_id}]")
+    if not is_compact():
+        log_step(f"Module 08 completed ✓  [{candidate_id}]")
     return summary_tsv
 
 
@@ -493,14 +506,20 @@ def _log_findings(
     hits:            list[dict],
     active_warnings: list[str],
     flag:            bool,
+    quiet:           bool = False,
 ) -> None:
+    """Log a category's findings. *quiet* suppresses the console lines (compact
+    mode) while still collecting ``active_warnings`` so the safety summary is
+    never lost."""
     if not hits:
-        log_ok(f"  [{label}] no hits detected")
+        if not quiet:
+            log_ok(f"  [{label}] no hits detected")
         return
     n = len(hits)
     if flag:
         msg = f"{n} {label} hit(s) detected — review before therapeutic use"
-        log_warn(f"  ⚠ {msg}")
+        if not quiet:
+            log_warn(f"  ⚠ {msg}")
         active_warnings.append(msg)
         # Per-hit lines are verbose-only; the summary above and the panel below
         # already enumerate them, so NORMAL output stays uncluttered.
@@ -509,7 +528,8 @@ def _log_findings(
             conf = h.get("confidence", "")
             log_detail(f"    {h.get('cds_id','')} → {name} [{conf}]")
     else:
-        log_ok(f"  [{label}] {n} hit(s) detected")
+        if not quiet:
+            log_ok(f"  [{label}] {n} hit(s) detected")
         for h in hits:
             name = h.get("short_name") or h.get("hit") or h.get("acr_id") or "?"
             conf = h.get("confidence", "")

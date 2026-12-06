@@ -45,6 +45,7 @@ from phageflow.utils import status as _status
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, log_error,
+    set_compact, is_compact, log_module_header,
 )
 
 # Module order for --from-module resume
@@ -74,6 +75,7 @@ def run(
     accessions:  Optional[list[str]] = None,
     from_module: Optional[str]       = None,
     sample_ids:  Optional[list[str]] = None,
+    full:        bool                = False,
 ) -> dict[str, str]:
     """Execute the full pipeline for every (r1, r2) pair.
 
@@ -150,7 +152,7 @@ def run(
         try:
             _run_sample(
                 cfg, sample_id, r1, r2,
-                force, host_file, accessions, start_idx,
+                force, host_file, accessions, start_idx, full,
             )
             results[sample_id] = "ok"
             log_ok(f"  Sample {sample_id} — pipeline complete")
@@ -190,6 +192,7 @@ def _run_sample(
     host_file:   Optional[Path],
     accessions:  Optional[list[str]],
     start_idx:   int,
+    full:        bool = False,
 ) -> None:
     """Execute all pipeline modules for a single sample."""
 
@@ -317,9 +320,20 @@ def _run_sample(
 
     log_info(f"  [{sample_id}] {len(candidates)} candidate(s) → annotate → … → therapeutic")
 
+    # Several candidates would otherwise print one full panel each, per module —
+    # dozens of boxes. Switch modules 07–14 to one concise line per candidate
+    # (a single header printed here per module), unless the user forced --full.
+    n_cand = len(candidates)
+    set_compact(n_cand > 1 and not full)
+
+    def _module_header(title: str) -> None:
+        if is_compact():
+            log_module_header(f"{title} ({n_cand} candidates)")
+
     # ── 06 Annotate (per candidate) ───────────────────────────────────────────
     if not _skip("annotate"):
         from phageflow.modules.annotate import run as ann_run
+        _module_header("Module 07 — annotation")
         failed: list[str] = []
         with _track("annotate"):
             for genome in candidates:
@@ -337,6 +351,7 @@ def _run_sample(
     # ── 07 Resistance (per candidate) ─────────────────────────────────────────
     if not _skip("resistance"):
         from phageflow.modules.resistance import run as res_run
+        _module_header("Module 08 — resistance screening")
         with _track("resistance", fatal=False):
             for genome in candidates:
                 try:
@@ -351,6 +366,7 @@ def _run_sample(
     # ── 08 Lifestyle (per candidate) ──────────────────────────────────────────
     if not _skip("lifestyle"):
         from phageflow.modules.lifestyle import run as life_run
+        _module_header("Module 09 — lifestyle prediction")
         with _track("lifestyle", fatal=False):
             for genome in candidates:
                 try:
@@ -361,6 +377,7 @@ def _run_sample(
     # ── 09 Taxonomy (per candidate) ───────────────────────────────────────────
     if not _skip("taxonomy"):
         from phageflow.modules.taxonomy import run as tax_run
+        _module_header("Module 10 — taxonomy")
         with _track("taxonomy", fatal=False):
             for genome in candidates:
                 try:
@@ -371,6 +388,7 @@ def _run_sample(
     # ── 10 Counter-defense arsenal (per candidate) ─────────────────────────────
     if not _skip("counterdefense"):
         from phageflow.modules.counterdefense import run as cdef_run
+        _module_header("Module 11 — counter-defense arsenal")
         with _track("counterdefense", fatal=False):
             for genome in candidates:
                 try:
@@ -381,6 +399,7 @@ def _run_sample(
     # ── 11 RBP + depolymerase detection (per candidate) ────────────────────────
     if not _skip("rbp"):
         from phageflow.modules.rbp import run as rbp_run
+        _module_header("Module 12 — RBP + depolymerase")
         with _track("rbp", fatal=False):
             for genome in candidates:
                 try:
@@ -400,6 +419,7 @@ def _run_sample(
     # ── 14 Therapeutic suitability scorecard (per candidate; final synthesis) ──
     if not _skip("therapeutic"):
         from phageflow.modules.therapeutic import run as ther_run
+        _module_header("Module 14 — therapeutic suitability")
         with _track("therapeutic", fatal=False):
             for genome in candidates:
                 try:
@@ -420,3 +440,7 @@ def _run_sample(
         build_bundle(cfg, sample_id=sample_id, candidates=candidates, force=force)
     except Exception as e:
         log_warn(f"  [bundle] {sample_id}: {e} — continuing")
+
+    # Leave global console state as we found it, so the run-level summary and any
+    # following sample are not affected by this sample's compact setting.
+    set_compact(False)

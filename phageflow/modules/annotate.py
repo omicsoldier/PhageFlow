@@ -78,6 +78,7 @@ from rich.progress import (
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, log_error, console,
+    is_compact, log_completion,
 )
 from phageflow.utils.tools import (
     require_tools, run_silent, human_size, mkdirs, fasta_stats,
@@ -151,7 +152,8 @@ def run(
     cdir     = out_dir / candidate_id
     mkdirs(cdir, rpt_base, rpt_dir)
 
-    log_step(f"Module 07 — annotation [{candidate_id}]")
+    if not is_compact():
+        log_step(f"Module 07 — annotation [{candidate_id}]")
 
     if not genome.exists():
         log_error(f"  Genome not found: {genome}")
@@ -253,20 +255,26 @@ def run(
         rpt_base / "annotation_summary.tsv",
     )
 
-    _print_completion_panel(
-        candidate_id, gbk_phold,
-        pharokka_dir, plots_dir,
-        tier1, tier2,
-        n_ctg,
+    _total = tier1.get("total_cds", 0)
+    _final = tier1.get("annotated", 0) + tier2.get("upgraded", 0)
+    compact_summary = (f"{_final}/{_total} CDS annotated"
+                       if _total else "0 CDS (annotation failed — see log)")
+    log_completion(
+        candidate_id, compact_summary,
+        lambda: _print_completion_panel(
+            candidate_id, gbk_phold, pharokka_dir, plots_dir,
+            tier1, tier2, n_ctg),
+        warn=(_total == 0),
     )
 
-    log_step(f"Module 07 completed ✓  [{candidate_id}]")
-    log_ok(f"  GBK (Phold)     : {gbk_phold}")
-    log_ok(f"  Delta report    : {delta_path}")
-    log_ok(
-        f"  GFF             : "
-        f"{pharokka_dir / (candidate_id + '.gff')}"
-    )
+    if not is_compact():
+        log_step(f"Module 07 completed ✓  [{candidate_id}]")
+        log_ok(f"  GBK (Phold)     : {gbk_phold}")
+        log_ok(f"  Delta report    : {delta_path}")
+        log_ok(
+            f"  GFF             : "
+            f"{pharokka_dir / (candidate_id + '.gff')}"
+        )
 
     return gbk_phold
 
