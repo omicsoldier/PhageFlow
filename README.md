@@ -391,6 +391,16 @@ phageflow annotate \
 phageflow resistance \
     --genome results/06_quality/sample/annotation_ready/phages/sample_001.fasta \
     -o results/
+
+# Modules 09–14 share one contract: --genome <candidate FASTA> (sample-id is
+# inferred from the path). lifestyle shown; taxonomy / counterdefense / rbp /
+# therapeutic are identical.
+phageflow lifestyle \
+    --genome results/06_quality/sample/annotation_ready/phages/sample_001.fasta \
+    -o results/
+
+# Collect every candidate's final outputs into one folder per phage
+phageflow bundle --sample-id sample -o results/
 ```
 
 ---
@@ -767,8 +777,9 @@ immunity.
   dbAPIS family metadata is available next to the HMM file — the host immune
   systems each one antagonises.
 - Optional and **auto-skipped** when `hmmsearch` is absent or no dbAPIS database
-  is configured (`counterdefense.db`). Download dbAPIS from
-  <https://bcb.unl.edu/dbAPIS>. Never fails the pipeline.
+  is configured (`counterdefense.db`). Install dbAPIS with
+  `phageflow download-databases --dbapis` (fetched from the versioned GitHub
+  archive, `azureycy/dbAPIS`). Never fails the pipeline.
 - Per-candidate `counterdefense_summary.tsv` + run-level
   `counterdefense_aggregate.tsv` (families, systems targeted). The arsenal size
   is surfaced as a positive note in the therapeutic scorecard (Module 14).
@@ -1191,7 +1202,9 @@ Options (run only):
 
 All 14 modules are implemented and wired into the `run` orchestrator with
 per-candidate error isolation, `--from-module` resume, and a
-`pipeline_status.tsv` tracker. The Python layer is continuously validated:
+`pipeline_status.tsv` tracker. A full run ends by writing the run-level
+candidates manifest and the curated per-phage `final/` bundle (`phageflow
+bundle`). The Python layer is continuously validated:
 
 | Check | Status |
 |-------|--------|
@@ -1248,8 +1261,12 @@ are **auto-skipped with a warning** when absent, never aborting the pipeline.
 
 Planned, not yet implemented — each awaits explicit go-ahead:
 
-- [ ] **iPHoP host prediction** — to be added as the *final* module, only on
-  explicit request (kept out for now to avoid its large DB + runtime cost).
+- [ ] **iPHoP host prediction** — evaluated and **deferred**: its Bioconda
+  recipe pins Python 3.8 + scikit-learn 0.22 + TensorFlow 2.7 and its models are
+  pickled with that sklearn, so it cannot share PhageFlow's environment
+  (Python 3.11, scikit-learn 1.x) without a dedicated conda env — which is a
+  deliberate non-goal — and its database exceeds 100 GB. Would only be added as
+  the *final* module, in an isolated env, on explicit request.
 - [ ] **metaviralSPAdes in Module 03** for metagenome/virome samples, alongside
   the current MEGAHIT + SPAdes union.
 - [ ] **Read-backed assembly reconciliation** — use Module 04 coverage to
