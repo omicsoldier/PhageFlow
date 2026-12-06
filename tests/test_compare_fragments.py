@@ -114,6 +114,50 @@ def test_reconcile_end_to_end(tmp_path):
     assert round(groups[0]["combined_completeness"], 1) == 95.8
 
 
+def test_checkv_located_from_genomes_when_cfg_results_redirected(tmp_path):
+    """A user config.yaml can point cfg.results elsewhere than the run output.
+    CheckV must still be found via the candidate FASTA paths, which live inside
+    the quality results tree (.../06_quality/<sample>/annotation_ready/phages/)."""
+    run_root = tmp_path / "results_datasets" / "uce04"
+    sample = "uce04"
+    # Real run layout:
+    qdir = run_root / "results" / "06_quality" / sample
+    phages = qdir / "annotation_ready" / "phages"
+    phages.mkdir(parents=True)
+    (qdir / "checkv").mkdir()
+    genomes = []
+    for cid, r in _UCE04.items():
+        g = phages / f"{cid}.fasta"
+        g.write_text(f">{cid}\nACGT\n")
+        genomes.append(g)
+    ckv = ["\t".join(["contig_id", "contig_length", "aai_expected_length"])]
+    rm  = ["\t".join(["seq_name", "candidate_id", "completeness",
+                      "contig_length", "mean_depth"])]
+    for cid, r in _UCE04.items():
+        seq = f"CONTIG_{cid}"
+        ckv.append("\t".join([seq, str(r["contig_length"]), str(r["expected_len"])]))
+        rm.append("\t".join([seq, cid, str(r["completeness"]),
+                             str(r["contig_length"]), str(r["depth"])]))
+    (qdir / "checkv" / "completeness.tsv").write_text("\n".join(ckv) + "\n")
+    # rename_map lives in the reports tree:
+    rpt = run_root / "reports" / "06_quality" / sample
+    rpt.mkdir(parents=True)
+    (rpt / "rename_map.tsv").write_text("\n".join(rm) + "\n")
+
+    # config.yaml redirects cfg.results to an unrelated empty directory:
+    cfg = Config(workdir=tmp_path)
+    cfg.set_output_dir(tmp_path / "somewhere_else")
+    cfg.set_reports_dir(run_root / "reports")
+
+    recs, groups = compare._reconcile_fragments(
+        cfg, sample, [g.stem for g in genomes], sim={}, species_t=95.0,
+        genomes=genomes)
+    assert len(recs) == 5
+    assert all(recs[c]["expected_len"] > 0 for c in recs), \
+        "CheckV expected length must be recovered via the genome-derived path"
+    assert len(groups) == 2
+
+
 def test_reconcile_missing_data_is_silent(tmp_path):
     cfg = Config(workdir=tmp_path)  # no reports written
     recs, groups = compare._reconcile_fragments(
