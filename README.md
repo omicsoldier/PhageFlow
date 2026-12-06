@@ -35,9 +35,13 @@
 | 12 | RBP & depolymerases | `rbp` | Phold/Pharokka signatures (+ optional HMMs) |
 | 13 | Comparative genomics | `compare` | blastn (VIRIDIC-style, no new tools) |
 | 14 | Therapeutic scorecard | `therapeutic` | synthesis (final, no new tools) |
+| ⬇ | Final output bundle | `bundle` | one curated folder per phage (no new tools) |
 
 > Run end-to-end with `phageflow run`, or invoke any step on its own. Each step is
-> independently re-runnable (`--force`) and resumable (`--from-module`).
+> independently re-runnable (`--force`) and resumable (`--from-module`). A full
+> `run` ends by writing `final/{sample}/{name}/` — one curated folder per
+> candidate (sequence, annotation, plots, reports); regenerate it any time with
+> `phageflow bundle --sample-id <sample> -o <out>`.
 
 ---
 
@@ -1093,10 +1097,25 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
     │   └── {sample}/
     │       ├── compare_similarity_matrix.tsv  ← pairwise intergenomic %
     │       └── compare_clusters.tsv           ← species/genus cluster + representative
-    └── 14_therapeutic/
-        ├── therapeutic_aggregate.tsv       ← PASS/REVIEW/FAIL verdict, all candidates
-        └── {sample}/{candidate_id}/{candidate_id}_therapeutic_summary.tsv
+    ├── 14_therapeutic/
+    │   ├── therapeutic_aggregate.tsv       ← PASS/REVIEW/FAIL verdict, all candidates
+    │   └── {sample}/{candidate_id}/{candidate_id}_therapeutic_summary.tsv
+    └── (reports/ end)
+
+final/                                       ← curated hand-off view (phageflow bundle)
+└── {sample}/
+    └── {display_name}__{candidate_id}/       ← one folder per phage, named by manifest
+        ├── REPORT.md                        ← one-page summary (verdict, taxonomy, lifestyle…)
+        ├── candidate.json                   ← the manifest row + list of bundled files
+        ├── sequence/{candidate_id}.fasta
+        ├── annotation/                      ← GBK · GFF · proteins.faa · per-CDS predictions
+        ├── plots/                           ← circular genome map (PNG + SVG)
+        └── reports/                         ← the per-candidate 08–14 summary TSVs
 ```
+
+> `final/` is a **view**, not a second copy: by default `bundle` hard-links
+> (or symlinks) the artifacts, so it adds no disk footprint. Use
+> `phageflow bundle --copy …` for a self-contained, portable bundle.
 
 ### Key files for downstream use
 
