@@ -40,6 +40,25 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   parametrized test locking the shared contract.
 
 ### Added
+- **Fragment reconciliation in Module 13 (`compare`)**: short reads cannot
+  assemble across repeats longer than the insert size, so one genome can shatter
+  into several non-overlapping contigs that each become a distinct "candidate"
+  (observed on uce04: a single ~158 kb Ackermannviridae recovered as three
+  co-linear fragments summing to 95.8% completeness at ~250×, plus a second
+  lower-abundance population at ~22×). `compare` now cross-references CheckV's
+  per-contig closest-reference length (`aai_expected_length`) with read depth and
+  groups candidates that are (a) mutually dissimilar, (b) mapped to a reference
+  of the same length and (c) at a compatible coverage — reporting them as ONE
+  fragmented genome with combined completeness instead of N phages, and warning
+  that long-read/hybrid sequencing is needed to close it. Writes
+  `compare_fragments.tsv` (per-candidate `fragment_group` + combined
+  completeness) and a summary panel. Advisory, reuses existing CheckV output (no
+  new dependency), never fatal; thresholds overridable via `cfg.compare.*`
+  (`frag_len_tol` 0.15, `frag_cov_ratio` 4.0, `frag_complete_max` 90.0). Evidence:
+  Nayfach et al. 2021 (*Nat Biotechnol* 39:578), Elek et al. 2023 (*Microb
+  Genom* 9:001065), Adler et al. 2022 (*Environ Microbiol* 24:2136). Added a
+  test suite covering the compatibility predicate, coverage-tier splitting,
+  length-only fallback, redundancy exclusion, file loading and TSV output.
 - **`phageflow bundle` — final per-candidate output folder**: a new command
   (also run automatically at the end of `phageflow run`) that gathers each
   candidate's artifacts — scattered across `results/07_annotation/…` and

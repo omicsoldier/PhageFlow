@@ -21,6 +21,18 @@ taxonomy module (10, taxmyPHAGE). The similarity here is an aligned-identity
 intergenomic metric (alignment fraction × ANI over aligned regions), a faithful
 reimplementation of the VIRIDIC concept for within-sample clustering rather than
 a call to VIRIDIC itself.
+
+Fragment reconciliation: short reads cannot assemble across repeats longer than
+the insert size, so a single genome can shatter into several non-overlapping
+contigs that each become a distinct "candidate". This module cross-references
+CheckV's per-contig closest-reference length (``aai_expected_length``) with read
+depth to group mutually-dissimilar candidates that map to one reference at a
+compatible coverage — reporting them as ONE fragmented genome (with combined
+completeness) rather than N phages, and flagging that long-read/hybrid
+sequencing is needed to close it (Nayfach et al. 2021, *Nat Biotechnol* 39:578;
+Elek et al. 2023, *Microb Genom* 9:001065; Adler et al. 2022, *Environ
+Microbiol* 24:2136). It is advisory, reuses existing CheckV output (no new
+dependency), and never fails the pipeline.
 """
 from __future__ import annotations
 
@@ -38,6 +50,14 @@ from phageflow.utils.tools import fasta_header_tags, mkdirs
 from phageflow.utils.tsv import upsert_aggregate
 
 STEP = "13_compare"
+
+# ── Fragment-reconciliation defaults (overridable via cfg.compare.*) ────────────
+# Non-overlapping candidates that CheckV maps to a reference of the same length,
+# at a compatible read depth, are very likely co-linear fragments of ONE genome
+# that short reads could not assemble across repeats — not distinct phages.
+_FRAG_LEN_TOL      = 0.15   # CheckV expected genome lengths within ±15% → same genome
+_FRAG_COV_RATIO    = 4.0    # mean depths within ≤4× → same population (vs co-infection)
+_FRAG_COMPLETE_MAX = 90.0   # only sub-complete candidates are treated as fragments
 
 
 # ── Public entry point ────────────────────────────────────────────────────────
@@ -120,6 +140,16 @@ def run(
     rows = _cluster_rows(sample_id, cand_ids, sp_clusters, gn_clusters, cand_meta)
     _write_clusters(clusters_tsv, rows)
 
+    # ── Fragment reconciliation (CheckV shared-reference + coverage) ──────────
+    frag_tsv = rpt_dir / "compare_fragments.tsv"
+    recs, frag_groups = _reconcile_fragments(cfg, sample_id, cand_ids, sim, species_t)
+    if recs:
+        _write_fragments(frag_tsv, sample_id, cand_ids, recs, frag_groups)
+        if frag_groups:
+            n_split = sum(len(g["members"]) for g in frag_groups)
+            log_warn(f"  {n_split} candidate(s) reconcile into {len(frag_groups)} "
+                     f"fragmented genome(s) — see compare_fragments.tsv")
+
     n_species = len(set(sp_clusters.values()))
     n_redundant = len(cand_ids) - n_species
     _update_summary(cfg.reports(STEP) / "compare_summary.tsv",
@@ -129,6 +159,8 @@ def run(
            f"group(s); {n_redundant} redundant")
     _print_panel(sample_id, rpt_dir, cand_ids, n_species, n_redundant,
                  sp_clusters, species_t)
+    if frag_groups:
+        _print_fragments_panel(sample_id, frag_tsv, frag_groups)
     return clusters_tsv
 
 
@@ -344,6 +376,151 @@ def _cluster_rows(sample_id, cands, sp_clusters, gn_clusters, cand_meta) -> list
     return rows
 
 
+# ── Fragment reconciliation ────────────────────────────────────────────────────
+
+def _num(v) -> float:
+    """Parse a TSV cell to a positive float, else 0.0."""
+    try:
+        f = float(str(v).strip())
+        return f if f > 0 else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _reconcile_fragments(cfg, sample_id, cand_ids, sim, species_t):
+    """Identify candidates that are co-linear fragments of a single genome.
+
+    Short reads cannot assemble across repeats longer than the insert size, so
+    one phage genome can shatter into several non-overlapping contigs that each
+    become a separate "candidate". CheckV reports, per contig, the length of its
+    closest reference genome (``aai_expected_length``); candidates that (a) are
+    mutually dissimilar (low intergenomic similarity → non-overlapping), (b) map
+    to a reference of the same length, and (c) share a compatible read depth are
+    very likely pieces of ONE genome rather than distinct phages. Reporting this
+    prevents over-counting and flags that long-read sequencing is needed to close
+    the genome (Nayfach et al. 2021, *Nat Biotechnol* 39:578; Elek et al. 2023,
+    *Microb Genom* 9:001065; Adler et al. 2022, *Environ Microbiol* 24:2136).
+
+    Returns ``(recs, groups)`` — per-candidate records and the multi-member
+    fragment groups — or ``({}, [])`` when CheckV / rename_map data are absent.
+    Never raises.
+    """
+    try:
+        recs = _load_fragment_data(cfg, sample_id, set(cand_ids))
+    except Exception:
+        return {}, []
+    if not recs:
+        return {}, []
+
+    cc = getattr(cfg, "compare", None)
+    rel_tol   = float(getattr(cc, "frag_len_tol", _FRAG_LEN_TOL)) if cc else _FRAG_LEN_TOL
+    cov_ratio = float(getattr(cc, "frag_cov_ratio", _FRAG_COV_RATIO)) if cc else _FRAG_COV_RATIO
+    comp_max  = float(getattr(cc, "frag_complete_max", _FRAG_COMPLETE_MAX)) if cc else _FRAG_COMPLETE_MAX
+
+    frags = {c: r for c, r in recs.items()
+             if r["expected_len"] > 0 and r["completeness"] < comp_max}
+    groups = _group_fragments(frags, sim or {}, species_t, rel_tol, cov_ratio)
+    return recs, [g for g in groups if len(g["members"]) >= 2]
+
+
+def _load_fragment_data(cfg, sample_id, cand_set) -> dict:
+    """Join rename_map.tsv (06_quality reports) with CheckV completeness.tsv.
+
+    Returns ``{candidate_id: {completeness, contig_length, depth, expected_len}}``
+    for the compared candidates only. Missing files → ``{}``.
+    """
+    rename_map = cfg.reports("06_quality") / sample_id / "rename_map.tsv"
+    checkv     = cfg.results("06_quality", sample_id) / "checkv" / "completeness.tsv"
+    if not rename_map.exists():
+        return {}
+
+    exp_len: dict[str, float] = {}
+    if checkv.exists():
+        with open(checkv) as f:
+            for row in csv.DictReader(f, delimiter="\t"):
+                exp_len[(row.get("contig_id") or "").strip()] = \
+                    _num(row.get("aai_expected_length"))
+
+    recs: dict[str, dict] = {}
+    with open(rename_map) as f:
+        for row in csv.DictReader(f, delimiter="\t"):
+            cid = (row.get("candidate_id") or "").strip()
+            if not cid or cid not in cand_set:
+                continue
+            seq   = (row.get("seq_name") or "").strip()
+            comp  = _num(row.get("completeness"))
+            clen  = int(_num(row.get("contig_length")))
+            depth = _num(row.get("mean_depth"))
+            elen  = exp_len.get(seq, 0.0)
+            cur = recs.get(cid)
+            if cur is None:
+                recs[cid] = {"completeness": comp, "contig_length": clen,
+                             "depth": depth, "expected_len": elen}
+            else:  # multi-contig (bin-rescue) candidate: fold rows together
+                cur["contig_length"] += clen
+                cur["completeness"]   = max(cur["completeness"], comp)
+                cur["expected_len"]   = cur["expected_len"] or elen
+                cur["depth"]          = cur["depth"] or depth
+    return recs
+
+
+def _fragments_compatible(a: dict, b: dict, rel_tol: float, cov_ratio: float) -> bool:
+    """True when two candidates could be fragments of the same genome."""
+    la, lb = a["expected_len"], b["expected_len"]
+    if la <= 0 or lb <= 0 or abs(la - lb) / max(la, lb) > rel_tol:
+        return False
+    da, db = a["depth"], b["depth"]
+    if (da > 0) != (db > 0):
+        return False                       # depth known for only one → cannot confirm
+    if da > 0 and db > 0 and max(da, db) / min(da, db) > cov_ratio:
+        return False                       # different coverage → different populations
+    return True
+
+
+def _group_fragments(frags: dict, sim: dict, species_t: float,
+                     rel_tol: float, cov_ratio: float) -> list[dict]:
+    """Single-linkage grouping of compatible, non-overlapping fragments."""
+    ids = sorted(frags)
+    parent = {c: c for c in ids}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+
+    for i in range(len(ids)):
+        for j in range(i + 1, len(ids)):
+            a, b = ids[i], ids[j]
+            if (sim.get(frozenset({a, b}), 0.0) < species_t
+                    and _fragments_compatible(frags[a], frags[b], rel_tol, cov_ratio)):
+                union(a, b)
+
+    roots: dict[str, list] = {}
+    for c in ids:
+        roots.setdefault(find(c), []).append(c)
+
+    groups = []
+    for members in roots.values():
+        members.sort(key=lambda c: (-frags[c]["contig_length"], c))
+        elens  = [frags[c]["expected_len"] for c in members if frags[c]["expected_len"] > 0]
+        depths = [frags[c]["depth"] for c in members if frags[c]["depth"] > 0]
+        groups.append({
+            "members":               members,
+            "expected_len":          sum(elens) / len(elens) if elens else 0.0,
+            "combined_completeness": round(sum(frags[c]["completeness"] for c in members), 2),
+            "combined_length":       sum(frags[c]["contig_length"] for c in members),
+            "mean_depth":            sum(depths) / len(depths) if depths else 0.0,
+        })
+    groups.sort(key=lambda g: (-g["combined_completeness"], g["members"][0]))
+    return groups
+
+
 # ── Output ─────────────────────────────────────────────────────────────────────
 
 _CLUSTER_HEADERS = ["sample_id", "candidate_id", "species_cluster",
@@ -360,6 +537,72 @@ def _write_matrix(path: Path, cands: list[str], sim: dict) -> None:
                 row.append("100.00" if a == b
                            else f"{sim.get(frozenset({a, b}), 0.0):.2f}")
             w.writerow(row)
+
+
+_FRAGMENT_HEADERS = [
+    "sample_id", "candidate_id", "fragment_group", "expected_genome_len",
+    "completeness", "contig_length", "mean_depth",
+    "group_size", "group_combined_completeness",
+]
+
+
+def _write_fragments(path: Path, sample_id: str, cand_ids: list[str],
+                     recs: dict, groups: list[dict]) -> None:
+    """One row per compared candidate with its fragment-group assignment."""
+    group_of: dict[str, tuple] = {}
+    for gi, g in enumerate(groups, start=1):
+        for m in g["members"]:
+            group_of[m] = (f"G{gi}", g)
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=_FRAGMENT_HEADERS, delimiter="\t",
+                           extrasaction="ignore")
+        w.writeheader()
+        for c in cand_ids:
+            r = recs.get(c, {})
+            gid, g = group_of.get(c, ("singleton", None))
+            w.writerow({
+                "sample_id":            sample_id,
+                "candidate_id":         c,
+                "fragment_group":       gid,
+                "expected_genome_len":  int(r.get("expected_len", 0)),
+                "completeness":         f'{r.get("completeness", 0.0):.2f}',
+                "contig_length":        int(r.get("contig_length", 0)),
+                "mean_depth":           f'{r.get("depth", 0.0):.1f}',
+                "group_size":           len(g["members"]) if g else 1,
+                "group_combined_completeness":
+                    f'{g["combined_completeness"]:.2f}' if g
+                    else f'{r.get("completeness", 0.0):.2f}',
+            })
+
+
+def _print_fragments_panel(sample_id: str, frag_tsv: Path, groups: list[dict]) -> None:
+    lines = [
+        "[bold]Fragment reconciliation[/bold]  "
+        "[dim](CheckV shared-reference + coverage)[/dim]",
+        f"  [cyan]Genomes split across candidates:[/cyan] {len(groups)}",
+        "",
+    ]
+    for gi, g in enumerate(groups, start=1):
+        kb      = g["expected_len"] / 1000.0
+        depth   = g["mean_depth"]
+        depth_s = f"~{depth:.0f}×" if depth > 0 else "coverage n/a"
+        over    = ("  [yellow](>100% → overlap or mixed strains)[/yellow]"
+                   if g["combined_completeness"] > 110 else "")
+        lines.append(
+            f"  [bold]G{gi}[/bold]: {len(g['members'])} fragments of one "
+            f"~{kb:.0f} kb genome → combined completeness "
+            f"[bold]{g['combined_completeness']:.1f}%[/bold] · {depth_s}{over}")
+        lines.append(f"       {', '.join(g['members'])}")
+    lines += [
+        "",
+        "[dim]Non-overlapping candidates mapping to one reference genome are "
+        "likely a single genome broken at repeats that short reads cannot span. "
+        "Long-read or hybrid sequencing is recommended to close it "
+        "(Elek et al. 2023; Nayfach et al. 2021).[/dim]",
+        "",
+        f"  Report : {frag_tsv}",
+    ]
+    console.print(Panel("\n".join(lines), border_style="bold yellow", expand=False))
 
 
 def _write_clusters(path: Path, rows: list[dict]) -> None:
