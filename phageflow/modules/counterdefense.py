@@ -28,7 +28,9 @@ from pathlib import Path
 from rich.panel import Panel
 
 from phageflow.utils.config import Config
-from phageflow.utils.logger import console, log_info, log_ok, log_step, log_warn
+from phageflow.utils.logger import (
+    console, log_info, log_ok, log_step, log_warn, is_compact, log_completion,
+)
 from phageflow.utils.tools import (
     check_tool, find_annotation_proteins, mkdirs, resolve_hmm, run_silent,
 )
@@ -67,7 +69,8 @@ def run(
     summary_tsv = rpt_dir / f"{candidate_id}_counterdefense_summary.tsv"
     log_f       = rpt_dir / f"{candidate_id}_counterdefense.log"
 
-    log_step(f"Module 11 — counter-defense arsenal  [{candidate_id}]")
+    if not is_compact():
+        log_step(f"Module 11 — counter-defense arsenal  [{candidate_id}]")
 
     cd = getattr(cfg, "counterdefense", None)
     if cd is not None and not getattr(cd, "enabled", True):
@@ -124,13 +127,18 @@ def run(
     row = _summarise(sample_id, candidate_id, hits)
     _emit(cfg, summary_tsv, row)
 
-    if hits:
-        log_ok(f"  {len(hits)} anti-defense hit(s) — systems targeted: "
-               f"{row['systems_targeted'] or 'unknown'}")
-    else:
-        log_info("  No anti-defense proteins detected")
+    if not is_compact():
+        if hits:
+            log_ok(f"  {len(hits)} anti-defense hit(s) — systems targeted: "
+                   f"{row['systems_targeted'] or 'unknown'}")
+        else:
+            log_info("  No anti-defense proteins detected")
 
-    _print_panel(candidate_id, rpt_dir, row)
+    compact_summary = (f"{len(hits)} anti-defense hit(s); systems: "
+                       f"{row['systems_targeted'] or 'unknown'}" if hits
+                       else "0 anti-defense proteins")
+    log_completion(candidate_id, compact_summary,
+                   lambda: _print_panel(candidate_id, rpt_dir, row))
     return summary_tsv
 
 

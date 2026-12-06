@@ -33,7 +33,7 @@ from rich.panel import Panel
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
-    log_step, log_info, log_ok, log_warn, console,
+    log_step, log_info, log_ok, log_warn, console, is_compact, log_completion,
 )
 from phageflow.utils.tools import check_tool, run_silent, mkdirs
 from phageflow.utils.tsv import summary_is_final, upsert_aggregate, write_row_tsv
@@ -68,7 +68,8 @@ def run(
     summary_tsv = rpt_dir / f"{candidate_id}_taxonomy_summary.tsv"
     log_f       = rpt_dir / f"{candidate_id}_taxonomy.log"
 
-    log_step(f"Module 10 — taxonomy  [{candidate_id}]")
+    if not is_compact():
+        log_step(f"Module 10 — taxonomy  [{candidate_id}]")
 
     if not genome.exists():
         log_warn(f"  Genome not found: {genome}")
@@ -97,9 +98,14 @@ def run(
 
     write_row_tsv(summary_tsv, _HEADERS, row)
     upsert_aggregate(cfg.reports(STEP) / "taxonomy_aggregate.tsv", _HEADERS, row)
-    _print_panel(candidate_id, rpt_dir, row, active_warnings)
 
-    log_step(f"Module 10 completed ✓  [{candidate_id}]")
+    compact_summary = (f"{row.get('genus') or '—'} / {row.get('species') or '—'}  "
+                       f"({row['status']})")
+    log_completion(candidate_id, compact_summary,
+                   lambda: _print_panel(candidate_id, rpt_dir, row, active_warnings))
+
+    if not is_compact():
+        log_step(f"Module 10 completed ✓  [{candidate_id}]")
     return summary_tsv
 
 

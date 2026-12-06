@@ -351,6 +351,10 @@ phageflow status -o results/
 `phageflow run` exits with a non-zero status if any sample failed, so it can be
 chained in SLURM/Make/CI scripts. With `--project DIR`, `-o` defaults to `DIR`.
 
+When a sample has several candidates, the per-candidate modules (07–14) print
+**one concise line per candidate** instead of a full panel each, so the console
+stays readable; pass `--full` to restore the complete per-candidate panels.
+
 ### Run individual modules
 
 ```bash

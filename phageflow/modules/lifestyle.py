@@ -46,7 +46,7 @@ from rich.panel import Panel
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
-    log_step, log_info, log_ok, log_warn, console,
+    log_step, log_info, log_ok, log_warn, console, is_compact, log_completion,
 )
 from phageflow.utils.tools import run_silent, mkdirs
 from phageflow.utils.tsv import summary_is_final, upsert_aggregate, write_row_tsv
@@ -119,7 +119,8 @@ def run(
     summary_tsv = rpt_dir / f"{candidate_id}_lifestyle_summary.tsv"
     log_f       = rpt_dir / f"{candidate_id}_lifestyle.log"
 
-    log_step(f"Module 09 — lifestyle prediction  [{candidate_id}]")
+    if not is_compact():
+        log_step(f"Module 09 — lifestyle prediction  [{candidate_id}]")
 
     if not genome.exists():
         log_warn(f"  Genome not found: {genome}")
@@ -186,9 +187,17 @@ def run(
 
     write_row_tsv(summary_tsv, _HEADERS, row)
     upsert_aggregate(cfg.reports(STEP) / "lifestyle_aggregate.tsv", _HEADERS, row)
-    _print_panel(candidate_id, rpt_dir, row, active_warnings)
 
-    log_step(f"Module 09 completed ✓  [{candidate_id}]")
+    phastyle_note = (f"PhaStyle={phastyle['call']}({phastyle['prob']})"
+                     if phastyle.get("call") else "PhaStyle=NA")
+    compact_summary = (f"{final_call}  {phastyle_note}  "
+                       f"integrase={'YES' if integrase['found'] else 'NO'}")
+    log_completion(candidate_id, compact_summary,
+                   lambda: _print_panel(candidate_id, rpt_dir, row, active_warnings),
+                   warn=(status != "ok"))
+
+    if not is_compact():
+        log_step(f"Module 09 completed ✓  [{candidate_id}]")
     return summary_tsv
 
 

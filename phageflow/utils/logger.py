@@ -44,6 +44,48 @@ def get_verbosity() -> int:
     return _verbosity
 
 
+# ── Compact per-candidate output ────────────────────────────────────────────────
+# When a sample has several annotation-ready candidates, modules 07–14 would each
+# print a full bordered panel per candidate — dozens of boxes scrolling past in one
+# console. Compact mode collapses each candidate to a single OK/WARN line and lets
+# the runner print one header per module instead. Full detail still lives in the
+# per-candidate report TSVs and the final/ bundle. Off by default (single-candidate
+# and standalone module commands keep their panels); the runner enables it
+# automatically when a sample has >1 candidate, unless --full is passed.
+_compact = False
+
+
+def set_compact(value: bool) -> None:
+    """Enable/disable compact per-candidate output (one line instead of a panel)."""
+    global _compact
+    _compact = bool(value)
+
+
+def is_compact() -> bool:
+    return _compact
+
+
+def log_completion(label: str, summary: str, render_full, *, warn: bool = False) -> None:
+    """Emit a per-candidate module result.
+
+    Compact mode prints a single ``label  summary`` line (OK, or WARN when
+    *warn*); otherwise it calls *render_full* (a zero-arg callable that prints
+    the module's full Rich panel). Modules keep building their panel as before
+    and pass a concise one-line *summary* for the compact path.
+    """
+    if _compact:
+        (log_warn if warn else log_ok)(f"{label}  {summary}")
+    else:
+        render_full()
+
+
+def log_module_header(title: str) -> None:
+    """A single section rule a per-candidate module loop prints once in compact
+    mode (in place of the per-candidate rules each ``run`` would otherwise emit)."""
+    if _verbosity >= VERBOSITY_NORMAL:
+        console.rule(f"[step]{title}[/step]", style="cyan")
+
+
 def _ts() -> str:
     return datetime.now().strftime("%H:%M:%S")
 

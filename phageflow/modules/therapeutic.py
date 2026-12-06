@@ -38,7 +38,9 @@ from rich.panel import Panel
 
 from phageflow.modules.taxonomy import clean_rank
 from phageflow.utils.config import Config
-from phageflow.utils.logger import console, log_info, log_step, log_warn
+from phageflow.utils.logger import (
+    console, log_info, log_step, log_warn, is_compact, log_completion,
+)
 from phageflow.utils.tools import fasta_header_tags, mkdirs
 from phageflow.utils.tsv import RETRYABLE_STATUSES, upsert_aggregate, write_row_tsv
 
@@ -75,7 +77,8 @@ def run(
 
     summary_tsv = rpt_dir / f"{candidate_id}_therapeutic_summary.tsv"
 
-    log_step(f"Module 14 — therapeutic suitability  [{candidate_id}]")
+    if not is_compact():
+        log_step(f"Module 14 — therapeutic suitability  [{candidate_id}]")
 
     tc = getattr(cfg, "therapeutic", None)
     if tc is not None and not getattr(tc, "enabled", True):
@@ -108,7 +111,12 @@ def run(
 
     write_row_tsv(summary_tsv, _HEADERS, row)
     upsert_aggregate(cfg.reports(STEP) / "therapeutic_aggregate.tsv", _HEADERS, row)
-    _print_panel(candidate_id, rpt_dir, row)
+
+    compact_summary = f"{row['verdict']}  ({row['reasons']})" if row.get('reasons') \
+        else str(row['verdict'])
+    log_completion(candidate_id, compact_summary,
+                   lambda: _print_panel(candidate_id, rpt_dir, row),
+                   warn=(row['verdict'] != _VERDICT_PASS))
     return summary_tsv
 
 

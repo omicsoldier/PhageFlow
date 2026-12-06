@@ -31,7 +31,9 @@ from pathlib import Path
 from rich.panel import Panel
 
 from phageflow.utils.config import Config
-from phageflow.utils.logger import console, log_info, log_ok, log_step, log_warn
+from phageflow.utils.logger import (
+    console, log_info, log_ok, log_step, log_warn, is_compact, log_completion,
+)
 from phageflow.utils.tools import (
     check_tool, find_annotation_proteins, mkdirs, resolve_hmm, run_silent,
 )
@@ -89,7 +91,8 @@ def run(
     summary_tsv = rpt_dir / f"{candidate_id}_rbp_summary.tsv"
     log_f       = rpt_dir / f"{candidate_id}_rbp.log"
 
-    log_step(f"Module 12 — RBP + depolymerase  [{candidate_id}]")
+    if not is_compact():
+        log_step(f"Module 12 — RBP + depolymerase  [{candidate_id}]")
 
     rc = getattr(cfg, "rbp", None)
     if rc is not None and not getattr(rc, "enabled", True):
@@ -130,13 +133,17 @@ def run(
     write_row_tsv(summary_tsv, _HEADERS, row)
     upsert_aggregate(cfg.reports(STEP) / "rbp_aggregate.tsv", _HEADERS, row)
 
-    if hits:
-        log_ok(f"  {row['n_rbp']} RBP + {row['n_depolymerase']} depolymerase CDS "
-               f"(has_depolymerase={row['has_depolymerase']})")
-    else:
-        log_info("  No RBP / depolymerase CDS identified")
+    if not is_compact():
+        if hits:
+            log_ok(f"  {row['n_rbp']} RBP + {row['n_depolymerase']} depolymerase CDS "
+                   f"(has_depolymerase={row['has_depolymerase']})")
+        else:
+            log_info("  No RBP / depolymerase CDS identified")
 
-    _print_panel(candidate_id, rpt_dir, row, hits)
+    compact_summary = (f"{row['n_rbp']} RBP + {row['n_depolymerase']} depol "
+                       f"(has_depol={row['has_depolymerase']})")
+    log_completion(candidate_id, compact_summary,
+                   lambda: _print_panel(candidate_id, rpt_dir, row, hits))
     return summary_tsv
 
 

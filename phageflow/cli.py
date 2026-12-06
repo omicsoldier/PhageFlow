@@ -687,8 +687,15 @@ def _dispatch_candidate(module_name, config, workdir, output_dir, reports_dir,
     ),
     help="Resume pipeline from this module (skip earlier steps).",
 )
+@click.option(
+    "--full/--compact", "full", default=False,
+    help="--full prints a complete panel per candidate in modules 07–14 "
+         "(the old behaviour). By default, when a sample has several candidates, "
+         "output is compact: one line per candidate.",
+)
 def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
-            raw_dir, r1_list, r2_list, host_file, accessions, sample_id, from_module):
+            raw_dir, r1_list, r2_list, host_file, accessions, sample_id, from_module,
+            full):
     """Run the full pipeline for all samples.
 
     \b
@@ -778,6 +785,7 @@ def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
         accessions=accs,
         from_module=from_module,
         sample_ids=sample_ids,
+        full=full,
     )
     # Non-zero exit when any sample failed, so schedulers (SLURM, CI, make)
     # can detect partial failures.
