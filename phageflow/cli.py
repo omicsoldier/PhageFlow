@@ -993,6 +993,47 @@ def cmd_therapeutic(config, workdir, output_dir, reports_dir, threads, force, pr
 
 
 # ---------------------------------------------------------------------------
+# bundle
+# ---------------------------------------------------------------------------
+@cli.command("bundle")
+@common_options
+@click.option("--sample-id", default=None,
+              help="Sample identifier (derived from --genome path when omitted). "
+                   "Required when --genome is not given.")
+@click.option(
+    "--genome", default=None, type=click.Path(exists=True),
+    help="Limit the bundle to this one candidate FASTA; omit to bundle every "
+         "annotation-ready candidate of the sample.",
+)
+@click.option("--copy/--link", "copy_files", default=False,
+              help="--copy makes a self-contained, portable bundle (uses more "
+                   "disk); --link (default) hard-links/symlinks with no extra disk.")
+def cmd_bundle(config, workdir, output_dir, reports_dir, threads, force, project,
+               sample_id, genome, copy_files):
+    """Collect each candidate's final outputs into one folder per phage.
+
+    Gathers the sequence, annotation (GBK/GFF/proteins), plots and per-candidate
+    report summaries into ``final/{sample}/{display_name}__{candidate_id}/`` with
+    a REPORT.md and candidate.json. Reads existing outputs only; missing modules
+    are skipped. Run after the characterization modules (or a full ``run``).
+    """
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    if genome:
+        sid = sample_id or _sample_id_from_genome_path(genome)
+        if not sample_id:
+            log_info(f"  sample-id : {sid}  (inferred from path)")
+        candidates = [Path(genome)]
+    else:
+        if not sample_id:
+            log_error("Pass --sample-id (or --genome for a single candidate).")
+            sys.exit(1)
+        sid = sample_id
+        candidates = None  # bundle module discovers annotation_ready candidates
+    from phageflow.modules.bundle import run
+    run(cfg, sample_id=sid, candidates=candidates, copy=copy_files, force=force)
+
+
+# ---------------------------------------------------------------------------
 # compare
 # ---------------------------------------------------------------------------
 @cli.command("compare")

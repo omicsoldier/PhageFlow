@@ -413,3 +413,10 @@ def _run_sample(
         build_manifest(cfg, sample_id=sample_id, candidates=candidates)
     except Exception as e:
         log_warn(f"  [manifest] {sample_id}: {e} — continuing")
+
+    # ── Final per-candidate output bundle (read-only; never fatal) ─────────────
+    try:
+        from phageflow.modules.bundle import run as build_bundle
+        build_bundle(cfg, sample_id=sample_id, candidates=candidates, force=force)
+    except Exception as e:
+        log_warn(f"  [bundle] {sample_id}: {e} — continuing")

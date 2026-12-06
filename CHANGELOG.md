@@ -5,6 +5,22 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **`phageflow bundle` — final per-candidate output folder**: a new command
+  (also run automatically at the end of `phageflow run`) that gathers each
+  candidate's artifacts — scattered across `results/07_annotation/…` and
+  `reports/08–14/…` — into one curated folder per phage,
+  `final/{sample}/{display_name}__{candidate_id}/`, with `sequence/`,
+  `annotation/` (GBK, GFF, proteins, per-CDS predictions), `plots/` (circular
+  genome map), `reports/` (the per-candidate summaries), a human-readable
+  `REPORT.md` and a machine-readable `candidate.json`. The folder is named after
+  the manifest `display_name`, so taxonomy carries into the final layout. By
+  default artifacts are hard-linked (symlink fallback) so the bundle adds no
+  disk footprint; `--copy` makes a self-contained, portable copy. It reads
+  existing outputs only and never fails the pipeline — a skipped module simply
+  leaves its files out. Added a test suite covering naming, linking vs copying,
+  idempotency, missing-module tolerance and the CLI guard.
+
 ### Changed
 - **`resistance` (Module 08) now accepts `--genome` like every other
   per-candidate module**: previously it was the lone characterization command

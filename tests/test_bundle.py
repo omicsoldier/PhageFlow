@@ -1,0 +1,128 @@
+"""Tests for the final per-candidate output bundle (phageflow bundle)."""
+import json
+from pathlib import Path
+
+from click.testing import CliRunner
+
+from phageflow.cli import cli
+from phageflow.modules import bundle
+from phageflow.utils.config import Config
+
+
+def _make_tree(base: Path, sample="uce01", cid="uce01_001"):
+    """Lay down a minimal results/reports tree for one candidate."""
+    results = base / "results"
+    reports = base / "reports"
+
+    # annotation-ready genome
+    phages = results / "06_quality" / sample / "annotation_ready" / "phages"
+    phages.mkdir(parents=True)
+    (phages / f"{cid}.fasta").write_text(">c1\nACGTACGTACGT\n")
+
+    # annotation artifacts
+    ann = results / "07_annotation" / sample / cid
+    (ann / "pharokka").mkdir(parents=True)
+    (ann / "phold").mkdir(parents=True)
+    (ann / "plots").mkdir(parents=True)
+    (ann / "phold" / f"{cid}.gbk").write_text("LOCUS phold\n")
+    (ann / "pharokka" / f"{cid}.gbk").write_text("LOCUS pharokka\n")
+    (ann / "pharokka" / f"{cid}.gff").write_text("##gff-version 3\n")
+    (ann / "pharokka" / "phanotate.faa").write_text(">p1\nMKV\n")
+    (ann / "phold" / f"{cid}_per_cds_predictions.tsv").write_text("cds_id\tproduct\n")
+    (ann / "plots" / f"{cid}.png").write_text("PNG")
+    (ann / "plots" / f"{cid}.svg").write_text("<svg/>")
+
+    # per-candidate report summaries (08..14)
+    for step, kind in (("08_resistance", "resistance"), ("09_lifestyle", "lifestyle"),
+                       ("10_taxonomy", "taxonomy"), ("14_therapeutic", "therapeutic")):
+        d = reports / step / sample / cid
+        d.mkdir(parents=True)
+        (d / f"{cid}_{kind}_summary.tsv").write_text("status\nok\n")
+
+    # manifest with a display_name
+    reports.mkdir(parents=True, exist_ok=True)
+    (reports / "candidates_manifest.tsv").write_text(
+        "candidate_id\tdisplay_name\ttherapeutic_verdict\tlifestyle\n"
+        f"{cid}\tTaipeivirus sp. {cid}\tPASS\tLytic\n")
+
+    cfg = Config(workdir=base)
+    cfg.set_output_dir(results)
+    cfg.set_reports_dir(reports)
+    return cfg, sample, cid
+
+
+def test_bundle_collects_and_names_by_display_name(tmp_path: Path):
+    cfg, sample, cid = _make_tree(tmp_path)
+    dests = bundle.run(cfg, sample_id=sample)
+    assert len(dests) == 1
+    dest = dests[0]
+    # folder named by slugified display_name + candidate_id
+    assert dest.name == f"Taipeivirus_sp_{cid}__{cid}"
+    assert dest.parent == tmp_path / "final" / sample
+
+    # the expected artifacts landed
+    assert (dest / "sequence" / f"{cid}.fasta").exists()
+    assert (dest / "annotation" / f"{cid}.gbk").read_text() == "LOCUS phold\n"  # phold wins
+    assert (dest / "annotation" / f"{cid}.gff").exists()
+    assert (dest / "annotation" / f"{cid}_proteins.faa").exists()
+    assert (dest / "plots" / f"{cid}.png").exists()
+    assert (dest / "plots" / f"{cid}.svg").exists()
+    assert (dest / "reports" / f"{cid}_resistance_summary.tsv").exists()
+    assert (dest / "reports" / f"{cid}_therapeutic_summary.tsv").exists()
+
+    # generated files
+    assert "Taipeivirus sp." in (dest / "REPORT.md").read_text()
+    data = json.loads((dest / "candidate.json").read_text())
+    assert data["candidate"]["therapeutic_verdict"] == "PASS"
+    assert any("sequence" in p for p in data["files"])
+
+
+def test_bundle_links_by_default_no_copy(tmp_path: Path):
+    """Default mode must not duplicate bytes: the genome is a hard link or symlink."""
+    cfg, sample, cid = _make_tree(tmp_path)
+    dest = bundle.run(cfg, sample_id=sample)[0]
+    linked = dest / "sequence" / f"{cid}.fasta"
+    src = tmp_path / "results" / "06_quality" / sample / "annotation_ready" / "phages" / f"{cid}.fasta"
+    assert linked.is_symlink() or linked.stat().st_ino == src.stat().st_ino
+
+
+def test_bundle_copy_is_independent(tmp_path: Path):
+    cfg, sample, cid = _make_tree(tmp_path)
+    dest = bundle.run(cfg, sample_id=sample, copy=True)[0]
+    linked = dest / "sequence" / f"{cid}.fasta"
+    assert not linked.is_symlink()
+    src = tmp_path / "results" / "06_quality" / sample / "annotation_ready" / "phages" / f"{cid}.fasta"
+    assert linked.stat().st_ino != src.stat().st_ino
+
+
+def test_bundle_is_idempotent(tmp_path: Path):
+    cfg, sample, cid = _make_tree(tmp_path)
+    first = bundle.run(cfg, sample_id=sample)[0]
+    # second run must not raise and must leave the bundle intact
+    second = bundle.run(cfg, sample_id=sample)[0]
+    assert first == second
+    assert (second / "sequence" / f"{cid}.fasta").exists()
+
+
+def test_bundle_missing_module_is_skipped_not_fatal(tmp_path: Path):
+    cfg, sample, cid = _make_tree(tmp_path)
+    # remove taxonomy summary: bundle must still succeed, just without that file
+    (tmp_path / "reports" / "10_taxonomy" / sample / cid
+     / f"{cid}_taxonomy_summary.tsv").unlink()
+    dest = bundle.run(cfg, sample_id=sample)[0]
+    assert not (dest / "reports" / f"{cid}_taxonomy_summary.tsv").exists()
+    assert (dest / "reports" / f"{cid}_resistance_summary.tsv").exists()
+
+
+def test_bundle_cli_requires_sample_or_genome(tmp_path: Path):
+    res = CliRunner().invoke(cli, ["bundle", "-o", str(tmp_path / "o")])
+    assert res.exit_code == 1
+    assert "--sample-id" in res.output
+
+
+def test_bundle_unknown_candidate_falls_back_to_id(tmp_path: Path):
+    """A candidate absent from the manifest is bundled under its bare ID."""
+    cfg, sample, cid = _make_tree(tmp_path)
+    (tmp_path / "reports" / "candidates_manifest.tsv").unlink()
+    dest = bundle.run(cfg, sample_id=sample)[0]
+    assert dest.name == f"{cid}__{cid}"
