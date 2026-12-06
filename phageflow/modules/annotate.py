@@ -367,7 +367,7 @@ def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
     # "{contig}:{contig}_CDS_NNNN" convention Phold is built around and removes
     # the divergence entirely. (In meta mode, below, Pharokka ignores --locustag
     # and already uses "{contig}_CDS_NNNN", so multi-contig drafts are unaffected.)
-    cmd = [
+    base_cmd = [
         "pharokka.py",
         "-i",        str(genome),
         "-o",        str(pharokka_dir),
@@ -378,25 +378,40 @@ def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
         "--locustag", candidate_id,
         "--force",
     ]
+    log_file = rpt_dir / f"{candidate_id}_pharokka.log"
 
     if n_ctg > 1:
         # --meta: prodigal-gv gene caller; --meta_hmm for PyHMMER in meta mode
         # --dnaapler is NOT added: it only works with --single (single contig)
         # and would fail or be silently ignored in meta mode
-        cmd += ["-m", "--meta_hmm"]
         log_info(
             f"  [Pharokka] mode=meta ({n_ctg} contigs) | "
             f"gene caller=prodigal-gv | MMseqs2 + PyHMMER (--meta_hmm)"
         )
-    else:
-        # --dnaapler: reorient circular genome to canonical origin
-        # Only valid in single-contig mode (Pharokka docs; Bouras et al. 2023)
-        cmd.append("--dnaapler")
-        log_info("  [Pharokka] mode=single | gene caller=PHANOTATE | MMseqs2 + PyHMMER")
+        try:
+            run_silent(base_cmd + ["-m", "--meta_hmm"], log_file=log_file)
+            log_ok("  [Pharokka] OK")
+        except Exception as e:
+            log_warn(f"  [Pharokka] warning: {e}")
+        return
+
+    # Single contig: --dnaapler reorients the genome to a canonical origin
+    # (terminase large subunit). On genome fragments that lack that anchor,
+    # `dnaapler phage` exits non-zero and aborts Pharokka entirely — producing
+    # 0 CDS and cascading to empty Modules 09/11. Reorientation is cosmetic, so
+    # retry once without it rather than lose the whole annotation for a fragment.
+    log_info("  [Pharokka] mode=single | gene caller=PHANOTATE | MMseqs2 + PyHMMER")
+    try:
+        run_silent(base_cmd + ["--dnaapler"], log_file=log_file)
+        log_ok("  [Pharokka] OK")
+        return
+    except Exception as e:
+        log_warn(f"  [Pharokka] reorientation (--dnaapler) failed ({e}) — "
+                 "retrying without it (likely a genome fragment with no terminase)")
 
     try:
-        run_silent(cmd, log_file=rpt_dir / f"{candidate_id}_pharokka.log")
-        log_ok("  [Pharokka] OK")
+        run_silent(base_cmd, log_file=log_file)
+        log_ok("  [Pharokka] OK (reorientation skipped)")
     except Exception as e:
         log_warn(f"  [Pharokka] warning: {e}")
 
