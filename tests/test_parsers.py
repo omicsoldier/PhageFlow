@@ -958,7 +958,7 @@ def test_pharokka_locustag_equals_contig_id(tmp_path: Path, monkeypatch):
                         lambda cmd, **kw: captured.setdefault("cmd", cmd))
 
     annotate._run_pharokka(cfg, "uce01_001", genome, pharokka_dir, gbk_out,
-                           n_ctg=1, rpt_dir=rpt_dir, force=False)
+                           n_ctg=1, log_dir=rpt_dir, force=False)
 
     cmd = captured["cmd"]
     assert "--locustag" in cmd

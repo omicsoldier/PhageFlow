@@ -69,7 +69,7 @@ def run(
 
     log_step(f"Final output bundle  [{sample_id}]")
     manifest = _read_manifest(cfg.reports_dir / MANIFEST_NAME)
-    final_root = cfg.results_dir.parent / "final" / sample_id
+    final_root = cfg.final_dir / sample_id
 
     made: list[Path] = []
     for genome in candidates:

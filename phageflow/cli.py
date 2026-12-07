@@ -240,7 +240,12 @@ def _load(
 
     if output_dir:
         base = Path(output_dir)
-        cfg.set_output_dir(base / "results")
+        # Robustness: if the user points --output-dir straight at a layout
+        # sub-folder (``.../work``, ``.../results`` or ``.../reports``), treat
+        # its parent as the base so we never double-nest (``work/work``).
+        if base.name in ("work", "results", "reports"):
+            base = base.parent
+        cfg.set_output_dir(base / "work")
         if not reports_dir:
             cfg.set_reports_dir(base / "reports")
 
@@ -293,7 +298,7 @@ def common_options(f):
         default=None,
         type=click.Path(),
         help=(
-            "Base output directory.  results/ and reports/ are created inside it.  "
+            "Base output directory.  work/, reports/ and final/ are created inside it.  "
             "Required unless --project is given (then defaults to the project dir)."
         ),
     )(f)
@@ -1413,7 +1418,7 @@ def cmd_init(project_dir, force):
         )
         return
 
-    for sub in ("config", "raw", "results", "reports"):
+    for sub in ("config", "raw", "work", "reports"):
         (p / sub).mkdir(parents=True, exist_ok=True)
 
     cfg_dst = p / "config" / "config.yaml"

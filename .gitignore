@@ -10,8 +10,10 @@ build/
 .eggs/
 
 # Pipeline outputs — use phageflow init to keep outputs outside repo
+work/
 results/
 reports/
+final/
 results_datasets/
 
 # HuggingFace / model caches

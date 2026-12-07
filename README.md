@@ -321,31 +321,31 @@ phageflow run \
     --r1 raw/sample_R1.fastq.gz \
     --r2 raw/sample_R2.fastq.gz \
     --accessions GCF_000005845.2 \
-    -o results/
+    -o output/
 
 # Multiple host accessions
 phageflow run \
     --r1 raw/sample_R1.fastq.gz \
     --r2 raw/sample_R2.fastq.gz \
     --accessions GCF_000005845.2,GCF_000013425.1 \
-    -o results/
+    -o output/
 
 # Virome / metagenome — Kraken2 mode (no accession needed)
 phageflow run \
     --r1 raw/sample_R1.fastq.gz \
     --r2 raw/sample_R2.fastq.gz \
-    -o results/
+    -o output/
 
 # Resume from a specific module
 phageflow run \
     --r1 raw/sample_R1.fastq.gz \
     --r2 raw/sample_R2.fastq.gz \
     --accessions GCF_000005845.2 \
-    -o results/ \
+    -o output/ \
     --from-module quality
 
-# Check progress (reads results/reports/pipeline_status.tsv)
-phageflow status -o results/
+# Check progress (reads output/reports/pipeline_status.tsv)
+phageflow status -o output/
 ```
 
 `phageflow run` exits with a non-zero status if any sample failed, so it can be
@@ -360,51 +360,51 @@ stays readable; pass `--full` to restore the complete per-candidate panels.
 ```bash
 phageflow qc \
     --r1 raw/sample_R1.fastq.gz --r2 raw/sample_R2.fastq.gz \
-    -o results/
+    -o output/
 
 phageflow host-removal \
-    --r1 results/01_qc/sample_R1.fastq.gz \
-    --r2 results/01_qc/sample_R2.fastq.gz \
+    --r1 output/work/01_qc/sample_R1.fastq.gz \
+    --r2 output/work/01_qc/sample_R2.fastq.gz \
     --accessions GCF_000005845.2 \
-    -o results/
+    -o output/
 
 phageflow assembly \
-    --r1 results/02_host_removal/sample_R1.fastq.gz \
-    --r2 results/02_host_removal/sample_R2.fastq.gz \
-    --s1 results/02_host_removal/sample_singletons.fastq.gz \
-    -o results/
+    --r1 output/work/02_host_removal/sample_R1.fastq.gz \
+    --r2 output/work/02_host_removal/sample_R2.fastq.gz \
+    --s1 output/work/02_host_removal/sample_singletons.fastq.gz \
+    -o output/
 
 phageflow coverage \
-    --r1 results/02_host_removal/sample_R1.fastq.gz \
-    --r2 results/02_host_removal/sample_R2.fastq.gz \
-    --contigs results/03_assembly/sample_contigs.fasta \
-    -o results/
+    --r1 output/work/02_host_removal/sample_R1.fastq.gz \
+    --r2 output/work/02_host_removal/sample_R2.fastq.gz \
+    --contigs output/work/03_assembly/sample_contigs.fasta \
+    -o output/
 
 phageflow viral-id \
-    --contigs results/03_assembly/sample_contigs.fasta \
-    -o results/
+    --contigs output/work/03_assembly/sample_contigs.fasta \
+    -o output/
 
 phageflow quality \
-    --virus-fna results/05_viral_id/sample_virus.fna \
-    -o results/
+    --virus-fna output/work/05_viral_id/sample_virus.fna \
+    -o output/
 
 phageflow annotate \
-    --genome results/06_quality/sample/annotation_ready/phages/sample_001.fasta \
-    -o results/
+    --genome output/work/06_quality/sample/annotation_ready/phages/sample_001.fasta \
+    -o output/
 
 phageflow resistance \
-    --genome results/06_quality/sample/annotation_ready/phages/sample_001.fasta \
-    -o results/
+    --genome output/work/06_quality/sample/annotation_ready/phages/sample_001.fasta \
+    -o output/
 
 # Modules 09–14 share one contract: --genome <candidate FASTA> (sample-id is
 # inferred from the path). lifestyle shown; taxonomy / counterdefense / rbp /
 # therapeutic are identical.
 phageflow lifestyle \
-    --genome results/06_quality/sample/annotation_ready/phages/sample_001.fasta \
-    -o results/
+    --genome output/work/06_quality/sample/annotation_ready/phages/sample_001.fasta \
+    -o output/
 
 # Collect every candidate's final outputs into one folder per phage
-phageflow bundle --sample-id sample -o results/
+phageflow bundle --sample-id sample -o output/
 ```
 
 ---
@@ -1048,9 +1048,15 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
 
 ## Output Structure
 
+The output directory you pass to `-o` (or the `--project` folder) holds three
+top-level siblings: **`work/`** (heavy intermediates), **`reports/`** (summaries,
+aggregates, manifests and consolidated logs) and **`final/`** (the curated
+hand-off). Pointing `-o` straight at `.../work`, `.../results` or `.../reports`
+is accepted and normalised to the parent — the tree is never double-nested.
+
 ```
-<output_dir>/
-├── results/
+<output_dir>/                                ← base dir passed to -o (or the --project folder)
+├── work/                                     ← heavy intermediates (renamed from results/ in v0.3.0)
 │   ├── 01_qc/
 │   │   ├── {sample}_R1.fastq.gz
 │   │   └── {sample}_R2.fastq.gz
@@ -1088,60 +1094,64 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
 │   ├── 10_taxonomy/{sample}/{candidate_id}/   ← taxmyPHAGE outputs
 │   ├── 11_counterdefense/{sample}/{candidate_id}/ ← dbAPIS hmmsearch table + hits
 │   └── 12_rbp/{sample}/{candidate_id}/        ← RBP/depolymerase detail + HMM table
-│   (Module 14 writes reports only — no results/ payload)
-└── reports/
-    ├── pipeline_status.tsv                 ← per-sample/module progress (phageflow status)
-    ├── provenance.tsv                      ← tool + database versions (reproducibility)
-    ├── candidates_manifest.tsv            ← run-level: stable ID + genome_sha1 →
-    │                                         geNomad family + taxmyPHAGE genus/species
-    │                                         + lifestyle + therapeutic verdict +
-    │                                         species_cluster/representative + display_name
-    │                                         (tracked provisional→final name)
-    ├── 01_qc/{sample}/qc_summary.tsv
-    ├── 02_host_removal/{sample}/host_removal_summary.tsv
-    ├── 03_assembly/{sample}/assembly_summary.tsv
-    ├── 04_coverage/{sample}/coverage_summary.tsv
-    ├── 05_viral_id/{sample}/viral_id_summary.tsv
-    ├── 06_quality/{sample}/
-    │   └── rename_map.tsv                  ← critical metadata link
-    ├── 07_annotation/
-    │   ├── annotation_summary.tsv          ← aggregate (all candidates)
-    │   └── {sample}/{candidate_id}/
-    │       └── {candidate_id}_delta_report.tsv
-    ├── 08_resistance/
-    │   ├── resistance_aggregate.tsv        ← all candidates
-    │   └── {sample}/{candidate_id}/{candidate_id}_resistance_summary.tsv
-    ├── 09_lifestyle/
-    │   ├── lifestyle_aggregate.tsv         ← lytic/temperate calls, all candidates
-    │   └── {sample}/{candidate_id}/{candidate_id}_lifestyle_summary.tsv
-    ├── 10_taxonomy/
-    │   ├── taxonomy_aggregate.tsv          ← ICTV genus/species, all candidates
-    │   └── {sample}/{candidate_id}/{candidate_id}_taxonomy_summary.tsv
-    ├── 11_counterdefense/
-    │   ├── counterdefense_aggregate.tsv    ← anti-defense families + systems targeted
-    │   └── {sample}/{candidate_id}/{candidate_id}_counterdefense_summary.tsv
-    ├── 12_rbp/
-    │   ├── rbp_aggregate.tsv               ← RBP + depolymerase counts, has_depolymerase
-    │   └── {sample}/{candidate_id}/{candidate_id}_rbp_summary.tsv
-    ├── 13_compare/
-    │   ├── compare_summary.tsv             ← candidates / distinct groups / redundant per sample
-    │   └── {sample}/
-    │       ├── compare_similarity_matrix.tsv  ← pairwise intergenomic %
-    │       └── compare_clusters.tsv           ← species/genus cluster + representative
-    ├── 14_therapeutic/
-    │   ├── therapeutic_aggregate.tsv       ← PASS/REVIEW/FAIL verdict, all candidates
-    │   └── {sample}/{candidate_id}/{candidate_id}_therapeutic_summary.tsv
-    └── (reports/ end)
-
-final/                                       ← curated hand-off view (phageflow bundle)
-└── {sample}/
-    └── {display_name}__{candidate_id}/       ← one folder per phage, named by manifest
-        ├── REPORT.md                        ← one-page summary (verdict, taxonomy, lifestyle…)
-        ├── candidate.json                   ← the manifest row + list of bundled files
-        ├── sequence/{candidate_id}.fasta
-        ├── annotation/                      ← GBK · GFF · proteins.faa · per-CDS predictions
-        ├── plots/                           ← circular genome map (PNG + SVG)
-        └── reports/                         ← the per-candidate 08–14 summary TSVs
+│   (Module 14 writes reports only — no work/ payload)
+├── reports/
+│   ├── pipeline_status.tsv                 ← per-sample/module progress (phageflow status)
+│   ├── provenance.tsv                      ← tool + database versions (reproducibility)
+│   ├── candidates_manifest.tsv            ← run-level: stable ID + genome_sha1 →
+│   │                                         geNomad family + taxmyPHAGE genus/species
+│   │                                         + lifestyle + therapeutic verdict +
+│   │                                         species_cluster/representative + display_name
+│   │                                         (tracked provisional→final name)
+│   ├── logs/{sample}/                      ← all pipeline logs, consolidated here
+│   │   ├── qc.log · host_removal.log · assembly.log · coverage.log
+│   │   ├── viral_id.log · quality.log
+│   │   └── {candidate_id}_{annotation,lifestyle,taxonomy,counterdefense,rbp}.log
+│   │       (+ {candidate_id}_{pharokka,phold,plot}.log)
+│   ├── 01_qc/{sample}/qc_summary.tsv
+│   ├── 02_host_removal/{sample}/host_removal_summary.tsv
+│   ├── 03_assembly/{sample}/assembly_summary.tsv
+│   ├── 04_coverage/{sample}/coverage_summary.tsv
+│   ├── 05_viral_id/{sample}/viral_id_summary.tsv
+│   ├── 06_quality/{sample}/
+│   │   └── rename_map.tsv                  ← critical metadata link
+│   ├── 07_annotation/
+│   │   ├── annotation_summary.tsv          ← aggregate (all candidates)
+│   │   └── {sample}/{candidate_id}/
+│   │       └── {candidate_id}_delta_report.tsv
+│   ├── 08_resistance/
+│   │   ├── resistance_aggregate.tsv        ← all candidates
+│   │   └── {sample}/{candidate_id}/{candidate_id}_resistance_summary.tsv
+│   ├── 09_lifestyle/
+│   │   ├── lifestyle_aggregate.tsv         ← lytic/temperate calls, all candidates
+│   │   └── {sample}/{candidate_id}/{candidate_id}_lifestyle_summary.tsv
+│   ├── 10_taxonomy/
+│   │   ├── taxonomy_aggregate.tsv          ← ICTV genus/species, all candidates
+│   │   └── {sample}/{candidate_id}/{candidate_id}_taxonomy_summary.tsv
+│   ├── 11_counterdefense/
+│   │   ├── counterdefense_aggregate.tsv    ← anti-defense families + systems targeted
+│   │   └── {sample}/{candidate_id}/{candidate_id}_counterdefense_summary.tsv
+│   ├── 12_rbp/
+│   │   ├── rbp_aggregate.tsv               ← RBP + depolymerase counts, has_depolymerase
+│   │   └── {sample}/{candidate_id}/{candidate_id}_rbp_summary.tsv
+│   ├── 13_compare/
+│   │   ├── compare_summary.tsv             ← candidates / distinct groups / redundant per sample
+│   │   └── {sample}/
+│   │       ├── compare_similarity_matrix.tsv  ← pairwise intergenomic %
+│   │       ├── compare_clusters.tsv           ← species/genus cluster + representative
+│   │       └── compare_fragments.tsv          ← fragmented-genome reconciliation groups
+│   └── 14_therapeutic/
+│       ├── therapeutic_aggregate.tsv       ← PASS/REVIEW/FAIL verdict, all candidates
+│       └── {sample}/{candidate_id}/{candidate_id}_therapeutic_summary.tsv
+└── final/                                   ← curated hand-off view (phageflow bundle)
+    └── {sample}/
+        └── {display_name}__{candidate_id}/   ← one folder per phage, named by manifest
+            ├── REPORT.md                    ← one-page summary (verdict, taxonomy, lifestyle…)
+            ├── candidate.json               ← the manifest row + list of bundled files
+            ├── sequence/{candidate_id}.fasta
+            ├── annotation/                  ← GBK · GFF · proteins.faa · per-CDS predictions
+            ├── plots/                       ← circular genome map (PNG + SVG)
+            └── reports/                     ← the per-candidate 08–14 summary TSVs
 ```
 
 > `final/` is a **view**, not a second copy: by default `bundle` hard-links
@@ -1152,9 +1162,9 @@ final/                                       ← curated hand-off view (phageflo
 
 | File | Description |
 |------|-------------|
-| `results/06_quality/{sample}/annotation_ready/phages/*.fasta` | Annotation-ready genomes |
+| `work/06_quality/{sample}/annotation_ready/phages/*.fasta` | Annotation-ready genomes |
 | `reports/06_quality/{sample}/rename_map.tsv` | Full metadata per contig |
-| `results/07_annotation/{sample}/{candidate}/phold/{candidate}.gbk` | Canonical annotated GBK |
+| `work/07_annotation/{sample}/{candidate}/phold/{candidate}.gbk` | Canonical annotated GBK |
 | `reports/07_annotation/annotation_summary.tsv` | Annotation statistics |
 | `reports/07_annotation/{sample}/{candidate}/{candidate}_delta_report.tsv` | Per-CDS provenance |
 | `reports/08_resistance/resistance_aggregate.tsv` | Biosafety summary all candidates |

@@ -8,7 +8,7 @@ memory_gb: 32
 # Output directories. Relative paths are resolved from the project root.
 # Override at runtime with -o / --reports-dir.
 dirs:
-  results: results
+  work: work
   reports: reports
 
 # Databases: relative paths are resolved from the project root.  When this

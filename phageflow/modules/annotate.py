@@ -148,9 +148,10 @@ def run(
     # skip-if-exists logic reusing another sample's annotation.
     out_dir  = cfg.results(STEP) / sample_id
     rpt_base = cfg.reports(STEP)                           # aggregate TSVs live here
-    rpt_dir  = rpt_base / sample_id / candidate_id         # per-candidate logs + delta report
+    rpt_dir  = rpt_base / sample_id / candidate_id         # per-candidate delta report
+    log_dir  = cfg.logs_dir(sample_id)                     # consolidated logs
     cdir     = out_dir / candidate_id
-    mkdirs(cdir, rpt_base, rpt_dir)
+    mkdirs(cdir, rpt_base, rpt_dir, log_dir)
 
     if not is_compact():
         log_step(f"Module 07 — annotation [{candidate_id}]")
@@ -206,7 +207,7 @@ def run(
         # 1/3 — Pharokka
         progress.update(task, description="[1/3] Pharokka  — gene calling + PHROG")
         _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_pharokka,
-                      n_ctg, rpt_dir, force)
+                      n_ctg, log_dir, force)
         tier1 = _parse_pharokka_per_cds(pharokka_dir, candidate_id)
         if tier1:
             log_ok(
@@ -221,7 +222,7 @@ def run(
         # 2/3 — Phold
         progress.update(task, description="[2/3] Phold     — structure-based upgrade")
         _run_phold(cfg, candidate_id, gbk_pharokka, phold_dir, gbk_phold,
-                   rpt_dir, force)
+                   log_dir, force)
         tier2 = _parse_phold_per_cds(phold_dir, candidate_id, tier1)
         if tier2:
             cum = tier1.get("annotated", 0) + tier2["upgraded"]
@@ -237,7 +238,7 @@ def run(
 
         # 3/3 — Plot (phold circular OR pyGenomeViz linear)
         progress.update(task, description=f"[3/3] plot      — {plot_strategy}")
-        _run_plots(candidate_id, gbk_phold, plots_dir, rpt_dir, n_ctg, force)
+        _run_plots(candidate_id, gbk_phold, plots_dir, log_dir, n_ctg, force)
         progress.advance(task)
 
     # ── Build and save per-CDS delta report ───────────────────────────────────
@@ -337,7 +338,7 @@ def _count_noncds_features_gbk(gbk_path: Path) -> tuple[int, int, int]:
 # ── Step 1: Pharokka ──────────────────────────────────────────────────────────
 
 def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
-                  n_ctg, rpt_dir, force):
+                  n_ctg, log_dir, force):
     if gbk_out.exists() and gbk_out.stat().st_size > 0 and not force:
         log_info("  [Pharokka] already exists — skipping  (--force to re-run)")
         return
@@ -378,7 +379,7 @@ def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
         "--locustag", candidate_id,
         "--force",
     ]
-    log_file = rpt_dir / f"{candidate_id}_pharokka.log"
+    log_file = log_dir / f"{candidate_id}_pharokka.log"
 
     if n_ctg > 1:
         # --meta: prodigal-gv gene caller; --meta_hmm for PyHMMER in meta mode
@@ -464,7 +465,7 @@ def _gpu_available() -> bool:
     return False
 
 
-def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force):
+def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, log_dir, force):
     if gbk_out.exists() and gbk_out.stat().st_size > 0 and not force:
         log_info("  [Phold] already exists — skipping  (--force to re-run)")
         return
@@ -547,7 +548,7 @@ def _run_phold(cfg, candidate_id, input_gbk, phold_dir, gbk_out, rpt_dir, force)
         f"card_vfdb_evalue={_PHOLD_CARD_EVALUE}"
     )
 
-    phold_log = rpt_dir / f"{candidate_id}_phold.log"
+    phold_log = log_dir / f"{candidate_id}_phold.log"
 
     def _phold_reported_no_hits() -> bool:
         """True when Phold exited because Foldseek found no structural hits
@@ -646,7 +647,7 @@ def _run_plots(
     candidate_id: str,
     gbk_phold:   Path,
     plots_dir:   Path,
-    rpt_dir:     Path,
+    log_dir:     Path,
     n_ctg:       int,
     force:       bool,
 ) -> None:
@@ -675,15 +676,15 @@ def _run_plots(
         return
 
     if n_ctg == 1:
-        _run_phold_plot_single(candidate_id, gbk_phold, plots_dir, rpt_dir)
+        _run_phold_plot_single(candidate_id, gbk_phold, plots_dir, log_dir)
     else:
-        _run_pygenomeviz_multi(candidate_id, gbk_phold, plots_dir, rpt_dir, n_ctg)
+        _run_pygenomeviz_multi(candidate_id, gbk_phold, plots_dir, log_dir, n_ctg)
 
 def _run_phold_plot_single(
     candidate_id: str,
     gbk_phold:   Path,
     plots_dir:   Path,
-    rpt_dir:     Path,
+    log_dir:     Path,
 ) -> None:
     """
     phold plot for single-contig complete/circular genomes.
@@ -708,7 +709,7 @@ def _run_phold_plot_single(
         "-f",   # --force: overwrite existing output
     ]
     try:
-        run_silent(cmd, log_file=rpt_dir / f"{candidate_id}_plot.log")
+        run_silent(cmd, log_file=log_dir / f"{candidate_id}_plot.log")
         pngs = list(plots_dir.glob("*.png"))
         svgs = list(plots_dir.glob("*.svg"))
         log_ok(
@@ -721,7 +722,7 @@ def _run_pygenomeviz_multi(
     candidate_id: str,
     gbk_phold:   Path,
     plots_dir:   Path,
-    rpt_dir:     Path,
+    log_dir:     Path,
     n_ctg:       int,
 ) -> None:
     """
@@ -808,7 +809,7 @@ def _run_pygenomeviz_multi(
             f"  [pyGenomeViz] warning: {e} — "
             f"falling back to phold plot (individual contig maps)"
         )
-        _run_phold_plot_single(candidate_id, gbk_phold, plots_dir, rpt_dir)
+        _run_phold_plot_single(candidate_id, gbk_phold, plots_dir, log_dir)
 
 # ── Per-CDS TSV parsers ───────────────────────────────────────────────────────
 

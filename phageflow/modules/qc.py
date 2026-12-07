@@ -189,7 +189,7 @@ def run(
     r2_out = out_dir / f"{sample_id}_R2.fastq.gz"
     json_f = rpt_dir / f"{sample_id}_fastp.json"
     html_f = rpt_dir / f"{sample_id}_fastp.html"
-    log_f  = rpt_dir / f"{sample_id}_qc.log"
+    log_f  = cfg.log_file(sample_id, "qc")
 
     log_step(f"Module 01 — QC  [{sample_id}]")
     log_info(f"  {sample_id}  ·  R1: {human_size(r1)}  ·  R2: {human_size(r2)}")

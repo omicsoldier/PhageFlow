@@ -219,11 +219,24 @@ class Config:
 
     @property
     def results_dir(self) -> Path:
-        return self._output_dir or (self.workdir / "results")
+        # Heavy intermediate outputs. The on-disk folder is named ``work``
+        # (v0.3.0+); the ``results`` method/property names are kept as the
+        # stable Python API so modules need no changes.
+        return self._output_dir or (self.workdir / "work")
+
+    # Canonical alias for the heavy-output tree.
+    @property
+    def work_dir(self) -> Path:
+        return self.results_dir
 
     @property
     def reports_dir(self) -> Path:
         return self._reports_dir or (self.workdir / "reports")
+
+    @property
+    def final_dir(self) -> Path:
+        """Top-level deliverable tree (sibling of ``work`` and ``reports``)."""
+        return self.results_dir.parent / "final"
 
     def set_output_dir(self, path: Optional[Path]) -> None:
         if path is not None:
@@ -249,6 +262,24 @@ class Config:
     def reports(self, step: str) -> Path:
         """Get reports directory for a step (deprecated in v0.2.0)."""
         return self.reports_dir / step
+
+    def logs_dir(self, sample_id: str = "") -> Path:
+        """Consolidated log tree: ``reports_dir/logs[/sample_id]``."""
+        base = self.reports_dir / "logs"
+        return base / sample_id if sample_id else base
+
+    def log_file(self, sample_id: str, stem: str) -> Path:
+        """Return the path for a module log, creating its parent directory.
+
+        All pipeline logs live together under ``reports/logs/<sample_id>/`` so
+        they are easy to find and tar up, instead of being scattered across the
+        per-step report folders. *stem* is the file name without the ``.log``
+        suffix (e.g. ``"qc"`` for a run-level module, ``f"{candidate_id}_rbp"``
+        for a per-candidate one).
+        """
+        d = self.logs_dir(sample_id)
+        d.mkdir(parents=True, exist_ok=True)
+        return d / f"{stem}.log"
 
 
 # ---------------------------------------------------------------------------
@@ -336,8 +367,10 @@ def load_config(
 
     # Output / report directories
     d = raw.get("dirs") or {}
-    if d.get("results"):
-        cfg._output_dir = _resolve(d["results"])
+    # ``work`` is the current key; ``results`` is still accepted for configs
+    # written before v0.3.0.
+    if d.get("work") or d.get("results"):
+        cfg._output_dir = _resolve(d.get("work") or d["results"])
     if d.get("reports"):
         cfg._reports_dir = _resolve(d["reports"])
 

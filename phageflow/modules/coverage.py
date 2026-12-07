@@ -120,7 +120,7 @@ def run(
     mkdirs(out_dir, rpt_dir)
 
     coverage_tsv = out_dir / f"{sample_id}_coverage.tsv"
-    log_f        = rpt_dir / f"{sample_id}_coverage.log"
+    log_f        = cfg.log_file(sample_id, "coverage")
 
     log_step(f"Module 04 — coverage profiling  [{sample_id}]")
     log_info(f"  Contigs : {contigs}")

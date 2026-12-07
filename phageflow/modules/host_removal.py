@@ -110,7 +110,7 @@ def run(
     r1_out        = out_dir / f"{sample_id}_R1.fastq.gz"
     r2_out        = out_dir / f"{sample_id}_R2.fastq.gz"
     singleton_out = out_dir / f"{sample_id}_singletons.fastq.gz"
-    log_f         = rpt_dir / f"{sample_id}_host_removal.log"
+    log_f         = cfg.log_file(sample_id, "host_removal")
 
     log_step(f"Module 02 — host removal  [{sample_id}]")
     log_info(f"  {sample_id}  ·  R1: {human_size(r1)}  ·  R2: {human_size(r2)}")
