@@ -19,6 +19,22 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   Added tests for the retry, the success-no-retry and meta paths.
 
 ### Changed
+- **Output folder structure reorganised into `work/` + `reports/` + `final/`**:
+  the heavy intermediate tree (previously `results/`) is now named **`work/`**,
+  and `final/` (the curated `phageflow bundle` hand-off) is a top-level sibling
+  of `work/` and `reports/` under the `-o` base directory instead of being
+  buried inside the intermediates. This also **fixes the double-nesting**
+  (`results/results/…`) that occurred when `-o` was pointed at a path already
+  ending in `results` — `_load` now normalises `-o …/work`, `-o …/results` and
+  `-o …/reports` to their parent so the base is never nested twice. All pipeline
+  **logs are consolidated under `reports/logs/<sample>/`** (one `*.log` per
+  module, `<candidate>_<module>.log` for per-candidate modules, including the
+  Pharokka/Phold/plot logs) instead of being scattered across the per-step
+  report folders. The `dirs:` config block accepts a new `work:` key; the legacy
+  `results:` key is still honoured. Config exposes `cfg.work_dir`,
+  `cfg.final_dir`, `cfg.logs_dir()` and `cfg.log_file()`; the internal
+  `cfg.results()` API is unchanged (it now points at `work/`), so module code
+  needed no churn. `.gitignore` now ignores `work/` and `final/`.
 - **Compact per-candidate console output for multi-candidate samples**: when a
   sample has several annotation-ready candidates, modules 07–14 previously
   printed a full bordered Rich panel *per candidate* — dozens of boxes scrolling

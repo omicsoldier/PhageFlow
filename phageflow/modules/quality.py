@@ -170,7 +170,7 @@ def run(
     ann_phages = out_dir / "annotation_ready" / "phages"
     ann_prov   = out_dir / "annotation_ready" / "proviruses"
     drafts_dir = out_dir / "drafts"
-    log_f      = rpt_dir / f"{sample_id}_quality.log"
+    log_f      = cfg.log_file(sample_id, "quality")
     mkdirs(out_dir, rpt_dir, checkv_dir, ann_phages, ann_prov, drafts_dir)
 
     log_step(f"Module 06 — quality  [{sample_id}]")

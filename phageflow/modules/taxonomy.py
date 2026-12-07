@@ -66,7 +66,7 @@ def run(
     mkdirs(out_dir, rpt_dir)
 
     summary_tsv = rpt_dir / f"{candidate_id}_taxonomy_summary.tsv"
-    log_f       = rpt_dir / f"{candidate_id}_taxonomy.log"
+    log_f       = cfg.log_file(sample_id, f"{candidate_id}_taxonomy")
 
     if not is_compact():
         log_step(f"Module 10 — taxonomy  [{candidate_id}]")

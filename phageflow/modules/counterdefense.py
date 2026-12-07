@@ -67,7 +67,7 @@ def run(
     mkdirs(out_dir, rpt_dir)
 
     summary_tsv = rpt_dir / f"{candidate_id}_counterdefense_summary.tsv"
-    log_f       = rpt_dir / f"{candidate_id}_counterdefense.log"
+    log_f       = cfg.log_file(sample_id, f"{candidate_id}_counterdefense")
 
     if not is_compact():
         log_step(f"Module 11 — counter-defense arsenal  [{candidate_id}]")

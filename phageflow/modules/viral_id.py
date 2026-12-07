@@ -116,7 +116,7 @@ def run(
     out_dir  = cfg.results(STEP)
     rpt_dir  = cfg.reports(STEP) / sample_id
     genomad_dir = rpt_dir / "genomad"   # geNomad writes here
-    log_f    = rpt_dir / f"{sample_id}_viral_id.log"
+    log_f    = cfg.log_file(sample_id, "viral_id")
     mkdirs(out_dir, rpt_dir, genomad_dir)
 
     virus_fna    = out_dir / f"{sample_id}_virus.fna"

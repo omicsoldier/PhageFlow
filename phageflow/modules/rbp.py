@@ -89,7 +89,7 @@ def run(
     mkdirs(out_dir, rpt_dir)
 
     summary_tsv = rpt_dir / f"{candidate_id}_rbp_summary.tsv"
-    log_f       = rpt_dir / f"{candidate_id}_rbp.log"
+    log_f       = cfg.log_file(sample_id, f"{candidate_id}_rbp")
 
     if not is_compact():
         log_step(f"Module 12 — RBP + depolymerase  [{candidate_id}]")

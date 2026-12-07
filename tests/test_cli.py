@@ -7,6 +7,7 @@ from click.testing import CliRunner
 from phageflow import __version__
 from phageflow.cli import (
     _find_read_pairs,
+    _load,
     _infer_sample_id,
     _infer_sample_id_from_fasta,
     _r2_name_for,
@@ -107,10 +108,21 @@ def test_init_and_status(tmp_path: Path):
     res = runner.invoke(cli, ["init", str(proj)])
     assert res.exit_code == 0
     assert (proj / "config" / "config.yaml").exists()
-    for sub in ("raw", "results", "reports"):
+    for sub in ("raw", "work", "reports"):
         assert (proj / sub).is_dir()
     res = runner.invoke(cli, ["status", "--project", str(proj)])
     assert res.exit_code == 0
+
+
+def test_load_output_dir_no_double_nest(tmp_path: Path):
+    """--output-dir resolves to <base>/{work,reports,final}, never work/work."""
+    base = tmp_path / "ds" / "uisek04"
+    for given in (base, base / "work", base / "results"):
+        cfg = _load(config="___missing___.yaml", workdir=str(tmp_path),
+                    output_dir=str(given))
+        assert cfg.results_dir == base / "work"
+        assert cfg.reports_dir == base / "reports"
+        assert cfg.final_dir == base / "final"
 
 
 @pytest.mark.parametrize("command", [

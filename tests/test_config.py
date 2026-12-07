@@ -150,3 +150,37 @@ def test_results_paths(tmp_path):
     cfg.set_output_dir(tmp_path / "out" / "results")
     assert cfg.results("01_qc") == tmp_path / "out" / "results" / "01_qc"
     assert cfg.reports_dir == tmp_path / "reports"
+
+
+def test_default_output_tree_is_work(tmp_path):
+    """The heavy-output tree defaults to ``work/`` (v0.3.0 layout)."""
+    cfg = Config(workdir=tmp_path)
+    assert cfg.results_dir == tmp_path / "work"
+    assert cfg.work_dir == tmp_path / "work"
+    assert cfg.reports_dir == tmp_path / "reports"
+    # final/ is a top-level sibling of work/ and reports/
+    assert cfg.final_dir == tmp_path / "final"
+    assert cfg.results("03_assembly", "s1") == tmp_path / "work" / "s1" / "03_assembly"
+
+
+def test_log_file_consolidated(tmp_path):
+    """All module logs land under reports/logs/<sample>/ and the dir is made."""
+    cfg = Config(workdir=tmp_path)
+    lf = cfg.log_file("s1", "qc")
+    assert lf == tmp_path / "reports" / "logs" / "s1" / "qc.log"
+    assert lf.parent.is_dir()
+    cand = cfg.log_file("s1", "cand_001_rbp")
+    assert cand == tmp_path / "reports" / "logs" / "s1" / "cand_001_rbp.log"
+
+
+def test_dirs_work_key_and_legacy_results_key(tmp_path):
+    """load_config honours the new ``work:`` key and the legacy ``results:``."""
+    from phageflow.utils.config import load_config
+
+    new = tmp_path / "new.yaml"
+    new.write_text("project: p\ndirs:\n  work: myout\n")
+    assert load_config(new, workdir=tmp_path).results_dir == tmp_path / "myout"
+
+    legacy = tmp_path / "legacy.yaml"
+    legacy.write_text("project: p\ndirs:\n  results: myout\n")
+    assert load_config(legacy, workdir=tmp_path).results_dir == tmp_path / "myout"

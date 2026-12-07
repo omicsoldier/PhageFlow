@@ -188,7 +188,7 @@ def run(
     spades_dir  = out_dir / f"{sample_id}_spades"
     megahit_dir = out_dir / f"{sample_id}_megahit"
     contigs_out = out_dir / f"{sample_id}_contigs.fasta"
-    log_f       = rpt_dir / f"{sample_id}_assembly.log"
+    log_f       = cfg.log_file(sample_id, "assembly")
     mkdirs(out_dir, rpt_dir)
 
     log_step(f"Module 03 — assembly  [{sample_id}]")
