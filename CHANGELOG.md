@@ -5,6 +5,23 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Genome-rescue signals v0 (`phageflow rescue-signals`)** — the native
+  measurement layer of PhageFlow's packaging-aware multi-evidence genome-rescue
+  methodology for short-read-only assemblies. For every contig it reports four
+  **orthogonal** completeness/circularity signals, all computed in pure Python
+  with no new dependency and no dedicated environment (no Gurobi): terminal
+  redundancy (DTR/ITR) of the sequence, cumulative GC-skew two-domain coherence,
+  assembly-graph circularity parsed from the SPAdes `assembly_graph.gfa`
+  (self-loops and simple cycles, Gurobi-free), and coverage uniformity (CV)
+  reused from Module 04. New `phageflow/rescue/` package (`termini`, `skew`,
+  `gfa`, `signals`) + `phageflow/modules/rescue_signals.py` + `rescue-signals`
+  CLI command; writes a per-contig TSV (the paper's Figure-1 table) and a
+  summary. The module is read-only with respect to the pipeline — it consumes
+  the assembly (03) and coverage (04) outputs and never alters the contig set.
+  Added 22 unit tests. Calibrated scoring and fragment reconciliation follow in
+  subsequent releases.
+
 ### Removed
 - **Phold removed from the entire pipeline — Module 07 is now Pharokka-only.**
   Phold's ProstT5 3Di-token inference step segfaults (SIGSEGV) on the current

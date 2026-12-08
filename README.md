@@ -1178,6 +1178,7 @@ Commands:
   host-removal  Remove host reads (bwa-mem2 or Kraken2)
   assembly      De novo assembly (SPAdes + MEGAHIT + cd-hit-est)
   coverage      Coverage profiling (CoverM)
+  rescue-signals  Orthogonal genome-rescue signals (DTR/ITR, GC-skew, graph, CV)
   viral-id      Viral identification (geNomad)
   quality       Genome quality and selection (CheckV)
   annotate      Functional annotation (Pharokka)
@@ -1282,9 +1283,52 @@ are **auto-skipped with a warning** when absent, never aborting the pipeline.
   signals in Module 08 are therefore PHROG-keyword approximations (lower
   sensitivity than a dedicated structural search).
 
+### Genome rescue — multi-evidence signals (experimental, short-read-only)
+
+PhageFlow is developing a **packaging-aware multi-evidence genome-rescue**
+method for recovering complete, high-quality phage genomes from short-read-only
+assemblies — the regime where single-signal tools leave genomes fragmented or
+ambiguously "complete". The approach integrates several **orthogonal** signals
+that fail for different reasons, so their agreement is far stronger evidence
+than any one tool's score.
+
+The first stage, available now via `phageflow rescue-signals`, is the native
+**measurement layer**: for every contig it reports four signals, with no new
+dependency and no dedicated environment (pure Python — no Gurobi, unlike
+graph-based tools such as Phables):
+
+| Signal | Source | Evidence of |
+|---|---|---|
+| Terminal repeat (DTR / ITR) | contig sequence | complete / circular (DTR) or complete linear (ITR) genome |
+| GC-skew two-domain coherence | contig sequence | single origin/terminus organisation of a complete genome |
+| Assembly-graph topology | SPAdes `assembly_graph.gfa` | circular genome surviving as a closed graph component |
+| Coverage uniformity (CV) | Module 04 (CoverM) | even depth of a well-assembled single genome |
+
+```bash
+phageflow rescue-signals --project my_run --sample-id uce01
+# → work/rescue_signals/uce01/uce01_rescue_signals.tsv  (per-contig, Figure-1 table)
+#   reports/rescue_signals/uce01/rescue_signals_summary.tsv
+```
+
+The module is **read-only** with respect to the pipeline: it consumes the
+assembly (03) and coverage (04) outputs and never alters the contig set, so it
+is safe to run at any time. v0 measures and reports the raw signals plus a
+simple agreement count; the calibrated rescue-confidence score and fragment
+reconciliation are the next stages (see roadmap).
+
 ### Roadmap / pending work
 
 Planned, not yet implemented — each awaits explicit go-ahead:
+
+- [x] **Rescue signals v0** — native, orthogonal DTR/ITR + GC-skew +
+  assembly-graph circularity + coverage-CV measurement (`rescue-signals`).
+- [ ] **Read-level packaging signal** — persist the Module 04 alignment (BAM)
+  and add a native PhageTerm-style read-start/termini pileup and paired-end
+  fragment linkage.
+- [ ] **Calibrated rescue-confidence score** + evidence integration and
+  Gurobi-free fragment reconciliation (networkx) on top of the signals table.
+- [ ] **Rescue benchmark harness** — simulate → fragment → rescue, compared
+  against metaviralSPAdes + CheckV and Phables.
 
 - [ ] **iPHoP host prediction** — evaluated and **deferred**: its Bioconda
   recipe pins Python 3.8 + scikit-learn 0.22 + TensorFlow 2.7 and its models are

@@ -555,6 +555,41 @@ def cmd_coverage(config, workdir, output_dir, reports_dir, threads, force, proje
     run(cfg, sample_id=sid, r1=Path(r1_path), r2=Path(r2_path),
         contigs=Path(contigs), force=force)
 # ---------------------------------------------------------------------------
+# rescue-signals
+# ---------------------------------------------------------------------------
+@cli.command("rescue-signals")
+@common_options
+@click.option("--sample-id", default=None,
+              help="Sample identifier (derived from --contigs filename when omitted).")
+@click.option("--contigs", default=None, type=click.Path(exists=True),
+              help="Contigs FASTA (default: work/03_assembly/{sample}_contigs.fasta).")
+@click.option("--gfa", default=None, type=click.Path(exists=True),
+              help="SPAdes assembly_graph.gfa (default: the sample's SPAdes graph). "
+                   "Absent → graph-topology signal skipped.")
+@click.option("--coverage", "coverage_tsv", default=None, type=click.Path(exists=True),
+              help="Module 04 CoverM TSV (default: the sample's coverage TSV). "
+                   "Absent → coverage-uniformity signal skipped.")
+@click.option("--min-len", default=1, show_default=True, type=int,
+              help="Skip contigs shorter than this (bp).")
+def cmd_rescue_signals(config, workdir, output_dir, reports_dir, threads, force, project,
+                       sample_id, contigs, gfa, coverage_tsv, min_len):
+    """Measure orthogonal genome-rescue signals (DTR/ITR, GC-skew, graph, CV)."""
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    if not sample_id and not contigs:
+        raise click.UsageError("Provide --sample-id (to resolve standard paths) or --contigs.")
+    sid = sample_id or _infer_sample_id_from_fasta(contigs)
+    if not sample_id:
+        log_info(f"  sample-id : {sid}  (inferred from {Path(contigs).name})")
+    from phageflow.modules.rescue_signals import run
+    run(
+        cfg, sample_id=sid,
+        contigs=Path(contigs) if contigs else None,
+        gfa=Path(gfa) if gfa else None,
+        coverage=Path(coverage_tsv) if coverage_tsv else None,
+        min_len=min_len,
+        force=force,
+    )
+# ---------------------------------------------------------------------------
 # quality
 # ---------------------------------------------------------------------------
 
