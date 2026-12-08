@@ -22,13 +22,11 @@ def _make_tree(base: Path, sample="uce01", cid="uce01_001"):
     # annotation artifacts
     ann = results / "07_annotation" / sample / cid
     (ann / "pharokka").mkdir(parents=True)
-    (ann / "phold").mkdir(parents=True)
     (ann / "plots").mkdir(parents=True)
-    (ann / "phold" / f"{cid}.gbk").write_text("LOCUS phold\n")
     (ann / "pharokka" / f"{cid}.gbk").write_text("LOCUS pharokka\n")
     (ann / "pharokka" / f"{cid}.gff").write_text("##gff-version 3\n")
     (ann / "pharokka" / "phanotate.faa").write_text(">p1\nMKV\n")
-    (ann / "phold" / f"{cid}_per_cds_predictions.tsv").write_text("cds_id\tproduct\n")
+    (ann / "pharokka" / f"{cid}_cds_final_merged_output.tsv").write_text("gene\tannot\n")
     (ann / "plots" / f"{cid}.png").write_text("PNG")
     (ann / "plots" / f"{cid}.svg").write_text("<svg/>")
 
@@ -62,7 +60,7 @@ def test_bundle_collects_and_names_by_display_name(tmp_path: Path):
 
     # the expected artifacts landed
     assert (dest / "sequence" / f"{cid}.fasta").exists()
-    assert (dest / "annotation" / f"{cid}.gbk").read_text() == "LOCUS phold\n"  # phold wins
+    assert (dest / "annotation" / f"{cid}.gbk").read_text() == "LOCUS pharokka\n"
     assert (dest / "annotation" / f"{cid}.gff").exists()
     assert (dest / "annotation" / f"{cid}_proteins.faa").exists()
     assert (dest / "plots" / f"{cid}.png").exists()

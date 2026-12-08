@@ -42,16 +42,15 @@ _TOOLS: list[tuple[str, tuple[str, ...]]] = [
     ("minimap2",    ("--version",)),
     ("mash",        ("--version",)),
     ("pharokka.py", ("--version",)),
-    ("phold",       ("--version",)),
     ("taxmyphage",  ("--version",)),
     ("hmmsearch",   ("-h",)),           # HMMER — dbAPIS counter-defense search
 ]
 
 # Python packages whose versions decide whether the deep-learning steps run at
-# all (Phold, PhaStyle): the HuggingFace/PyTorch stack is the most common source
-# of breakage between environments, so it is recorded explicitly.
+# all (PhaStyle): the HuggingFace/PyTorch stack is the most common source of
+# breakage between environments, so it is recorded explicitly.
 _PY_PACKAGES = ("torch", "transformers", "datasets", "huggingface_hub",
-                "tokenizers", "numpy", "prokbert", "phold")
+                "tokenizers", "numpy", "prokbert")
 
 _HEADERS = ["category", "name", "value"]
 
@@ -102,7 +101,7 @@ def collect(cfg) -> list[dict]:
 
     dbs = getattr(cfg, "databases", None)
     if dbs is not None:
-        for key in ("checkv", "genomad", "pharokka", "phold", "kraken2"):
+        for key in ("checkv", "genomad", "pharokka", "kraken2"):
             p = getattr(dbs, key, None)
             if p:
                 add("database", key, f"{p} ({_db_version(Path(p))})")

@@ -74,15 +74,15 @@ def test_null_sections_are_tolerated(tmp_path):
 
 def test_relative_and_absolute_db_paths(tmp_path):
     p = tmp_path / "c.yaml"
-    p.write_text(f"databases:\n  kraken2: k2\n  phold: {tmp_path / 'abs_phold'}\n")
+    p.write_text(f"databases:\n  kraken2: k2\n  pharokka: {tmp_path / 'abs_pharokka'}\n")
     cfg = load_config(p, workdir=tmp_path)
     assert cfg.databases.kraken2 == tmp_path / "k2"
-    assert cfg.databases.phold == tmp_path / "abs_phold"
+    assert cfg.databases.pharokka == tmp_path / "abs_pharokka"
 
 
 def _make_env_db(root: Path) -> Path:
     (root / "checkv_db" / "checkv-db-v1.6").mkdir(parents=True)
-    for d in ("genomad_db", "pharokka_db", "phold_db", "k2_db", "taxmyphage_db",
+    for d in ("genomad_db", "pharokka_db", "k2_db", "taxmyphage_db",
               "PhaStyle"):
         (root / d).mkdir(parents=True)
     (root / "dbapis").mkdir(parents=True)
@@ -128,7 +128,7 @@ def test_explicit_config_beats_env_db(tmp_path, monkeypatch):
     cfg = load_config(p, workdir=tmp_path)
     assert cfg.databases.genomad == Path("/custom/genomad")
     # keys missing from the file fall back to PHAGEFLOW_DB
-    assert cfg.databases.phold == db / "phold_db"
+    assert cfg.databases.pharokka == db / "pharokka_db"
 
 
 def test_section_overrides(tmp_path):
@@ -136,13 +136,13 @@ def test_section_overrides(tmp_path):
     p.write_text(
         "threads: 3\n"
         "genomad:\n  min_virus_hallmarks: 2\n  min_score: 0.8\n"
-        "annotate:\n  phold_gpu: false\n"
+        "annotate:\n  genetic_code: 15\n"
     )
     cfg = load_config(p, workdir=tmp_path)
     assert cfg.threads == 3
     assert cfg.genomad.min_hallmarks == 2
     assert cfg.genomad.min_score == 0.8
-    assert cfg.annotate.phold_gpu is False
+    assert cfg.annotate.genetic_code == 15
 
 
 def test_results_paths(tmp_path):

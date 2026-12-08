@@ -56,11 +56,11 @@ requirements:
     - blast >=2.14          # provides blastn + makeblastdb
     # ── Annotation ───────────────────────────────────────────────────────────
     - pharokka >=1.9
-    - phold >=1.2
     - dnaapler >=1.3
     - mmseqs2 =15.6f452     # Pharokka cannot parse newer MMseqs2 version strings
     - pigz
     # ── Lifestyle (PhaStyle needs transformers 4.x: Trainer(tokenizer=)) ─────
+    - pytorch >=2.1         # PhaStyle/ProkBERT backend (was pulled in by Phold before)
     - transformers >=4.56,<5
     - accelerate >=0.26.0   # PhaStyle's TrainingArguments needs it (PyTorch)
     # ── Taxonomy / counter-defense ───────────────────────────────────────────

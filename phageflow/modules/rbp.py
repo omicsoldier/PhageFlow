@@ -12,8 +12,8 @@ therapeutic reasoning:
   are a sought-after therapeutic trait against encapsulated pathogens such as
   *Klebsiella pneumoniae* (Latka et al. 2017; Pires et al. 2016).
 
-This module reuses the **structure-informed** annotations PhageFlow already
-produces (Phold → Foldseek, falling back to Pharokka) and classifies each CDS by
+This module reuses the Pharokka PHROG annotations PhageFlow already
+produces and classifies each CDS by
 protein-function signature — no new heavy dependency, so it always runs once a
 genome has been annotated. An optional HMM set (e.g. PhageRBPdetect profiles)
 can be supplied via ``rbp.hmm_db`` to add sequence-profile RBP evidence through
@@ -103,7 +103,7 @@ def run(
         log_info("  Already screened — skipping  (--force to re-run)")
         return summary_tsv
 
-    # ── Locate annotation (Phold preferred, Pharokka fallback) ───────────────
+    # ── Locate annotation (Pharokka) ─────────────────────────────────────────
     ann_dir = cfg.results("07_annotation") / sample_id / candidate_id
     if not ann_dir.exists():
         legacy = cfg.results("07_annotation") / candidate_id
@@ -152,31 +152,12 @@ def run(
 def _load_cds(ann_dir: Path, candidate_id: str) -> list[dict]:
     """Return per-CDS {locus, product, source, confidence}.
 
-    Phold's structure-informed per-CDS table is preferred; Pharokka's merged
-    table is the fallback. Each CDS's single best product string is used.
+    Reads Pharokka's merged per-CDS table. Each CDS's single best product
+    string is used.
     """
-    phold = ann_dir / "phold" / f"{candidate_id}_per_cds_predictions.tsv"
-    # phold filename varies slightly across versions; glob as a fallback
-    if not phold.exists():
-        cand = sorted((ann_dir / "phold").glob("*per_cds*predictions*.tsv")) \
-            if (ann_dir / "phold").exists() else []
-        phold = cand[0] if cand else phold
-
     rows: list[dict] = []
-    if phold.exists():
-        with open(phold, newline="") as f:
-            for r in csv.DictReader(f, delimiter="\t"):
-                locus = (r.get("cds_id") or r.get("locus_tag") or "").strip()
-                prod  = (r.get("product") or "").strip()
-                if locus:
-                    rows.append({
-                        "locus": locus, "product": prod, "source": "phold",
-                        "confidence": (r.get("annotation_confidence") or "").strip(),
-                    })
-        if rows:
-            return rows
 
-    # Fallback: Pharokka merged per-CDS
+    # Pharokka merged per-CDS
     merged = ann_dir / "pharokka" / f"{candidate_id}_cds_final_merged_output.tsv"
     if merged.exists():
         with open(merged, newline="") as f:

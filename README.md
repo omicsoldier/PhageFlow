@@ -27,12 +27,12 @@
 | 04 | Coverage profiling | `coverage` | CoverM |
 | 05 | Viral identification | `viral-id` | geNomad (+ VirSorter2 consensus, opt.) |
 | 06 | Quality & selection | `quality` | CheckV |
-| 07 | Annotation | `annotate` | Pharokka → Phold |
-| 08 | Resistance & biosafety | `resistance` | CARD · VFDB · DefenseFinder |
+| 07 | Annotation | `annotate` | Pharokka (PHROGs) |
+| 08 | Resistance & biosafety | `resistance` | CARD · VFDB · PHROG (ACR/defense/TA) |
 | 09 | Lifestyle prediction | `lifestyle` | PhaStyle (ProkBERT) · integrase marker |
 | 10 | ICTV taxonomy | `taxonomy` | taxmyPHAGE |
 | 11 | Counter-defense arsenal | `counterdefense` | dbAPIS · HMMER |
-| 12 | RBP & depolymerases | `rbp` | Phold/Pharokka signatures (+ optional HMMs) |
+| 12 | RBP & depolymerases | `rbp` | Pharokka signatures (+ optional HMMs) |
 | 13 | Comparative genomics | `compare` | blastn (VIRIDIC-style, no new tools) |
 | 14 | Therapeutic scorecard | `therapeutic` | synthesis (final, no new tools) |
 | ⬇ | Final output bundle | `bundle` | one curated folder per phage (no new tools) |
@@ -122,12 +122,12 @@ full methodology and parameters behind each.
     │    06   quality       CheckV tiers + dereplicate  CheckV
     │
     ▼  ── CHARACTERISATION ·· per candidate genome ─────────────────────
-    │    07   annotate      genes + function           Pharokka → Phold
+    │    07   annotate      genes + function           Pharokka (PHROGs)
     │    08   resistance    AMR · virulence · defense   → biosafety_flag
     │    09   lifestyle     lytic vs temperate         PhaStyle · integrase
     │    10   taxonomy      ICTV genus / species       taxmyPHAGE
     │    11   counterdefense anti-defense arsenal      dbAPIS · HMMER
-    │    12   rbp           RBPs + depolymerases       Phold/Pharokka signatures
+    │    12   rbp           RBPs + depolymerases       Pharokka signatures
     │
     ▼  ── COMPARATIVE & DECISION ───────────────────────────────────────
     │    13   compare       inter-candidate similarity blastn → redundancy clusters
@@ -150,14 +150,14 @@ is viral — the non-host fraction is only interpreted as viral from step 05 onw
 |----------|---------|-------------|
 | CPU | 8 cores | 24+ cores |
 | RAM | 32 GB | 64 GB |
-| GPU | — | NVIDIA GPU (Phold ProstT5 + Foldseek) |
-| Storage | 100 GB | 250 GB (databases ~80 GB) |
+| GPU | — | NVIDIA GPU (optional, accelerates PhaStyle / ProkBERT in Module 09) |
+| Storage | 100 GB | 250 GB (databases ~60 GB) |
 
 ### Software
 
 - Linux (Ubuntu 20.04+)
 - conda / mamba ≥ 23.x
-- CUDA ≥ 11.8 (optional, for `phold --foldseek_gpu`)
+- CUDA ≥ 11.8 (optional, accelerates PhaStyle / ProkBERT; the pipeline otherwise runs on CPU)
 
 ---
 
@@ -181,7 +181,7 @@ phageflow --version
 ```
 
 This pulls in every tool the pipeline needs (fastp, bwa-mem2, SPAdes, MEGAHIT,
-geNomad, CheckV, Pharokka, Phold, and the rest) at compatible versions.
+geNomad, CheckV, Pharokka, and the rest) at compatible versions.
 
 ### Alternative: from source (development)
 
@@ -209,14 +209,14 @@ Releases: bump the version in `phageflow/__init__.py`, `pyproject.toml` and
 to publish if the three versions do not match the tag.
 
 > **Note on dependencies**: RGI is incompatible with the phageflow environment
-> (Python 3.11 + samtools ≥1.23 conflict). PhageFlow uses Phold's built-in CARD
-> and VFDB databases instead.
+> (Python 3.11 + samtools ≥1.23 conflict). PhageFlow uses Pharokka's built-in
+> CARD and VFDB databases instead.
 
 ### Extra step for Module 09 (PhaStyle lifestyle)
 
 The conda/Bioconda install pulls in everything **except** `prokbert`, which must
 be installed **without its dependencies** (its metadata would otherwise pull
-`torchvision` and replace the CUDA PyTorch build Phold uses). After activating
+`torchvision` and replace the CUDA PyTorch build in the environment). After activating
 the environment:
 
 ```bash
@@ -242,7 +242,7 @@ them automatically.
 ### One-command setup (recommended)
 
 ```bash
-# Download everything (~50 GB total) — CheckV, geNomad, Pharokka, Phold, Kraken2,
+# Download everything (~35 GB total) — CheckV, geNomad, Pharokka, Kraken2,
 # taxmyPHAGE, dbAPIS and PhaStyle
 phageflow download-databases --all -o ~/phageflow_databases
 ```
@@ -256,7 +256,7 @@ Download only what you need:
 
 ```bash
 phageflow download-databases --checkv --genomad -o ~/phageflow_databases
-phageflow download-databases --pharokka --phold -o ~/phageflow_databases
+phageflow download-databases --pharokka -o ~/phageflow_databases
 phageflow download-databases --kraken2 -o ~/phageflow_databases
 ```
 
@@ -265,12 +265,11 @@ phageflow download-databases --kraken2 -o ~/phageflow_databases
 | `--checkv` | CheckV | ~2 GB | CheckV portal |
 | `--genomad` | geNomad | ~7 GB | geNomad release |
 | `--pharokka` | Pharokka | ~2 GB | Pharokka databases |
-| `--phold` | Phold | ~18 GB | Phold install |
 | `--kraken2` | Kraken2 standard-16GB | ~16 GB | AWS genome-idx |
 | `--taxmyphage` | taxmyPHAGE ICTV DB (Module 10) | ~2–6 GB | `taxmyphage install` |
 | `--dbapis` | dbAPIS anti-defense HMMs (Module 11) | ~30 MB | GitHub (azureycy/dbAPIS) |
 | `--phastyle` | PhaStyle repo + ProkBERT model (Module 09) | ~100 MB | GitHub + Hugging Face |
-| `--all` | All of the above | ~50 GB | — |
+| `--all` | All of the above | ~35 GB | — |
 
 ### Configuration priority
 
@@ -283,7 +282,7 @@ Database paths are resolved in this order (highest first):
 5. Bundled defaults
 
 `PHAGEFLOW_DB` must contain the layout created by `download-databases`
-(`checkv_db/checkv-db-vX.Y`, `genomad_db`, `pharokka_db`, `phold_db`, `k2_db`,
+(`checkv_db/checkv-db-vX.Y`, `genomad_db`, `pharokka_db`, `k2_db`,
 and optionally `taxmyphage_db`, `dbapis/dbAPIS.hmm`, `PhaStyle`).
 Keys missing from a project/user config fall back to `PHAGEFLOW_DB`.
 
@@ -296,7 +295,6 @@ If you prefer to manage databases yourself, install each one and set its path in
 checkv download_database  databases/checkv_db
 genomad download-database databases/genomad_db
 install_databases.py -o   databases/pharokka_db
-phold install -d          databases/phold_db
 ```
 
 For Kraken2, download a pre-built index from
@@ -620,42 +618,37 @@ geNomad predicts topology from sequence composition.
 
 ---
 
-### Module 07: Structural Annotation
+### Module 07: Functional Annotation
 
-**Command**: `phageflow annotate` | **Tools**: Pharokka · Phold · dnaapler
+**Command**: `phageflow annotate` | **Tools**: Pharokka · dnaapler
 
-#### Two-tier cascade
+#### Pharokka (sequence-based)
 
-**Tier 1 — Pharokka** (sequence-based):
 - Gene calling: PHANOTATE (single-contig) or prodigal-gv (multi-contig)
 - Database search: MMseqs2 + PyHMMER vs PHROGs
 - Reorientation: dnaapler (single-contig only — finds terL, sets canonical origin)
 - Genetic code: read from genome FASTA header `[genetic_code=N]` (set by Module 05)
   CrAss-like phages use code 15 (TGA=Trp); passed as `--coding_table` to Pharokka
 
-**Tier 2 — Phold** (structure-based):
-- `--hyps`: upgrades hypothetical proteins from Pharokka only (conservative)
-- ProstT5 generates 3Di structural tokens from amino acid sequence
-- Foldseek searches PHROGs-3D, CARD, VFDB, DefenseFinder, NetFlax
-- `--finetune`: phage-finetuned ProstT5 (better 3Di quality for phage proteins)
-
-**Why `--hyps` outperforms full re-annotation:**
-Phold full mode can downgrade high-confidence Pharokka MMseqs2 hits when structural
-evidence is ambiguous. `--hyps` preserves confident sequence-based annotations and
-applies structure-based annotation only where Pharokka found no evidence.
+The Pharokka GBK is the canonical annotation output consumed by every
+downstream module (08/09/11/12). Structure-based re-annotation (Phold/ProstT5 +
+Foldseek) was removed: the ProstT5 inference step is incompatible with the
+current bleeding-edge PyTorch/transformers stack (SIGSEGV on both CPU and GPU),
+and Pharokka's PHROG annotation is a complete, citable basis on its own
+(Bouras et al. 2023).
 
 #### Visualisation
 
 | Genome type | Plot tool | Output |
 |-------------|-----------|--------|
-| Single-contig (circular/complete) | phold plot | Circular map, PNG + SVG |
+| Single-contig (circular/complete) | `pharokka_plotter.py` (pyCirclize) | Circular map, PNG |
 | Multi-contig (fragmented) | pyGenomeViz | Linear multi-track, PNG + SVG |
 
 ---
 
 ### Module 08: Resistance and Biosafety Screening
 
-**Command**: `phageflow resistance` | **Tools**: none (parses Pharokka + Phold outputs)
+**Command**: `phageflow resistance` | **Tools**: none (parses Pharokka outputs)
 
 No additional tools required. Parses existing annotation outputs from Module 07.
 
@@ -664,29 +657,31 @@ No additional tools required. Parses existing annotation outputs from Module 07.
 | Category | Source | Method |
 |----------|--------|--------|
 | AMR (CARD) | Pharokka merged TSV | MMseqs2 sequence search |
-| AMR (CARD) | Phold sub_db_tophits | Foldseek structural search |
 | Virulence (VFDB) | Pharokka merged TSV | MMseqs2 sequence search |
-| Virulence (VFDB) | Phold sub_db_tophits | Foldseek structural search |
-| Anti-CRISPR (ACR) | Phold sub_db_tophits | Foldseek (fident ≥ 20%) |
-| Defense systems | Phold sub_db_tophits | Foldseek structural search |
-| Toxin-antitoxin | Phold sub_db_tophits | Foldseek structural search |
+| Anti-CRISPR (ACR) | Pharokka PHROG annotation | host-takeover category + product keywords |
+| Defense / anti-defense | Pharokka PHROG annotation | host-takeover category + product keywords |
+| Toxin-antitoxin | Pharokka PHROG annotation | product keywords (toxin / antitoxin / addiction) |
 
 #### Confidence levels
 
 | Level | Criterion |
 |-------|-----------|
-| HIGH | Detected by BOTH Pharokka (sequence) AND Phold (structure) |
-| MEDIUM | Pharokka sequence search only |
-| LOW | Phold structure search only |
+| MEDIUM | Pharokka CARD/VFDB sequence hit (AMR, virulence) |
+| LOW | PHROG keyword match (ACR, defense, toxin-antitoxin) |
 
 `biosafety_flag: YES` is raised only for AMR or virulence hits. ACR, defense, and
-toxin-antitoxin are informational (relevant for phage-host interaction interpretation).
+toxin-antitoxin are informational (relevant for phage-host interaction interpretation)
+and come from Pharokka's PHROG functional classification rather than a dedicated
+structural search — lower sensitivity than Foldseek/DefenseFinder/NetFlax, which
+would each require a dedicated environment. AcrFinder (Yi et al. 2020), DefenseFinder
+(Tesson et al. 2022) and NetFlax (Ernits et al. 2023) are the dedicated-tool
+references for those signals.
 
 ---
 
 ### Module 09: Lifestyle Prediction (lytic vs temperate)
 
-**Command**: `phageflow lifestyle` | **Tools**: PhaStyle / ProkBERT (+ Pharokka/Phold integrase marker)
+**Command**: `phageflow lifestyle` | **Tools**: PhaStyle / ProkBERT (+ Pharokka integrase marker)
 
 Predicts whether each annotation-ready candidate is **virulent (lytic)** or
 **temperate (lysogenic)** — a primary candidate-selection and biosafety criterion
@@ -699,7 +694,7 @@ by Modules 05–06, because these classifiers assume a phage genome as input.
 | Source | Method | Reference |
 |--------|--------|-----------|
 | PhaStyle | Fine-tuned ProkBERT genomic language model on the nucleotide sequence (512-nt segments, aggregated per contig); works on complete and fragmented contigs; uses the GPU when available | Ligeti et al. 2024, Front Microbiol 14:1331233 |
-| Integrase | PHROG "integration and excision" category, integrases, excisionases and site-specific recombinases in the Pharokka **and** Phold annotations | Bouras et al. 2023 |
+| Integrase | PHROG "integration and excision" category, integrases, excisionases and site-specific recombinases in the Pharokka annotation | Bouras et al. 2023 |
 
 A candidate is called **temperate** when PhaStyle calls it temperate with high
 confidence (`min_confidence`, default 0.7) or an integrase is annotated; **lytic**
@@ -720,7 +715,7 @@ phageflow download-databases --phastyle -o ~/phageflow_databases
 ```
 
 `--no-deps` matters: prokbert's metadata would otherwise pull `torchvision` and
-can replace the CUDA PyTorch build Phold uses. PhaStyle needs **prokbert 0.0.48**
+can replace the CUDA PyTorch build in the environment. PhaStyle needs **prokbert 0.0.48**
 (later releases dropped an import PhaStyle's script relies on),
 **transformers 4.56–4.x** (transformers 5 removed `Trainer(tokenizer=…)`, which
 PhaStyle passes) and **accelerate ≥0.26** (PhaStyle builds a transformers
@@ -806,8 +801,8 @@ the surface** — the two most therapy-relevant structural traits:
   prized trait against encapsulated pathogens such as *Klebsiella pneumoniae*
   (Latka et al. 2017; Pires et al. 2016).
 
-- Reuses the **structure-informed** annotations from Module 07 (Phold → Foldseek,
-  falling back to Pharokka) and classifies each CDS by protein-function
+- Reuses the Pharokka PHROG annotations from Module 07
+  and classifies each CDS by protein-function
   signature, so it needs **no new heavy dependency** and always runs once a
   genome is annotated. Depolymerase calls require an unambiguous enzymatic
   signature, or a weak enzymatic term fused to a tail/structural context, to
@@ -974,10 +969,6 @@ unaffected. Needs the `virsorter` tool **and** a database to activate.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `phold_gpu` | true | Use `--foldseek_gpu` (set false for CPU-only) |
-| `phold_finetune` | true | Phage-finetuned ProstT5 model |
-| `phold_batch_size` | 1 | ProstT5 batch size (increase on GPU: 4–8) |
-| `phold_sensitivity` | 9.5 | Foldseek sensitivity |
 | `genetic_code` | 11 | Default genetic code (overridden per-genome from geNomad) |
 
 ---
@@ -1081,9 +1072,8 @@ is accepted and normalised to the parent — the tree is never double-nested.
 │   │   ├── drafts/
 │   │   └── checkv/
 │   ├── 07_annotation/{sample}/{candidate_id}/
-│   │   ├── pharokka/                       ← Tier 1 (GBK + TSVs)
-│   │   ├── phold/                          ← Tier 2 (canonical GBK)
-│   │   └── plots/                          ← genome map (PNG + SVG)
+│   │   ├── pharokka/                       ← canonical GBK + GFF + per-CDS TSVs
+│   │   └── plots/                          ← genome map (PNG; multi-contig also SVG)
 │   ├── 08_resistance/{sample}/{candidate_id}/
 │   │   ├── {candidate_id}_amr.tsv
 │   │   ├── {candidate_id}_virulence.tsv
@@ -1107,7 +1097,7 @@ is accepted and normalised to the parent — the tree is never double-nested.
 │   │   ├── qc.log · host_removal.log · assembly.log · coverage.log
 │   │   ├── viral_id.log · quality.log
 │   │   └── {candidate_id}_{annotation,lifestyle,taxonomy,counterdefense,rbp}.log
-│   │       (+ {candidate_id}_{pharokka,phold,plot}.log)
+│   │       (+ {candidate_id}_{pharokka,plot}.log)
 │   ├── 01_qc/{sample}/qc_summary.tsv
 │   ├── 02_host_removal/{sample}/host_removal_summary.tsv
 │   ├── 03_assembly/{sample}/assembly_summary.tsv
@@ -1164,7 +1154,7 @@ is accepted and normalised to the parent — the tree is never double-nested.
 |------|-------------|
 | `work/06_quality/{sample}/annotation_ready/phages/*.fasta` | Annotation-ready genomes |
 | `reports/06_quality/{sample}/rename_map.tsv` | Full metadata per contig |
-| `work/07_annotation/{sample}/{candidate}/phold/{candidate}.gbk` | Canonical annotated GBK |
+| `work/07_annotation/{sample}/{candidate}/pharokka/{candidate}.gbk` | Canonical annotated GBK |
 | `reports/07_annotation/annotation_summary.tsv` | Annotation statistics |
 | `reports/07_annotation/{sample}/{candidate}/{candidate}_delta_report.tsv` | Per-CDS provenance |
 | `reports/08_resistance/resistance_aggregate.tsv` | Biosafety summary all candidates |
@@ -1190,7 +1180,7 @@ Commands:
   coverage      Coverage profiling (CoverM)
   viral-id      Viral identification (geNomad)
   quality       Genome quality and selection (CheckV)
-  annotate      Structural annotation (Pharokka → Phold)
+  annotate      Functional annotation (Pharokka)
   resistance    AMR + virulence + ACR + defense screening
   lifestyle     Lytic vs temperate prediction (PhaStyle + integrase)
   taxonomy      ICTV genus/species classification (taxmyPHAGE)
@@ -1245,7 +1235,7 @@ bundle`). The Python layer is continuously validated:
 | Config ↔ bundled YAML drift guard | ✅ all sections |
 
 > **End-to-end runs** require the external bioinformatics tools and reference
-> databases (geNomad, SPAdes/MEGAHIT, CheckV, Pharokka/Phold, blastn, HMMER, …).
+> databases (geNomad, SPAdes/MEGAHIT, CheckV, Pharokka, blastn, HMMER, …).
 > Install them with the provided `environment.yml` and run on a machine with the
 > databases in place; the unit suite above does **not** need any tool or DB.
 
@@ -1262,7 +1252,7 @@ are **auto-skipped with a warning** when absent, never aborting the pipeline.
 | 04 Coverage | CoverM | — |
 | 05 Viral ID | geNomad | VirSorter2 (consensus) |
 | 06 Quality | CheckV | blastn, minimap2 (coverage validation) |
-| 07 Annotation | Pharokka, Phold | — |
+| 07 Annotation | Pharokka | — |
 | 08 Resistance | — (parses Module 07) | — |
 | 09 Lifestyle | — | PhaStyle (ProkBERT) |
 | 10 Taxonomy | — | taxmyPHAGE |
@@ -1284,8 +1274,13 @@ are **auto-skipped with a warning** when absent, never aborting the pipeline.
   not a substitute for ICTV placement (use Module 10, taxmyPHAGE).
 - **PhaStyle pins part of the HuggingFace stack**: it needs prokbert 0.0.48 and
   transformers 4.56–4.x (see Module 09). PhaBOX2/PhaTYP was dropped because its
-  2024 code is incompatible with the current PyTorch/transformers stack Phold
-  uses and could not share the main environment.
+  2024 code is incompatible with the current PyTorch/transformers stack and
+  could not share the main environment.
+- **Structure-based annotation (Phold) was removed**: its ProstT5 inference step
+  segfaults on the current bleeding-edge PyTorch/transformers stack (both CPU and
+  GPU). Module 07 is Pharokka-only; anti-CRISPR / defense / toxin-antitoxin
+  signals in Module 08 are therefore PHROG-keyword approximations (lower
+  sensitivity than a dedicated structural search).
 
 ### Roadmap / pending work
 
@@ -1344,18 +1339,21 @@ the query) rather than one hit at 100% coverage. PhageFlow detects this by summi
 all aligned bases between a pair and checking if cumulative coverage ≥ 90% at ≥ 95%
 identity.
 
-**--hyps strategy in Phold**
-Phold full re-annotation can downgrade high-confidence Pharokka MMseqs2 hits when
-structural evidence is ambiguous. --hyps preserves all confident sequence-based
-annotations and applies structure-based annotation only to hypothetical proteins.
-Empirically: --hyps achieves +25 upgrades vs +22 for full re-annotation on a
-157 kb Ackermannviridae genome.
+**Pharokka-only annotation**
+Module 07 relies on Pharokka's PHROG classification (PHANOTATE/prodigal-gv gene
+calling + MMseqs2 + PyHMMER). Structure-based re-annotation (Phold: ProstT5 3Di +
+Foldseek) was removed because the ProstT5 inference step segfaults on the current
+bleeding-edge PyTorch/transformers stack on both CPU and GPU. Pharokka's PHROG
+annotation is a complete, citable basis on its own (Bouras et al. 2023).
 
-**Dual-evidence AMR/virulence screening**
-AMR gene detection in phages requires both sensitivity (divergent sequences missed by
-sequence search) and specificity (avoiding false structural homologs). PhageFlow
-combines Pharokka MMseqs2 (sequence) with Phold Foldseek (structure) and reports
-confidence levels (HIGH = both, MEDIUM = sequence only, LOW = structure only).
+**AMR/virulence screening (sequence) + PHROG approximation (ACR/defense/TA)**
+AMR and virulence are screened from Pharokka's sequence-based CARD/VFDB hits
+(reported at MEDIUM confidence). Anti-CRISPR, defense/anti-defense and
+toxin-antitoxin signals are approximated from Pharokka's PHROG host-takeover
+category and product keywords (LOW confidence). This is lower sensitivity than a
+dedicated structural search; the dedicated-tool references are AcrFinder (Yi et
+al. 2020), DefenseFinder (Tesson et al. 2022) and NetFlax (Ernits et al. 2023),
+each of which would require a dedicated environment.
 
 ---
 
@@ -1366,10 +1364,10 @@ confidence levels (HIGH = both, MEDIUM = sequence only, LOW = structure only).
 - Boeckaerts D et al. (2021) Predicting bacteriophage hosts based on sequences of annotated receptor-binding proteins. *Sci Rep* 11:1467
 - Bondy-Denomy J et al. (2013) Bacteriophage genes that inactivate the CRISPR/Cas bacterial immune system. *Nature* 493:429
 - Bouras G et al. (2023) Pharokka: a fast scalable bacteriophage annotation tool. *Bioinformatics* 39:btac776
-- Bouras G et al. (2025) Phold: structure-based functional annotation of phage proteins. *bioRxiv* 2025.08.05.668817
 - Camargo AP et al. (2023) Identification of mobile genetic elements with geNomad. *Nat Biotechnol* 41:1783
 - Chen S et al. (2018) fastp: an ultra-fast all-in-one FASTQ preprocessor. *Bioinformatics* 34:i884
 - Colomer-Lluch M et al. (2011) Bacteriophages carrying antibiotic resistance genes in human feces. *Antimicrob Agents Chemother* 55:4247
+- Ernits K et al. (2023) The structural basis of hyperpromiscuity in a core combinatorial network of type II toxin-antitoxin systems (NetFlax). *Proc Natl Acad Sci* 120:e2305393120
 - Fu L et al. (2012) CD-HIT: accelerated for clustering next-generation sequencing data. *Bioinformatics* 28:3150
 - Head SR et al. (2014) Library construction for next-generation sequencing. *Biotechniques* 56:61
 - Heinzinger M et al. (2023) Bilingual language model for protein sequence and structure. *Bioinformatics* 39:btad436
@@ -1384,10 +1382,12 @@ confidence levels (HIGH = both, MEDIUM = sequence only, LOW = structure only).
 - Schmieder R & Edwards R (2011) Fast identification and removal of sequence contamination from genomic and metagenomic datasets. *PLoS ONE* 6:e17288
 - Shimoyama Y (2022) pyGenomeViz: a genome visualization python package for comparative genomics. *bioRxiv* 2022.11.24.517870
 - Stanley SY & Maxwell KL (2018) Phage-encoded anti-CRISPR defenses. *Annu Rev Genet* 52:445
+- Tesson F et al. (2022) Systematic and quantitative view of the antiviral arsenal of prokaryotes (DefenseFinder). *Nat Commun* 13:2561
 - Turner D et al. (2021) Abolishment of morphology-based taxa and change to binomial species names. *Arch Virol* 166:2633
 - van Kempen M et al. (2024) Fast and accurate protein structure search with Foldseek. *Nat Biotechnol* 42:243
 - Wick R et al. (2021) Assembling the perfect bacterial genome using Oxford Nanopore and Illumina sequencing. *Genome Biol* 22:241
 - Wood DE et al. (2019) Improved metagenomic analysis with Kraken 2. *Genome Biol* 20:257
+- Yi H et al. (2020) AcrFinder: genome mining anti-CRISPR operons in prokaryotes and their viruses. *Nucleic Acids Res* 48:W358
 - Yutin N et al. (2018) Discovery of an expansive bacteriophage family that includes the most abundant viruses from the human gut. *Nat Microbiol* 3:1145
 
 ---

@@ -372,7 +372,7 @@ def cli(quiet, verbose):
       coverage        Per-contig coverage profiling (CoverM)
       viral-id        Viral identification (geNomad)
       quality         Genome quality and selection (CheckV)
-      annotate        Structural annotation (Pharokka → Phold)
+      annotate        Functional annotation (Pharokka)
       resistance      AMR / virulence / anti-CRISPR / defense screening
       lifestyle       Lytic vs temperate prediction (PhaStyle + integrase)
       taxonomy        ICTV genus/species classification (taxmyPHAGE)
@@ -591,7 +591,7 @@ def cmd_quality(config, workdir, output_dir, reports_dir, threads, force, projec
 )
 def cmd_annotate(config, workdir, output_dir, reports_dir, threads, force, project,
                  sample_id, genome):
-    """Structural and functional annotation (Pharokka → Phold)."""
+    """Functional annotation (Pharokka)."""
     cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
     # genome path: results/06_quality/{sample_id}/annotation_ready/phages/{candidate}.fasta
     # Try to recover sample_id from path structure before falling back to stem.
@@ -965,8 +965,8 @@ def cmd_rbp(config, workdir, output_dir, reports_dir, threads, force, project,
             sample_id, genome):
     """Detect receptor-binding proteins and depolymerases (host range / anti-capsule).
 
-    Classifies the candidate's annotated proteins (Phold, falling back to
-    Pharokka) into RBPs (tail fibres/spikes, baseplate) and depolymerases
+    Classifies the candidate's annotated proteins (Pharokka PHROG
+    annotation) into RBPs (tail fibres/spikes, baseplate) and depolymerases
     (capsule/biofilm-degrading enzymes). Run annotate first. An optional
     PhageRBPdetect-style HMM set (rbp.hmm_db) adds profile evidence.
     """
@@ -1121,7 +1121,6 @@ def _install_phastyle(out: Path) -> dict:
 @click.option("--checkv",   is_flag=True, default=False, help="Download CheckV database.")
 @click.option("--genomad",  is_flag=True, default=False, help="Download geNomad database.")
 @click.option("--pharokka", is_flag=True, default=False, help="Download Pharokka database.")
-@click.option("--phold",    is_flag=True, default=False, help="Download Phold database.")
 @click.option("--kraken2",  is_flag=True, default=False,
               help="Download Kraken2 standard-16GB database (~16 GB).")
 @click.option("--taxmyphage", is_flag=True, default=False,
@@ -1133,7 +1132,7 @@ def _install_phastyle(out: Path) -> dict:
                    "also needs `pip install --no-deps prokbert==0.0.48`.")
 @click.option("--all",      "all_dbs", is_flag=True, default=False,
               help="Download all databases (recommended for first-time setup).")
-def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2,
+def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
                            taxmyphage, dbapis, phastyle, all_dbs):
     """Download PhageFlow databases and write config to ~/.config/phageflow/config.yaml.
 
@@ -1161,7 +1160,6 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
     if all_dbs or checkv:     dbs_to_download.append("checkv")
     if all_dbs or genomad:    dbs_to_download.append("genomad")
     if all_dbs or pharokka:   dbs_to_download.append("pharokka")
-    if all_dbs or phold:      dbs_to_download.append("phold")
     if all_dbs or kraken2:    dbs_to_download.append("kraken2")
     if all_dbs or taxmyphage: dbs_to_download.append("taxmyphage")
     if all_dbs or dbapis:     dbs_to_download.append("dbapis")
@@ -1217,26 +1215,6 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
         subprocess.run(["install_databases.py", "-o", str(db_dir)], check=True)
         db_paths["pharokka"] = str(db_dir)
         log_ok(f"  Pharokka → {db_paths['pharokka']}")
-
-    def _dl_phold():
-        log_info("  Phold database (~18 GB)")
-        db_dir = out / "phold_db"
-        subprocess.run(["phold", "install", "-d", str(db_dir)], check=True)
-        # PhageFlow runs Phold with --foldseek_gpu by default, which needs the
-        # GPU-formatted structure database (all_phold_structures_gpu*). Build it
-        # now (a fast local reformat, no extra download; harmless on CPU-only
-        # systems). A reformat failure must not fail the Phold database itself.
-        try:
-            subprocess.run(["phold", "install", "-d", str(db_dir), "--foldseek_gpu"],
-                           check=True)
-            log_ok("  Phold GPU database built (all_phold_structures_gpu)")
-        except subprocess.CalledProcessError:
-            log_warn(
-                "  Phold --foldseek_gpu reformat failed. CPU annotation will "
-                "still work; set annotate.phold_gpu=false in config for GPU-less runs."
-            )
-        db_paths["phold"] = str(db_dir)
-        log_ok(f"  Phold → {db_paths['phold']}")
 
     def _dl_kraken2():
         import urllib.request
@@ -1330,7 +1308,7 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, phold, kraken2
 
     _dispatch = {
         "checkv": _dl_checkv, "genomad": _dl_genomad, "pharokka": _dl_pharokka,
-        "phold": _dl_phold, "kraken2": _dl_kraken2, "taxmyphage": _dl_taxmyphage,
+        "kraken2": _dl_kraken2, "taxmyphage": _dl_taxmyphage,
         "dbapis": _dl_dbapis, "phastyle": _dl_phastyle,
     }
     for i, name in enumerate(dbs_to_download, 1):

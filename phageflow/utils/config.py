@@ -101,10 +101,6 @@ class CheckvConfig:
 
 @dataclass
 class AnnotateConfig:
-    phold_gpu:           bool  = True
-    phold_finetune:      bool  = True
-    phold_batch_size:    int   = 1
-    phold_sensitivity:   float = 9.5
     genetic_code:        int   = 11
 
 
@@ -165,7 +161,6 @@ class DatabaseConfig:
     checkv:   Path           = Path("databases/checkv_db/checkv-db-v1.5")
     pharokka: Path           = Path("databases/pharokka_db")
     genomad:  Path           = Path("databases/genomad_db")
-    phold:    Path           = Path("databases/phold_db")
     kraken2:  Optional[Path] = None
 
 
@@ -308,7 +303,6 @@ _ENV_DB_LAYOUT = {
     "checkv":   Path("checkv_db") / "checkv-db-v1.5",
     "genomad":  Path("genomad_db"),
     "pharokka": Path("pharokka_db"),
-    "phold":    Path("phold_db"),
     "kraken2":  Path("k2_db"),
     # Optional, module-scoped databases (resolved into their own config sections,
     # not the top-level ``databases:`` block).
@@ -378,7 +372,7 @@ def load_config(
     db_raw = raw.get("databases") or {}
     db_env = _find_db_path()
     env_paths = _env_db_paths(db_env) if db_env else {}
-    for key in ("checkv", "pharokka", "genomad", "phold", "kraken2"):
+    for key in ("checkv", "pharokka", "genomad", "kraken2"):
         explicit = db_raw.get(key)
         if explicit and not (is_bundled and key in env_paths):
             setattr(cfg.databases, key, _resolve(explicit))
@@ -462,10 +456,6 @@ def load_config(
     # annotate
     if raw.get("annotate"):
         a = raw["annotate"]
-        cfg.annotate.phold_gpu           = bool( a.get("phold_gpu",           cfg.annotate.phold_gpu))
-        cfg.annotate.phold_finetune      = bool( a.get("phold_finetune",      cfg.annotate.phold_finetune))
-        cfg.annotate.phold_batch_size    = int(  a.get("phold_batch_size",    cfg.annotate.phold_batch_size))
-        cfg.annotate.phold_sensitivity   = float(a.get("phold_sensitivity",   cfg.annotate.phold_sensitivity))
         cfg.annotate.genetic_code        = int(  a.get("genetic_code",        cfg.annotate.genetic_code))
 
     # lifestyle
