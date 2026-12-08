@@ -1291,6 +1291,27 @@ read pairs bridging two contigs and is written to a separate
 `{sample}_fragment_links.tsv`. Both degrade gracefully: if the BAM or `samtools`
 is absent, those columns are `NA` and the other signals are unaffected.
 
+**Evidence integration — confidence score and completeness class.** The six
+orthogonal signals are combined per contig with a transparent **noisy-OR**
+(`confidence = 1 - Π(1 - pᵢ)` over the signals that fired, where each `pᵢ` is a
+literature-informed evidence strength, e.g. DTR 0.85, graph-circular / ITR 0.70,
+terminus 0.60, GC-skew / coverage 0.30). A completeness class — `complete`,
+`high-quality`, `partial`, `fragment` — is assigned from the confidence *and*
+whether a structural/terminal signal is present, so two weak supporting signals
+alone cannot label a contig complete. Written to `{sample}_rescue_scored.tsv`
+with the full rationale. The strengths are priors to be **calibrated** by the
+simulation benchmark (next on the roadmap), not values fitted to data.
+
+**Fragment reconciliation (Gurobi-free).** Contigs that paired-end reads link
+across breakpoints are grouped into candidate genomes with **networkx**:
+connected components become reconciliation groups whose shape gives the
+arrangement — a closed cycle → *circular*, a simple path → *linear* (*pair* for
+two contigs), anything branching → *branching* (reported without an order for
+review). This is the short-read, optimiser-free counterpart to the graph step
+of Phables (which needs the proprietary Gurobi solver). Written to
+`{sample}_reconciliation.tsv` (members, structure, total length, support,
+confidence).
+
 ```bash
 phageflow rescue-signals --project my_run --sample-id uce01
 # → work/rescue_signals/uce01/uce01_rescue_signals.tsv  (per-contig, Figure-1 table)
@@ -1312,10 +1333,11 @@ Planned, not yet implemented — each awaits explicit go-ahead:
 - [x] **Read-level packaging signal** — persist the Module 04 alignment (BAM)
   and add a native PhageTerm-style read-start/termini pileup and paired-end
   fragment linkage.
-- [ ] **Calibrated rescue-confidence score** + evidence integration and
+- [x] **Rescue-confidence score** + evidence integration (noisy-OR) and
   Gurobi-free fragment reconciliation (networkx) on top of the signals table.
 - [ ] **Rescue benchmark harness** — simulate → fragment → rescue, compared
-  against metaviralSPAdes + CheckV and Phables.
+  against metaviralSPAdes + CheckV and Phables. **Calibrates** the per-signal
+  evidence strengths and completeness-class thresholds.
 
 - [ ] **iPHoP host prediction** — evaluated and **deferred**: its Bioconda
   recipe pins Python 3.8 + scikit-learn 0.22 + TensorFlow 2.7 and its models are

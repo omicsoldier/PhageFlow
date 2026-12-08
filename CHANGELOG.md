@@ -6,6 +6,23 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Rescue-confidence score + fragment reconciliation (genome rescue).** The six
+  orthogonal rescue signals are integrated per contig with a transparent
+  **noisy-OR** (`confidence = 1 - Π(1 - pᵢ)`; literature-informed per-signal
+  strengths — DTR 0.85, graph-circular/ITR 0.70, terminus 0.60, GC-skew/coverage
+  0.30) into a confidence and a completeness class (`complete`/`high-quality`/
+  `partial`/`fragment`), gated so weak supporting signals alone cannot call a
+  contig complete; written to `{sample}_rescue_scored.tsv` with rationale
+  (`phageflow/rescue/score.py`). Contigs linked by paired-end reads are grouped
+  into candidate genomes with **networkx** — connected components resolved to
+  `circular`/`linear`/`pair`/`branching` with a support-based confidence,
+  Gurobi-free (the optimiser-free counterpart to Phables' graph step); written
+  to `{sample}_reconciliation.tsv` (`phageflow/rescue/reconcile.py`). Adds
+  **networkx>=3.0** (pure-Python, main environment — no dedicated env) to
+  `environment.yml`, `pyproject.toml` and the conda recipe; imported lazily so
+  the rest of the subsystem stays importable during upgrades. The per-signal
+  strengths and thresholds are priors to be calibrated by the planned
+  simulation benchmark. Added 15 unit tests.
 - **Read-level rescue signals — packaging termini + paired-end fragment linkage.**
   Module 04 now persists the alignment CoverM already computes
   (`--bam-file-cache-directory`, then sorted + indexed with `samtools` — no

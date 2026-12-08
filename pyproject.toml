@@ -28,6 +28,7 @@ dependencies = [
     "biopython>=1.80",
     "pandas>=2.0",
     "numpy>=1.24,<2",
+    "networkx>=3.0",
     "pygenomeviz>=0.4.0",
     "matplotlib>=3.7",
 ]

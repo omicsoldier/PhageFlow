@@ -57,6 +57,17 @@ from phageflow.rescue.packaging import (
     iter_sam,
     terminus_stats,
 )
+from phageflow.rescue.reconcile import (
+    ReconcileGroup,
+    reconcile_fragments,
+    write_reconciliation_tsv,
+)
+from phageflow.rescue.score import (
+    RescueScore,
+    score_all,
+    score_contig,
+    write_scores_tsv,
+)
 from phageflow.rescue.signals import (
     RescueSignal,
     compute_rescue_signals,
@@ -68,6 +79,8 @@ from phageflow.rescue.termini import terminal_repeat
 __all__ = [
     "FragmentLink",
     "GfaSegment",
+    "ReconcileGroup",
+    "RescueScore",
     "RescueSignal",
     "SamRecord",
     "TerminusStat",
@@ -78,7 +91,12 @@ __all__ = [
     "iter_sam",
     "match_contig_to_segment",
     "parse_gfa",
+    "reconcile_fragments",
+    "score_all",
+    "score_contig",
     "terminal_repeat",
     "terminus_stats",
+    "write_reconciliation_tsv",
+    "write_scores_tsv",
     "write_signals_tsv",
 ]
