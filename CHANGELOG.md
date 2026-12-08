@@ -6,6 +6,18 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Read-level rescue signals — packaging termini + paired-end fragment linkage.**
+  Module 04 now persists the alignment CoverM already computes
+  (`--bam-file-cache-directory`, then sorted + indexed with `samtools` — no
+  second mapping; best-effort and non-fatal when `samtools` is absent). On top
+  of it, `rescue-signals` adds two read-level signals, still dependency-free
+  (SAM streamed through `samtools view` and parsed with the standard library):
+  a **PhageTerm-style read-start/terminus pileup** (τ = top start position vs the
+  uniform expectation; Garneau et al. 2017) reported per contig as new
+  `terminus_tau`/`has_terminus` columns, and **paired-end fragment linkage**
+  (read pairs bridging two contigs) written to `{sample}_fragment_links.tsv` as
+  raw evidence for fragment reconciliation. New `phageflow/rescue/packaging.py`
+  (+ 13 unit tests, all on synthetic SAM); `--bam` option on `rescue-signals`.
 - **Genome-rescue signals v0 (`phageflow rescue-signals`)** — the native
   measurement layer of PhageFlow's packaging-aware multi-evidence genome-rescue
   methodology for short-read-only assemblies. For every contig it reports four

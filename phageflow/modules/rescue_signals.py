@@ -35,8 +35,9 @@ Output
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 from rich.panel import Panel
 from rich.progress import (
@@ -44,10 +45,14 @@ from rich.progress import (
     TextColumn, TimeElapsedColumn,
 )
 
+from phageflow.modules.coverage import _contig_lengths
+from phageflow.rescue.packaging import (
+    FragmentLink, TerminusStat, fragment_links, iter_sam, terminus_stats,
+)
 from phageflow.rescue.signals import compute_rescue_signals, write_signals_tsv
 from phageflow.utils.config import Config
 from phageflow.utils.logger import console, log_info, log_step, log_warn
-from phageflow.utils.tools import mkdirs
+from phageflow.utils.tools import check_tool, mkdirs
 
 STEP = "rescue_signals"
 
@@ -62,6 +67,7 @@ def run(
     contigs:   Optional[Path] = None,
     gfa:       Optional[Path] = None,
     coverage:  Optional[Path] = None,
+    bam:       Optional[Path] = None,
     min_len:   int = 1,
     force:     bool = False,
 ) -> Path:
@@ -78,16 +84,26 @@ def run(
     coverage = Path(coverage) if coverage else (
         cfg.results("04_coverage") / sample_id / f"{sample_id}_coverage.tsv"
     )
+    bam = Path(bam) if bam else (
+        cfg.results("04_coverage") / sample_id / f"{sample_id}_reads.sorted.bam"
+    )
 
     out_dir = cfg.results(STEP) / sample_id
     rpt_dir = cfg.reports(STEP) / sample_id
     mkdirs(out_dir, rpt_dir)
     signals_tsv = out_dir / f"{sample_id}_rescue_signals.tsv"
+    links_tsv = out_dir / f"{sample_id}_fragment_links.tsv"
+
+    bam_usable = bam.exists() and check_tool("samtools")
 
     log_step(f"Module RS — rescue signals  [{sample_id}]")
     log_info(f"  Contigs  : {contigs}")
     log_info(f"  Graph    : {gfa}  {'(present)' if gfa.exists() else '(absent — graph signal skipped)'}")
     log_info(f"  Coverage : {coverage}  {'(present)' if coverage.exists() else '(absent — CV signal skipped)'}")
+    if bam.exists() and not check_tool("samtools"):
+        log_info(f"  BAM      : {bam}  (present, but samtools missing — read signals skipped)")
+    else:
+        log_info(f"  BAM      : {bam}  {'(present)' if bam_usable else '(absent — read signals skipped)'}")
 
     if signals_tsv.exists() and signals_tsv.stat().st_size > 0 and not force:
         log_info("  Already computed — skipping  (--force to re-run)")
@@ -98,7 +114,8 @@ def run(
         signals_tsv.write_text("\t".join([
             "contig", "length", "terminal_repeat_kind", "terminal_repeat_len",
             "gc_skew_sign_changes", "gc_skew_amplitude", "gc_content",
-            "coverage_cv", "graph_circular", "n_signals", "signals",
+            "coverage_cv", "graph_circular", "terminus_tau", "has_terminus",
+            "n_signals", "signals",
         ]) + "\n")
         return signals_tsv
 
@@ -111,32 +128,69 @@ def run(
         console=console,
         transient=True,
     ) as progress:
-        task = progress.add_task("Measuring orthogonal rescue signals…", total=2)
+        task = progress.add_task("Measuring orthogonal rescue signals…", total=3)
+
+        # Read-level signals (termini pileup + paired-end linkage) from the BAM.
+        terminus: dict[str, TerminusStat] = {}
+        links: list[FragmentLink] = []
+        if bam_usable:
+            lengths = _contig_lengths(contigs)
+            threads = min(cfg.threads, 8)
+            terminus = terminus_stats(
+                iter_sam(_stream_sam(bam, threads)), lengths)
+            links = fragment_links(
+                iter_sam(_stream_sam(bam, threads)), min_links=2)
+        progress.advance(task)
+
         rows = compute_rescue_signals(
             contigs,
             gfa_path=gfa if gfa.exists() else None,
             coverage_tsv=coverage if coverage.exists() else None,
+            terminus_by_contig=terminus or None,
             min_len=min_len,
         )
         progress.advance(task)
+
         write_signals_tsv(rows, signals_tsv)
-        stats = _summarize(rows)
+        _write_links_tsv(links, links_tsv)
+        stats = _summarize(rows, links)
         _save_summary_tsv({**stats, "sample": sample_id},
                           rpt_dir / "rescue_signals_summary.tsv")
         progress.advance(task)
 
-    _print_completion_panel(sample_id, signals_tsv, rpt_dir, stats, gfa.exists(), coverage.exists())
+    _print_completion_panel(sample_id, signals_tsv, links_tsv, rpt_dir, stats,
+                            gfa.exists(), coverage.exists(), bam_usable)
     log_step(f"Module RS completed ✓  [{sample_id}]")
     return signals_tsv
 
 
-def _summarize(rows: list) -> dict:
+def _stream_sam(bam: Path, threads: int) -> Iterator[str]:
+    """Yield SAM alignment lines from ``samtools view`` of a sorted BAM.
+
+    Streaming (rather than materialising) keeps memory flat even for
+    high-coverage phage libraries. The process is cleaned up on exhaustion.
+    """
+    proc = subprocess.Popen(
+        ["samtools", "view", "-@", str(threads), str(bam)],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    )
+    try:
+        assert proc.stdout is not None
+        yield from proc.stdout
+    finally:
+        if proc.stdout is not None:
+            proc.stdout.close()
+        proc.wait()
+
+
+def _summarize(rows: list, links: list) -> dict:
     n = len(rows)
     n_dtr = sum(1 for r in rows if r.terminal_repeat_kind == "DTR")
     n_itr = sum(1 for r in rows if r.terminal_repeat_kind == "ITR")
     n_graph_circ = sum(1 for r in rows if r.graph_circular is True)
     n_skew = sum(1 for r in rows if r.gc_skew_sign_changes <= 2)
     n_cv = sum(1 for r in rows if r.coverage_cv is not None and r.coverage_cv <= 1.0)
+    n_terminus = sum(1 for r in rows if r.has_terminus is True)
     n_candidate = sum(1 for r in rows if r.n_signals >= _MIN_SIGNALS_CANDIDATE)
     return {
         "n_contigs":        str(n),
@@ -145,15 +199,22 @@ def _summarize(rows: list) -> dict:
         "n_graph_circular": str(n_graph_circ),
         "n_skew_coherent":  str(n_skew),
         "n_cov_uniform":    str(n_cv),
+        "n_terminus":       str(n_terminus),
+        "n_fragment_links": str(len(links)),
         "n_candidates":     str(n_candidate),
     }
 
 
-def _print_completion_panel(sample_id, signals_tsv, rpt_dir, stats, have_gfa, have_cov) -> None:
+def _print_completion_panel(sample_id, signals_tsv, links_tsv, rpt_dir, stats,
+                            have_gfa, have_cov, have_bam) -> None:
     graph_line = (f"{stats['n_graph_circular']} contigs"
                   if have_gfa else "[dim]graph absent[/dim]")
     cov_line = (f"{stats['n_cov_uniform']} contigs"
                 if have_cov else "[dim]coverage absent[/dim]")
+    term_line = (f"{stats['n_terminus']} contigs"
+                 if have_bam else "[dim]BAM absent[/dim]")
+    links_line = (f"{stats['n_fragment_links']} contig pairs"
+                  if have_bam else "[dim]BAM absent[/dim]")
     lines = [
         "[bold]Rescue signals (orthogonal evidence)[/bold]",
         f"  [cyan]Contigs measured     :[/cyan] {stats['n_contigs']}",
@@ -162,12 +223,15 @@ def _print_completion_panel(sample_id, signals_tsv, rpt_dir, stats, have_gfa, ha
         f"  [cyan]GC-skew coherent     :[/cyan] {stats['n_skew_coherent']} contigs (≤2 reversals)",
         f"  [cyan]Graph circular       :[/cyan] {graph_line}",
         f"  [cyan]Coverage uniform     :[/cyan] {cov_line} (CV ≤ 1.0)",
+        f"  [cyan]Packaging terminus   :[/cyan] {term_line} (read-start peak)",
+        f"  [cyan]Fragment links (PE)  :[/cyan] {links_line}",
         "",
         f"  [bold green]Complete-genome candidates (≥{_MIN_SIGNALS_CANDIDATE} signals) :"
         f"[/bold green] {stats['n_candidates']}",
         "",
         "[bold]Output[/bold]",
         f"  Signals TSV : {signals_tsv}",
+        f"  Links TSV   : {links_tsv}",
         f"  Summary     : {rpt_dir / 'rescue_signals_summary.tsv'}",
     ]
     console.print(Panel(
@@ -177,9 +241,19 @@ def _print_completion_panel(sample_id, signals_tsv, rpt_dir, stats, have_gfa, ha
     ))
 
 
+def _write_links_tsv(links: list[FragmentLink], path: Path) -> Path:
+    """Write the paired-end fragment-linkage table (contig_a, contig_b, n_links)."""
+    with open(path, "w") as fh:
+        fh.write("contig_a\tcontig_b\tn_links\n")
+        for link in links:
+            fh.write(f"{link.contig_a}\t{link.contig_b}\t{link.n_links}\n")
+    return path
+
+
 _TSV_HEADERS = [
     "sample", "n_contigs", "n_dtr", "n_itr",
-    "n_graph_circular", "n_skew_coherent", "n_cov_uniform", "n_candidates",
+    "n_graph_circular", "n_skew_coherent", "n_cov_uniform",
+    "n_terminus", "n_fragment_links", "n_candidates",
 ]
 
 
