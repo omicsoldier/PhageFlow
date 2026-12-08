@@ -22,8 +22,6 @@ def test_dataclass_defaults():
     assert cfg.qc.length_required == 50
     assert cfg.genomad.composition == "auto"
     assert cfg.genomad.rescue_min_length_bp == 3000
-    assert cfg.virsorter2.enabled is False
-    assert cfg.virsorter2.groups == "dsDNAphage,ssDNA"
     assert cfg.checkv.large_nd_rescue_bp == 20000
     assert "141" not in cfg.assembly.kmers
     assert cfg.threads >= 1
@@ -33,27 +31,10 @@ def test_bundled_config_matches_dataclass(tmp_path):
     """The shipped YAML and the dataclass defaults must not drift apart."""
     cfg = load_config(BUNDLED, workdir=tmp_path, is_bundled=True)
     ref = Config()
-    for section in ("qc", "assembly", "host_removal", "genomad", "virsorter2",
+    for section in ("qc", "assembly", "host_removal", "genomad",
                     "checkv", "annotate", "lifestyle", "taxonomy",
                     "counterdefense", "rbp", "therapeutic", "compare"):
         assert getattr(cfg, section) == getattr(ref, section), section
-
-
-def test_virsorter2_config_loads(tmp_path):
-    p = tmp_path / "config" / "config.yaml"
-    p.parent.mkdir()
-    p.write_text(
-        "virsorter2:\n"
-        "  enabled: true\n"
-        "  db: vs2_db\n"
-        "  min_score: 0.7\n"
-        "  groups: dsDNAphage\n"
-    )
-    cfg = load_config(p, workdir=tmp_path)
-    assert cfg.virsorter2.enabled is True
-    assert cfg.virsorter2.min_score == 0.7
-    assert cfg.virsorter2.groups == "dsDNAphage"
-    assert cfg.virsorter2.db == tmp_path / "vs2_db"
 
 
 def test_empty_config_file(tmp_path):

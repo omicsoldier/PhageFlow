@@ -6,6 +6,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Removed
+- **VirSorter2 removed from Module 05 — geNomad is now the sole viral identifier.**
+  VS2 required a dedicated conda environment (against the project's single-env
+  policy) and, as a confirming-vote-only step, never added or removed contigs
+  from the geNomad-defined set — so it did nothing for the pipeline's actual
+  objective (high-quality genome *recovery*). `viral_confidence` is now derived
+  from the geNomad score tier (main → `high`, rescued → `medium`). Removed the
+  `_run_and_parse_virsorter2` / `_parse_virsorter2_scores` / `_apply_consensus`
+  code, the `vs2_called`/`vs2_score`/`vs2_group` metadata columns and the
+  `n_vs2_*` summary fields, the `VirSorter2Config` dataclass and the
+  `virsorter2:` config block.
 - **Phold removed from the entire pipeline — Module 07 is now Pharokka-only.**
   Phold's ProstT5 3Di-token inference step segfaults (SIGSEGV) on the current
   bleeding-edge PyTorch/transformers stack (torch 2.12 / transformers 4.57) on
