@@ -1369,6 +1369,16 @@ assembles them with SPAdes (or, with no tools installed, fragments the genomes
 deterministically), scores the resulting contigs, and reports calibration
 (Brier, AUROC, reliability bins, isotonic recalibration) vs the known labels.
 
+In assembly mode the benchmark is *faithful* — it exercises all six rescue
+signals through the same evidence the pipeline uses on real data, not the known
+truth. Circular genomes are simulated from an origin-spanning template so the
+assembler closes them and the **graph-circular** signal fires; the simulated
+reads are then realigned to the assembled contigs (`bench/mapreads.py`,
+bwa-mem2 → sorted BAM) and the **terminus τ** and **coverage-CV** signals are
+derived from that BAM — exactly as Module 04 + Module RS derive them in a run.
+The aligner is detected and skippable: without bwa-mem2/samtools the benchmark
+still runs, reporting those two read-level signals as absent.
+
 ```bash
 phageflow bench --project my_run                 # auto: assembly if tools present
 phageflow bench --project my_run --mode fragment # no external tools (CI-style)

@@ -620,6 +620,7 @@ def cmd_bench(config, workdir, output_dir, reports_dir, threads, force, project,
     brier = f"{report['brier']:.4f}" if report["n"] else "n/a"
     auroc_v = f"{report['auroc']:.4f}" if report["n"] else "n/a"
     log_info(f"  mode={report['mode']}  simulator={report['simulator']}  "
+             f"mapper={report.get('mapper', 'none')}  "
              f"contigs={report['n']}  complete={report['n_positive']}")
     log_info(f"  Brier={brier}  AUROC={auroc_v}")
     log_info(f"  Report: {report['out_dir']}")

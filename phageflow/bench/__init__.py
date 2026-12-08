@@ -35,6 +35,14 @@ from phageflow.bench.harness import (
     label_contigs_by_length,
     run_benchmark,
 )
+from phageflow.bench.mapreads import (
+    build_depth_cmd,
+    build_index_cmd,
+    build_map_sort_cmd,
+    coverage_tsv_from_bam,
+    map_reads,
+    mapper_available,
+)
 from phageflow.bench.metrics import (
     Confusion,
     ReliabilityBin,
@@ -51,7 +59,11 @@ from phageflow.bench.simreads import (
     simulator_available,
 )
 from phageflow.bench.simulate import simulate_sam
-from phageflow.bench.truth import TruthGenome, synthesize_genome
+from phageflow.bench.truth import (
+    TruthGenome,
+    simulation_template,
+    synthesize_genome,
+)
 
 __all__ = [
     "BenchItem",
@@ -63,13 +75,19 @@ __all__ = [
     "assemble",
     "auroc",
     "brier_score",
+    "build_depth_cmd",
+    "build_index_cmd",
+    "build_map_sort_cmd",
     "build_spades_cmd",
     "calibration_report",
     "confusion_at",
+    "coverage_tsv_from_bam",
     "default_panel",
     "effective_mode",
     "fragment_genome",
     "label_contigs_by_length",
+    "map_reads",
+    "mapper_available",
     "pair_confidence_with_truth",
     "pav_isotonic",
     "reads_for_coverage",
@@ -77,6 +95,7 @@ __all__ = [
     "run_benchmark",
     "simulate_reads",
     "simulate_sam",
+    "simulation_template",
     "simulator_available",
     "spades_available",
     "synthesize_genome",
