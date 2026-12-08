@@ -89,6 +89,7 @@ _LYSOGENY_KEYWORDS = (
 _CALL_TEMPERATE = "temperate"
 _CALL_LYTIC     = "lytic"
 _CALL_UNCERTAIN = "uncertain"
+_CALL_CHRONIC   = "chronic"
 
 
 # ── Public entry point ────────────────────────────────────────────────────────
@@ -162,7 +163,12 @@ def run(
             "Module 07 annotation not found — integrase evidence unavailable")
 
     # ── Consensus ────────────────────────────────────────────────────────────
-    final_call, rationale, temperate_flag = _consensus(phastyle, integrase, min_conf)
+    # geNomad family (Module 05) lets us flag chronic (Inoviridae) lifecycles
+    # that a dsDNA lytic/temperate predictor cannot represent.
+    from phageflow.modules.quality import read_candidate_genomad_family
+    genomad_family = read_candidate_genomad_family(cfg, sample_id).get(candidate_id, "")
+    final_call, rationale, temperate_flag = _consensus(
+        phastyle, integrase, min_conf, genomad_family)
 
     # A result is "final" (worth caching across a plain re-run) only if it rests
     # on real evidence: a PhaStyle call, or Module 07 annotation for the
@@ -178,6 +184,7 @@ def run(
         "status":            status,
         "final_call":        final_call,
         "temperate_flag":    "YES" if temperate_flag else "NO",
+        "genomad_family":    genomad_family or "",
         "phastyle_call":     phastyle["call"] or "NA",
         "phastyle_prob":     phastyle["prob"] or "NA",
         "integrase_found":   "YES" if integrase["found"] else "NO",
@@ -364,12 +371,26 @@ def _integrase_evidence(cfg, sample_id: str, candidate_id: str) -> dict:
 
 # ── Consensus ────────────────────────────────────────────────────────────────
 
-def _consensus(phastyle: dict, integrase: dict, min_conf: float):
+def _consensus(phastyle: dict, integrase: dict, min_conf: float,
+               genomad_family: str = ""):
     """Combine the PhaStyle prediction + integrase evidence into a final call.
 
     Returns (final_call, rationale, temperate_flag).
+
+    ``genomad_family`` (Module 05) takes precedence for families whose lifecycle
+    a dsDNA lytic/temperate predictor cannot represent. Inoviridae are ssDNA
+    filamentous phages with a **chronic** lifecycle: progeny are extruded without
+    lysing the host, so they are neither strictly lytic nor lysogenic/temperate.
+    PhaStyle (and taxmyPHAGE) do not classify ssDNA, so this call relies on the
+    geNomad family alone.
     """
     reasons: list[str] = []
+
+    if (genomad_family or "").strip().lower() == "inoviridae":
+        return (_CALL_CHRONIC,
+                "geNomad family=Inoviridae (ssDNA filamentous — chronic infection, "
+                "no host lysis)",
+                False)
 
     def _high_conf(pred: dict) -> bool:
         try:
@@ -411,14 +432,15 @@ def _consensus(phastyle: dict, integrase: dict, min_conf: float):
 
 _HEADERS = [
     "sample_id", "candidate_id", "status", "final_call", "temperate_flag",
-    "phastyle_call", "phastyle_prob",
+    "genomad_family", "phastyle_call", "phastyle_prob",
     "integrase_found", "integrase_hits", "rationale",
 ]
 
 
 def _print_panel(candidate_id, rpt_dir, row, active_warnings) -> None:
     call = row["final_call"]
-    color = {"temperate": "bold yellow", "lytic": "bold green"}.get(call, "bold white")
+    color = {"temperate": "bold yellow", "lytic": "bold green",
+             "chronic": "bold red"}.get(call, "bold white")
     flag_color = "bold red" if row["temperate_flag"] == "YES" else "bold green"
 
     lines = [

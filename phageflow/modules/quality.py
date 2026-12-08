@@ -1183,6 +1183,42 @@ _RENAME_HEADERS = [
     "kmer_freq", "genome_copies", "termini_type", "checkv_warnings",
 ]
 
+def read_candidate_genomad_family(cfg: Config, sample_id: str) -> dict[str, str]:
+    """Map ``candidate_id`` → geNomad family (Module 05) from rename_map.tsv.
+
+    geNomad assigns a lenient, lineage-level call that often reaches family even
+    for genomes taxmyPHAGE cannot classify (ssDNA families such as Inoviridae and
+    Microviridae, or genomes with no close ICTV relative). Downstream modules use
+    this to recover a family-level signal:
+
+      - Module 09 (lifestyle) flags Inoviridae as chronic (ssDNA filamentous).
+      - Module 10 (taxonomy) fills the family column when taxmyPHAGE leaves it
+        empty (``novel_genus``).
+
+    The family is reported as ``""`` when geNomad did not resolve one (stored as
+    "Unknown" in rename_map.tsv). A bin-rescue candidate spans several contigs
+    sharing one candidate_id; the first non-empty family seen is kept.
+    """
+    path = cfg.reports(STEP) / sample_id / "rename_map.tsv"
+    out: dict[str, str] = {}
+    if not path.exists():
+        return out
+    try:
+        with open(path, newline="") as f:
+            for r in csv.DictReader(f, delimiter="\t"):
+                cid = (r.get("candidate_id") or "").strip()
+                if not cid:
+                    continue
+                fam = (r.get("genomad_family") or "").strip()
+                if fam.lower() in ("", "unknown"):
+                    fam = ""
+                if cid not in out or (not out[cid] and fam):
+                    out[cid] = fam
+    except Exception:  # noqa: BLE001 — a malformed map is non-fatal: no family
+        return out
+    return out
+
+
 def _write_rename_map(contigs: dict, path: Path) -> None:
     """Write rename_map.tsv — the critical metadata link to annotate.py.
 

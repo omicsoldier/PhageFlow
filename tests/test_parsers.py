@@ -977,3 +977,100 @@ def test_therapeutic_taxonomy_placeholder_genus_not_a_placement():
                              qual={"completeness": 95.0})
     assert row["genus"] == ""
     assert row["taxonomy_gate"] == "review"
+
+
+# ── methodological fixes: geNomad family fallback + Inoviridae chronic ───────
+
+def test_quality_read_candidate_genomad_family(tmp_path: Path):
+    from types import SimpleNamespace
+    from phageflow.modules import quality
+    rm = tmp_path / "reports" / "06_quality" / "s1" / "rename_map.tsv"
+    rm.parent.mkdir(parents=True)
+    rm.write_text(
+        "seq_name\tcandidate_id\ttier\ttopology\tgenetic_code\tnaming_level\t"
+        "genomad_family\tcontig_length\n"
+        "contig_1\ts1_candidate_001\tHQ\tlinear\t11\tInovirus\tInoviridae\t6500\n"
+        "contig_2\ts1_candidate_002\tHQ\tlinear\t11\tPhage\tUnknown\t45000\n"
+    )
+    cfg = SimpleNamespace(reports=lambda step: tmp_path / "reports" / step)
+    fam = quality.read_candidate_genomad_family(cfg, "s1")
+    assert fam["s1_candidate_001"] == "Inoviridae"
+    assert fam["s1_candidate_002"] == ""          # "Unknown" normalised to blank
+    # Missing map → empty mapping, never an error.
+    assert quality.read_candidate_genomad_family(cfg, "nope") == {}
+
+
+def test_quality_read_genomad_family_bin_rescue_keeps_first_nonempty(tmp_path: Path):
+    from types import SimpleNamespace
+    from phageflow.modules import quality
+    rm = tmp_path / "reports" / "06_quality" / "s1" / "rename_map.tsv"
+    rm.parent.mkdir(parents=True)
+    # One candidate spanning several contigs; family is on the second row only.
+    rm.write_text(
+        "seq_name\tcandidate_id\tgenomad_family\n"
+        "contig_a\ts1_draft_001\tUnknown\n"
+        "contig_b\ts1_draft_001\tMicroviridae\n"
+    )
+    cfg = SimpleNamespace(reports=lambda step: tmp_path / "reports" / step)
+    fam = quality.read_candidate_genomad_family(cfg, "s1")
+    assert fam["s1_draft_001"] == "Microviridae"
+
+
+def test_taxonomy_fill_family_from_genomad():
+    from phageflow.modules import taxonomy
+    # taxmyPHAGE resolved a family → kept, geNomad ignored.
+    ranks = {"family": "Drexlerviridae", "genus": "Warwickvirus"}
+    assert taxonomy._fill_family_from_genomad(ranks, "Autographiviridae") == "taxmyphage"
+    assert ranks["family"] == "Drexlerviridae"
+    # novel_genus (no family) → backfilled from geNomad.
+    ranks = {"family": "", "genus": ""}
+    assert taxonomy._fill_family_from_genomad(ranks, "Inoviridae") == "genomad"
+    assert ranks["family"] == "Inoviridae"
+    # Neither tool resolved one → stays empty, no provenance.
+    ranks = {"family": "", "genus": ""}
+    assert taxonomy._fill_family_from_genomad(ranks, "Unknown") == ""
+    assert ranks["family"] == ""
+
+
+def test_lifestyle_consensus_inoviridae_is_chronic():
+    from phageflow.modules import lifestyle
+    # Even a confident PhaStyle lytic call is overridden: ssDNA chronic lifecycle.
+    pred = {"call": "lytic", "prob": "0.99", "status": "ok"}
+    integ = {"found": False, "hits": []}
+    call, rationale, flag = lifestyle._consensus(pred, integ, 0.5,
+                                                 genomad_family="Inoviridae")
+    assert call == "chronic" and flag is False
+    assert "Inoviridae" in rationale and "chronic" in rationale.lower()
+
+
+def test_lifestyle_consensus_other_family_does_not_override():
+    from phageflow.modules import lifestyle
+    # A non-Inoviridae family leaves the normal lytic/temperate logic intact.
+    pred = {"call": "lytic", "prob": "0.80", "status": "ok"}
+    integ = {"found": False, "hits": []}
+    call, _r, flag = lifestyle._consensus(pred, integ, 0.5,
+                                          genomad_family="Autographiviridae")
+    assert call == "lytic" and flag is False
+
+
+def test_therapeutic_chronic_lifestyle_fails():
+    from phageflow.modules import therapeutic
+
+    class _TC:
+        enabled = True
+        min_completeness = 90.0
+        temperate_fails = True
+        amr_fails = True
+        virulence_fails = True
+
+    class _Cfg:
+        therapeutic = _TC()
+
+    row = therapeutic._score(
+        _Cfg(), "s1", "s1_candidate_001",
+        life={"final_call": "chronic", "temperate_flag": "NO"},
+        res={"n_amr": "0", "n_virulence": "0"}, tax={"status": "ok", "genus": "X"},
+        qual={"completeness": 98.0})
+    assert row["lifestyle_gate"] == "fail"
+    assert row["verdict"] == "FAIL"
+    assert "chronic" in row["reasons"].lower()

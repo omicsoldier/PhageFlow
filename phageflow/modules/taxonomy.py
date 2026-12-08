@@ -87,11 +87,22 @@ def run(
     result = _run_taxmyphage(genome, candidate_id, out_dir, cfg, log_f, force,
                              active_warnings)
 
+    # Recover a family-level call from geNomad (Module 05) when taxmyPHAGE could
+    # not resolve one — common for ssDNA families (Inoviridae, Microviridae) and
+    # genomes with no close ICTV relative.
+    from phageflow.modules.quality import read_candidate_genomad_family
+    genomad_family = read_candidate_genomad_family(cfg, sample_id).get(candidate_id, "")
+    family_source = _fill_family_from_genomad(result["ranks"], genomad_family)
+    if family_source == "genomad":
+        log_info(f"  family '{result['ranks']['family']}' from geNomad "
+                 "(taxmyPHAGE left it unresolved)")
+
     row = {
         "sample_id":    sample_id,
         "candidate_id": candidate_id,
         "status":       result["status"],
         **{r: result["ranks"].get(r, "") for r in _RANKS},
+        "family_source": family_source,
         "full_classification": result.get("full", ""),
         "message":      result.get("message", ""),
     }
@@ -182,6 +193,27 @@ def clean_rank(value) -> str:
     """
     v = (value or "").strip()
     return "" if v.lower() in _PLACEHOLDERS else v
+
+
+def _fill_family_from_genomad(ranks: dict, genomad_family: str) -> str:
+    """Backfill the family rank from geNomad when taxmyPHAGE left it empty.
+
+    taxmyPHAGE only resolves family for dsDNA genomes with a close ICTV relative;
+    for a ``novel_genus`` call (ssDNA Inoviridae/Microviridae, or no hit) it
+    reports no family at all. geNomad (Module 05) usually still provides a
+    lineage-level family, which is more useful to the scorecard and manifest than
+    a blank. Mutates *ranks* in place and returns the provenance of the family:
+    ``"taxmyphage"`` (already resolved), ``"genomad"`` (backfilled), or ``""``
+    (neither tool resolved one). The genus/species status is never changed — the
+    family is informative only.
+    """
+    if ranks.get("family"):
+        return "taxmyphage"
+    fam = clean_rank(genomad_family)
+    if fam:
+        ranks["family"] = fam
+        return "genomad"
+    return ""
 
 
 # Characters taxmyPHAGE replaces with "_" in genome ids (actions.py).
@@ -284,7 +316,7 @@ def _parse_summary(out_dir: Path, genome: Path | None = None) -> dict:
 _HEADERS = (
     ["sample_id", "candidate_id", "status"]
     + list(_RANKS)
-    + ["full_classification", "message"]
+    + ["family_source", "full_classification", "message"]
 )
 
 
