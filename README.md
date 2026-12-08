@@ -1362,6 +1362,23 @@ is safe to run at any time. v0 measures and reports the raw signals plus a
 simple agreement count; the calibrated rescue-confidence score and fragment
 reconciliation are the next stages (see roadmap).
 
+**Benchmark / calibration (`phageflow bench`).** A harness calibrates and
+validates the rescue score against ground truth: it synthesises genomes with
+known completeness/packaging, simulates Illumina reads (InSilicoSeq / ART) and
+assembles them with SPAdes (or, with no tools installed, fragments the genomes
+deterministically), scores the resulting contigs, and reports calibration
+(Brier, AUROC, reliability bins, isotonic recalibration) vs the known labels.
+
+```bash
+phageflow bench --project my_run                 # auto: assembly if tools present
+phageflow bench --project my_run --mode fragment # no external tools (CI-style)
+# → work/benchmark/rescue/benchmark_scores.tsv, benchmark_calibration.tsv,
+#   benchmark_reliability.tsv, benchmark_isotonic.tsv
+```
+
+It only **measures** the score; the per-signal priors stay the literature
+values until a calibration run is adopted to replace them.
+
 ### Roadmap / pending work
 
 Planned, not yet implemented — each awaits explicit go-ahead:
@@ -1384,8 +1401,12 @@ Planned, not yet implemented — each awaits explicit go-ahead:
     genomes, a fragmenter with known completeness labels, a read-start (SAM)
     simulator, and calibration metrics (Brier, AUROC, reliability bins, isotonic
     recalibration) — the whole loop runs in CI with no external tool.
-  - [ ] victus-side: real Illumina read simulation (ART / InSilicoSeq) +
-    assembly, the comparator runs, and the calibration that replaces the priors.
+  - [x] end-to-end runner (`phageflow bench`): real Illumina read simulation
+    (InSilicoSeq / ART) + SPAdes assembly per genome, scored and evaluated vs
+    ground truth into a calibration report; falls back to deterministic
+    fragmentation when the simulators/assembler are absent.
+  - [ ] comparator runs (metaviralSPAdes + CheckV; Phables optional) for the
+    head-to-head table, and the calibration step that replaces the priors.
 
 - [ ] **iPHoP host prediction** — evaluated and **deferred**: its Bioconda
   recipe pins Python 3.8 + scikit-learn 0.22 + TensorFlow 2.7 and its models are
