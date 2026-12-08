@@ -6,6 +6,24 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **geNomad family recovered for ssDNA / novel genomes (Modules 09, 10, 14).**
+  taxmyPHAGE only classifies dsDNA phages with a close ICTV relative, so ssDNA
+  families and truly novel genomes were left with no family-level call at all.
+  The lenient family geNomad already assigns (Module 05) is now carried through
+  `rename_map.tsv` and reused by two downstream modules via a shared reader
+  (`quality.read_candidate_genomad_family`):
+  - **Module 10 (taxonomy)** backfills the family column from geNomad when
+    taxmyPHAGE resolves none (`novel_genus`), recording the provenance in a new
+    `family_source` column (`taxmyphage` / `genomad`); the genus/species status
+    is unchanged — the geNomad family is informative only.
+  - **Module 09 (lifestyle)** classifies **Inoviridae** (ssDNA filamentous) as a
+    new **`chronic`** lifecycle — progeny are extruded without lysing the host,
+    so the genome is neither lytic nor temperate. The call overrides the PhaStyle
+    score (which cannot represent ssDNA chronic phages) and is recorded with a
+    `genomad_family` column.
+  - **Module 14 (therapeutic)** treats a `chronic` lifestyle as a hard exclusion
+    (`FAIL`) for lytic therapy, independent of the temperate toggle.
+  Added 6 unit tests.
 - **Rescue-confidence score + fragment reconciliation (genome rescue).** The six
   orthogonal rescue signals are integrated per contig with a transparent
   **noisy-OR** (`confidence = 1 - Π(1 - pᵢ)`; literature-informed per-signal

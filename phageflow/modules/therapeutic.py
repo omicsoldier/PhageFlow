@@ -23,8 +23,8 @@ The verdict is one of:
   REVIEW  — no hard safety failure, but one or more cautions (uncertain
             lifestyle, incomplete genome, unclassified taxonomy, toxin-antitoxin
             or defense/anti-defense systems worth inspecting).
-  FAIL    — a hard exclusion criterion is violated (temperate/lysogenic, or
-            AMR/virulence genes present).
+  FAIL    — a hard exclusion criterion is violated (temperate/lysogenic,
+            chronic/filamentous lifecycle, or AMR/virulence genes present).
 
 This is decision support, not a clinical decision. Lysogeny and host range must
 still be confirmed experimentally before any therapeutic use.
@@ -146,6 +146,12 @@ def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None, rbp=No
             fails.append("temperate/lysogenic (integrase or temperate prediction)")
         else:
             cautions.append("temperate/lysogenic but not treated as disqualifying")
+    elif final_call == "chronic":
+        # Inoviridae / filamentous phages extrude progeny without lysing the
+        # host, so they cannot clear an infection — a hard exclusion for lytic
+        # therapy, independent of the temperate toggle.
+        lifestyle_gate = "fail"
+        fails.append("chronic lifecycle (Inoviridae / filamentous — no host lysis)")
     elif final_call == "lytic":
         lifestyle_gate = "pass"
     else:

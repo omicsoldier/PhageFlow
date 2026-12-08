@@ -697,6 +697,15 @@ when PhaStyle calls it virulent with high confidence and no integrase; otherwise
 treated as lysogeny markers, since they occur in strictly lytic phages. `temperate_flag: YES` whenever any
 temperate evidence is present (conservative biosafety stance).
 
+**Chronic (filamentous) lifecycle.** Inoviridae are ssDNA filamentous phages
+that extrude progeny continuously **without lysing the host** — neither lytic nor
+lysogenic. PhaStyle and taxmyPHAGE do not classify ssDNA, so this is detected
+from the geNomad family (Module 05, carried in `rename_map.tsv`): a candidate
+whose geNomad family is **Inoviridae** is called **`chronic`** regardless of the
+PhaStyle score, and the family is recorded in a `genomad_family` column. A chronic
+phage cannot clear an infection, so Module 14 treats it as a hard exclusion for
+lytic therapy.
+
 > These are **predictions** — confirm lysogeny experimentally (e.g. induction
 > assays) before therapeutic use.
 
@@ -747,9 +756,16 @@ reference set — the resolution expected for genome deposition and publication.
   is configured. Install with `conda install -c bioconda taxmyphage && taxmyphage install`,
   then point `taxonomy.db` at the database.
 - **dsDNA only**: ssDNA families (Microviridae, Inoviridae) and genomes with no
-  close ICTV relative are reported unclassified — never a pipeline failure.
+  close ICTV relative are reported unclassified by taxmyPHAGE — never a pipeline
+  failure.
+- **geNomad family fallback.** When taxmyPHAGE resolves no family (a `novel_genus`
+  call — ssDNA families, or no close ICTV relative), the family-level call from
+  geNomad (Module 05) is used instead, so the scorecard and manifest still carry a
+  family. The provenance is recorded in a `family_source` column
+  (`taxmyphage` / `genomad` / blank); the genus/species status is never changed —
+  the geNomad family is informative only.
 - Per-candidate `taxonomy_summary.tsv` + run-level `taxonomy_aggregate.tsv`
-  (realm → species, full classification, message).
+  (realm → species, family source, full classification, message).
 
 ### Module 11: Counter-Defense Arsenal (anti-defense)
 
