@@ -96,6 +96,14 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   Added tests for the retry, the success-no-retry and meta paths.
 
 ### Changed
+- **`download-databases --kraken2` now resolves the newest Standard-16 build
+  automatically.** The build date was hard-coded (`k2_standard_16_GB_20260226`),
+  which goes stale and eventually 404s as the AWS index rotates. It is now
+  resolved at download time from the public S3 bucket listing (newest
+  `k2_standard_16_GB_YYYYMMDD.tar.gz`), with a pinned fallback
+  (`20261022`) used only when the listing cannot be read. README clarifies that
+  Standard-16 (capped 16 GB) is recommended because Kraken2 loads the whole
+  database into RAM.
 - **Output folder structure reorganised into `work/` + `reports/` + `final/`**:
   the heavy intermediate tree (previously `results/`) is now named **`work/`**,
   and `final/` (the curated `phageflow bundle` hand-off) is a top-level sibling

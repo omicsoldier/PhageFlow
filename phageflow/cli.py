@@ -1155,6 +1155,39 @@ def _install_phastyle(out: Path) -> dict:
     return {"phastyle_path": str(repo_dir), "phastyle_model": model}
 
 
+# Pinned fallback: the newest Standard-16 build known at release time. Used only
+# when the live S3 index cannot be read, so the download never hard-fails.
+_KRAKEN2_S3_BASE = "https://genome-idx.s3.amazonaws.com/kraken/"
+_KRAKEN2_STD16_FALLBACK = "k2_standard_16_GB_20261022.tar.gz"
+
+
+def _latest_kraken2_standard16_url() -> tuple[str, str]:
+    """Return ``(url, filename)`` for the newest Standard-16 Kraken2 database.
+
+    The capped 16 GB Standard index (bacteria + archaea + viral + human +
+    UniVec_Core) is chosen deliberately: Kraken2 loads the whole database into
+    RAM, so the full ~80 GB Standard will not fit a typical workstation, while
+    Standard-16 fits in ~16 GB and is sufficient for host-read removal.
+
+    The build date is resolved from the public S3 bucket listing (keys look like
+    ``kraken/k2_standard_16_GB_YYYYMMDD.tar.gz``) so a stale hard-coded date can
+    never 404. Any failure falls back to the pinned build above. Date strings in
+    ``YYYYMMDD`` sort chronologically, so ``max`` selects the newest.
+    """
+    import re
+    import urllib.request
+
+    try:
+        url = "https://genome-idx.s3.amazonaws.com/?list-type=2&prefix=kraken/k2_standard_16_GB_"
+        with urllib.request.urlopen(url, timeout=60) as resp:
+            xml = resp.read().decode("utf-8", "replace")
+        dates = re.findall(r"kraken/k2_standard_16_GB_(\d{8})\.tar\.gz", xml)
+        name = f"k2_standard_16_GB_{max(dates)}.tar.gz" if dates else _KRAKEN2_STD16_FALLBACK
+    except Exception:
+        name = _KRAKEN2_STD16_FALLBACK
+    return _KRAKEN2_S3_BASE + name, name
+
+
 @cli.command("download-databases")
 @click.option("-o", "--output-dir", required=True,
               help="Directory to download databases into.")
@@ -1261,8 +1294,10 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
         log_info("  Kraken2 standard-16GB database (~16 GB)")
         db_dir = out / "k2_db"
         db_dir.mkdir(parents=True, exist_ok=True)
-        k2_url = "https://genome-idx.s3.amazonaws.com/kraken/k2_standard_16_GB_20260226.tar.gz"
-        k2_tar = db_dir / "k2_standard_16_GB_20260226.tar.gz"
+        # Resolve the newest Standard-16 build from the public S3 index rather
+        # than hard-coding a date (dates rotate and old pins eventually 404).
+        k2_url, k2_name = _latest_kraken2_standard16_url()
+        k2_tar = db_dir / k2_name
         log_info(f"  Downloading from {k2_url}")
         log_info("  This may take 20-40 minutes depending on connection speed...")
 

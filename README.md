@@ -297,9 +297,14 @@ genomad download-database databases/genomad_db
 install_databases.py -o   databases/pharokka_db
 ```
 
-For Kraken2, download a pre-built index from
+For Kraken2, `phageflow download-databases --kraken2` fetches the **newest
+Standard-16 build automatically** (resolved from the AWS index at download time,
+so it never pins a stale date) and wires `databases.kraken2` for you.
+Alternatively, download any pre-built index manually from
 [https://benlangmead.github.io/aws-indexes/k2](https://benlangmead.github.io/aws-indexes/k2)
-and set `databases.kraken2` in config.yaml.
+and set `databases.kraken2` in config.yaml. Standard-16 (capped at 16 GB) is
+recommended: Kraken2 loads the whole database into RAM, so the full ~80 GB
+Standard will not fit a typical workstation.
 
 ---
 
