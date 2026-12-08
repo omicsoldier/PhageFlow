@@ -1,0 +1,70 @@
+"""PhageFlow genome-rescue subsystem (short-read-only).
+
+This package implements the native, dependency-free algorithmic core of
+PhageFlow's *packaging-aware multi-evidence genome rescue* — a methodology
+for recovering high-quality bacteriophage genomes from short-read-only
+assemblies without the fragmentation and completeness ambiguity that
+affects single-signal approaches.
+
+Design principles
+-----------------
+1. **Native reimplementation.** Every signal is computed in pure Python
+   from standard library primitives. No dedicated conda environment, no
+   Gurobi, no external binary is introduced by this subsystem. This keeps
+   the single-environment policy intact and makes the method portable and
+   auditable.
+
+2. **Orthogonal evidence.** Completeness/circularity is inferred from
+   *independent* lines of evidence that fail in different ways:
+     - terminal redundancy of the contig sequence (``termini``),
+     - cumulative GC-skew two-domain structure (``skew``),
+     - assembly-graph topology (``gfa``),
+     - coverage uniformity (consumed from Module 04 output).
+   Agreement across orthogonal signals is far stronger evidence than any
+   single tool's score.
+
+3. **Calibration comes later.** This module (v0, PR1) *measures and
+   reports* the raw signals and a simple agreement count. The calibrated
+   rescue-confidence score and fragment reconciliation are introduced in
+   subsequent PRs; keeping measurement and scoring separate makes each
+   signal independently testable and the final score auditable.
+
+References
+----------
+Garneau et al. 2017 (Sci Rep 7:8292) — PhageTerm: read-based detection of
+  phage termini and packaging mechanism.
+Mallawaarachchi et al. 2023 (Bioinformatics 39:btad586) — Phables: viral
+  genome resolution from assembly graphs (requires Gurobi).
+Nayfach et al. 2021 (Nat Biotechnol 39:578) — CheckV: terminal direct
+  repeats as a completeness/circularity signal.
+Roux et al. 2019 (Nat Biotechnol 37:29) — MIUViG minimum-information
+  standards for uncultivated virus genomes.
+"""
+
+from __future__ import annotations
+
+from phageflow.rescue.gfa import (
+    GfaSegment,
+    circular_segments,
+    match_contig_to_segment,
+    parse_gfa,
+)
+from phageflow.rescue.signals import (
+    RescueSignal,
+    compute_rescue_signals,
+    write_signals_tsv,
+)
+from phageflow.rescue.skew import gc_skew
+from phageflow.rescue.termini import terminal_repeat
+
+__all__ = [
+    "GfaSegment",
+    "RescueSignal",
+    "circular_segments",
+    "compute_rescue_signals",
+    "gc_skew",
+    "match_contig_to_segment",
+    "parse_gfa",
+    "terminal_repeat",
+    "write_signals_tsv",
+]
