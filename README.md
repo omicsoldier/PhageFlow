@@ -25,7 +25,7 @@
 | 02 | Host removal | `host-removal` | bwa-mem2 / Kraken2 |
 | 03 | Assembly | `assembly` | SPAdes · MEGAHIT · cd-hit-est |
 | 04 | Coverage profiling | `coverage` | CoverM |
-| 05 | Viral identification | `viral-id` | geNomad (+ VirSorter2 consensus, opt.) |
+| 05 | Viral identification | `viral-id` | geNomad |
 | 06 | Quality & selection | `quality` | CheckV |
 | 07 | Annotation | `annotate` | Pharokka (PHROGs) |
 | 08 | Resistance & biosafety | `resistance` | CARD · VFDB · PHROG (ACR/defense/TA) |
@@ -528,7 +528,7 @@ Per-contig coverage metrics before viral identification. Diagnostic only — no 
 
 ### Module 05: Viral Identification
 
-**Command**: `phageflow viral-id` | **Tools**: geNomad (+ VirSorter2, optional)
+**Command**: `phageflow viral-id` | **Tools**: geNomad
 
 #### Score thresholds
 
@@ -551,33 +551,22 @@ Rescue threshold reduced to 3 kb (from 10 kb) to capture complete Microviridae
 | `disable_find_proviruses` | true | Post-host-removal contigs: provirus detection → false positives |
 | `min_score` | 0.7 | ~97% precision (Camargo et al. 2023, Suppl Fig 2) |
 
-#### Consensus with VirSorter2 (optional)
+#### Confidence tier
 
-geNomad defines the viral set. When `virsorter2.enabled: true` and the `virsorter`
-tool + database are available, each call is cross-checked against **VirSorter2**
-(Guo et al. 2021, *Microbiome* 9:37) — an independent random-forest classifier —
-and tagged with a `viral_confidence`:
+geNomad is the sole viral identifier. Each call carries a `viral_confidence`
+derived from its geNomad score tier:
 
 | Confidence | Condition |
 |------------|-----------|
-| **high** | geNomad main-tier **and** VirSorter2 agree |
-| **medium** | geNomad main-tier alone, **or** geNomad rescued + VirSorter2 agree |
-| **low** | geNomad rescued-tier with no VirSorter2 support |
-| genomad_only | VirSorter2 not run (no consensus available) |
+| **high** | geNomad main-tier (score ≥ `min_score`) |
+| **medium** | geNomad rescued-tier (borderline) |
 
-Agreement between orthogonal algorithmic families is the standard way to cut the
-false positives that dominate viral identification. VirSorter2 is a **confirming
-vote only** — it never adds or removes contigs from the set, so the step is fully
-optional and auto-skipped when absent. The `viral_confidence`, `vs2_called`,
-`vs2_score` and `vs2_group` columns are added to `{sample}_metadata.tsv`, and the
-run summary reports the per-tier counts plus `n_vs2_only` (contigs VirSorter2
-called that geNomad did not). Enable with:
-
-```yaml
-virsorter2:
-  enabled: true
-  db: databases/virsorter2_db   # virsorter setup -d <db> -j 4
-```
+The `viral_confidence` column is written to `{sample}_metadata.tsv`, and the run
+summary reports the per-tier counts (`n_conf_high`, `n_conf_medium`). geNomad
+(Camargo et al. 2023) is the current field standard; VirSorter2 was removed as a
+consensus vote because it requires a dedicated conda environment and does not
+improve genome *recovery* (the pipeline's objective) — it only re-confirms
+identification.
 
 ---
 
@@ -939,19 +928,6 @@ free of AMR/virulence, and a complete, placeable genome.
 | `disable_find_proviruses` | true | Skip provirus detection on post-host-removal contigs |
 | `min_virus_hallmarks` | 0 | Primary filter is score + rescue_length |
 
-### Orthogonal consensus (`virsorter2:`)
-
-Optional cross-check of geNomad calls against VirSorter2 to assign a per-contig
-`viral_confidence` (see Module 05). Off by default; stock installs are
-unaffected. Needs the `virsorter` tool **and** a database to activate.
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `enabled` | false | Turn the consensus on (also requires tool + `db`) |
-| `db` | — | VirSorter2 database directory (`virsorter setup -d <db> -j 4`) |
-| `min_score` | 0.5 | VirSorter2 `--min-score` |
-| `groups` | dsDNAphage,ssDNA | VirSorter2 `--include-groups` |
-
 ### Quality Assessment (`checkv:`)
 
 | Parameter | Default | Description |
@@ -1250,7 +1226,7 @@ are **auto-skipped with a warning** when absent, never aborting the pipeline.
 | 02 Host removal | bwa-mem2 **or** Kraken2 | — |
 | 03 Assembly | MEGAHIT, cd-hit-est | SPAdes (second assembler) |
 | 04 Coverage | CoverM | — |
-| 05 Viral ID | geNomad | VirSorter2 (consensus) |
+| 05 Viral ID | geNomad | — |
 | 06 Quality | CheckV | blastn, minimap2 (coverage validation) |
 | 07 Annotation | Pharokka | — |
 | 08 Resistance | — (parses Module 07) | — |
@@ -1265,10 +1241,10 @@ are **auto-skipped with a warning** when absent, never aborting the pipeline.
 
 - **Therapeutic scorecard is decision support only** — lysogeny and host range
   must be confirmed experimentally before any therapeutic use.
-- **VirSorter2 is a confirming vote**, never a source: contigs VS2 calls but
-  geNomad does not are reported (`n_vs2_only`) but **not** added to the viral
-  set (they carry no geNomad metadata). geNomad proviruses are matched to their
-  parent contig's VS2 score.
+- **geNomad is the sole viral identifier.** VirSorter2 was removed (it needs a
+  dedicated conda environment and only re-confirms identification without
+  improving genome recovery). `viral_confidence` is now derived from the geNomad
+  score tier (main → high, rescued → medium).
 - **Module 13 similarity** is a VIRIDIC-style re-implementation (aligned
   identity via blastn) for *within-sample* redundancy/cocktail reasoning — it is
   not a substitute for ICTV placement (use Module 10, taxmyPHAGE).
@@ -1301,7 +1277,7 @@ Planned, not yet implemented — each awaits explicit go-ahead:
 - [ ] **Multi-evidence consensus layer ("Nivel A")** — a run-level synthesis that
   combines viral_confidence, quality tier, lifestyle and taxonomy into a single
   ranked candidate table.
-- [ ] **`download-databases` wiring** for the optional DBs (VirSorter2, dbAPIS,
+- [ ] **`download-databases` wiring** for the optional DBs (dbAPIS,
   PhageRBPdetect HMMs) so they install in one command.
 
 ---
