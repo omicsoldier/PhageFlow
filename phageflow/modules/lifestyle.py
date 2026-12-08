@@ -20,7 +20,7 @@ Evidence sources (dual-evidence, mirroring resistance.py)
    github.com/nbrg-ppcu/PhaStyle (CC BY-NC-ND 4.0 — academic use).
 2. Integrase evidence — an integrase / recombinase / excisionase, or a PHROG
    "integration and excision" category, among the Module 07 annotations
-   (Pharokka and, when present, Phold structural annotations) is a direct,
+   (Pharokka PHROG annotations) is a direct,
    mechanistic marker of lysogeny and is combined as supporting evidence.
 
 Consensus
@@ -70,7 +70,7 @@ _PROKBERT_HINT = "pip install --no-deps prokbert==0.0.48"
 _ACCELERATE_HINT = "pip install 'accelerate>=0.26.0'"
 
 # Annotation keywords that mechanistically indicate lysogeny. Matched
-# case-insensitively against the Pharokka / Phold per-CDS annotation text.
+# case-insensitively against the Pharokka per-CDS annotation text.
 # "integration and excision" is the PHROG functional category that groups
 # integrases, excisionases and site-specific recombinases. A bare "recombinase"
 # is deliberately NOT used: homologous-recombination enzymes such as T4's
@@ -155,7 +155,7 @@ def run(
         elif phastyle["status"] == "error":
             active_warnings.append(f"PhaStyle failed — see {log_f}")
 
-    # ── 2. Integrase evidence (Pharokka + Phold) ─────────────────────────────
+    # ── 2. Integrase evidence (Pharokka) ─────────────────────────────────────
     integrase = _integrase_evidence(cfg, sample_id, candidate_id)
     if not integrase["annotation_found"]:
         active_warnings.append(
@@ -320,7 +320,7 @@ def _parse_phastyle(pred_tsv: Path) -> dict:
     return {"call": _CALL_TEMPERATE, "prob": f"{mean_tem:.4f}", "status": "ok"}
 
 
-# ── Integrase evidence (Pharokka + Phold) ───────────────────────────────────────
+# ── Integrase evidence (Pharokka) ───────────────────────────────────────────────
 
 def _annotation_tables(cfg, sample_id: str, candidate_id: str) -> list[tuple[str, Path]]:
     """Return the existing per-CDS annotation tables for *candidate_id*."""
@@ -334,19 +334,11 @@ def _annotation_tables(cfg, sample_id: str, candidate_id: str) -> list[tuple[str
     merged = ann_dir / "pharokka" / f"{candidate_id}_cds_final_merged_output.tsv"
     if merged.exists():
         tables.append(("pharokka", merged))
-
-    phold_dir = ann_dir / "phold"
-    phold = phold_dir / f"{candidate_id}_per_cds_predictions.tsv"
-    if not phold.exists() and phold_dir.exists():
-        found = sorted(phold_dir.glob("*per_cds*predictions*.tsv"))
-        phold = found[0] if found else phold
-    if phold.exists():
-        tables.append(("phold", phold))
     return tables
 
 
 def _integrase_evidence(cfg, sample_id: str, candidate_id: str) -> dict:
-    """Scan Pharokka and Phold per-CDS annotations for lysogeny functions."""
+    """Scan Pharokka per-CDS annotations for lysogeny functions."""
     tables = _annotation_tables(cfg, sample_id, candidate_id)
     hits: list[str] = []
     for source, path in tables:

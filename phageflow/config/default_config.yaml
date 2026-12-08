@@ -19,7 +19,6 @@ databases:
   checkv:   databases/checkv_db/checkv-db-v1.5
   pharokka: databases/pharokka_db
   genomad:  databases/genomad_db
-  phold:    databases/phold_db
   kraken2:  databases/k2_db
 
 envs:
@@ -120,13 +119,9 @@ checkv:
   max_genome_copies: 1.5
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 07 — Annotation (Pharokka → Phold)
+# Module 07 — Annotation (Pharokka)
 # ─────────────────────────────────────────────────────────────────────────────
 annotate:
-  phold_gpu: true
-  phold_finetune: true
-  phold_batch_size: 1
-  phold_sensitivity: 9.5
   genetic_code: 11
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -168,7 +163,7 @@ counterdefense:
 # ─────────────────────────────────────────────────────────────────────────────
 rbp:
   enabled: true           # classify annotated proteins into RBPs + depolymerases
-                          # (reuses Phold/Pharokka annotations; no new heavy dep)
+                          # (reuses Pharokka PHROG annotations; no new heavy dep)
   hmm_db:                 # optional PhageRBPdetect-style HMM profiles (hmmsearch)
                           # (Boeckaerts et al. 2022). Adds profile RBP evidence.
   evalue: 1.0e-5          # hmmsearch reporting E-value threshold (HMM step only)

@@ -92,7 +92,6 @@ def _bundle_one(cfg, sample_id, candidate_id, genome, dest, row, *, copy, force)
     """Populate one candidate's bundle directory; return the relative paths put in."""
     ann_dir = cfg.results(_ANNOTATION) / sample_id / candidate_id
     pharokka = ann_dir / "pharokka"
-    phold = ann_dir / "phold"
     plots = ann_dir / "plots"
 
     mkdirs(dest, dest / "sequence", dest / "annotation", dest / "plots", dest / "reports")
@@ -102,19 +101,13 @@ def _bundle_one(cfg, sample_id, candidate_id, genome, dest, row, *, copy, force)
     _place(Path(genome), dest / "sequence" / f"{candidate_id}.fasta",
            placed, copy=copy, force=force)
 
-    # annotation: prefer Phold's GBK (canonical), fall back to Pharokka's
-    for src in (phold / f"{candidate_id}.gbk", pharokka / f"{candidate_id}.gbk"):
-        if src.exists():
-            _place(src, dest / "annotation" / f"{candidate_id}.gbk",
-                   placed, copy=copy, force=force)
-            break
+    # annotation: Pharokka GBK is the canonical annotation output
+    _place(pharokka / f"{candidate_id}.gbk",
+           dest / "annotation" / f"{candidate_id}.gbk", placed, copy=copy, force=force)
     _place(pharokka / f"{candidate_id}.gff",
            dest / "annotation" / f"{candidate_id}.gff", placed, copy=copy, force=force)
     _place(pharokka / f"{candidate_id}_cds_final_merged_output.tsv",
            dest / "annotation" / f"{candidate_id}_cds_final_merged_output.tsv",
-           placed, copy=copy, force=force)
-    _place(phold / f"{candidate_id}_per_cds_predictions.tsv",
-           dest / "annotation" / f"{candidate_id}_per_cds_predictions.tsv",
            placed, copy=copy, force=force)
     proteins = find_annotation_proteins(ann_dir, candidate_id)
     if proteins:

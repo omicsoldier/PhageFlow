@@ -5,6 +5,27 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Removed
+- **Phold removed from the entire pipeline — Module 07 is now Pharokka-only.**
+  Phold's ProstT5 3Di-token inference step segfaults (SIGSEGV) on the current
+  bleeding-edge PyTorch/transformers stack (torch 2.12 / transformers 4.57) on
+  **both CPU and GPU**, with and without `--finetune`, so Tier 2 contributed
+  nothing but crashes. The **Pharokka GBK is now the canonical annotation
+  output** consumed by Modules 08/09/11/12, and the single-contig circular plot
+  is produced by **`pharokka_plotter.py`** (pyCirclize, PNG) instead of
+  `phold plot`; multi-contig plotting (pyGenomeViz) is unchanged. Removed the
+  Phold run step, Foldseek-safe contig aliasing, the Tier-2 delta/confidence
+  logic, the `phold` database, the `annotate.phold_*` config options, the
+  `--phold` download flag and the Phold tool/package provenance entries.
+- **Module 08 ACR / defense / toxin-antitoxin are now PHROG-keyword
+  approximations** (previously Phold Foldseek structural sub-databases): they are
+  derived from Pharokka's PHROG host-takeover category and product keywords and
+  reported at LOW confidence. AMR (CARD) and virulence (VFDB) are unaffected
+  (Pharokka sequence search) and the biosafety flag is unchanged. This is a
+  deliberate sensitivity trade-off to avoid a dedicated environment; the
+  dedicated-tool references (AcrFinder, DefenseFinder, NetFlax) are noted in the
+  README.
+
 ### Fixed
 - **Pharokka aborted (0 CDS) on genome fragments because `--dnaapler` failed**:
   in single-contig mode Module 07 passed `--dnaapler`, which runs

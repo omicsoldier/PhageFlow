@@ -300,14 +300,12 @@ def find_annotation_proteins(ann_dir: Path, candidate_id: str) -> Optional[Path]
     Pharokka genome mode names its amino-acid FASTA after the gene caller
     (``phanotate.faa`` for a single contig, ``prodigal-gv.faa`` in meta mode,
     ``prodigal.faa`` with ``-g prodigal``) — never ``<prefix>.faa``, which only
-    ``pharokka_proteins.py`` writes. Phold's ``<prefix>_aa.fasta`` carries the
-    same locus tags and is used as a fallback.
+    ``pharokka_proteins.py`` writes.
     """
     ann_dir = Path(ann_dir)
     pk = ann_dir / "pharokka"
     for p in (pk / "phanotate.faa", pk / "prodigal-gv.faa", pk / "prodigal.faa",
-              pk / f"{candidate_id}.faa",
-              ann_dir / "phold" / f"{candidate_id}_aa.fasta"):
+              pk / f"{candidate_id}.faa"):
         if p.exists() and p.stat().st_size > 0:
             return p
     return None

@@ -1,8 +1,8 @@
 """PhageFlow Module 08 — Resistance, virulence and defense element screening.
 
-Goal: parse outputs from Pharokka (sequence-based) and Phold (structure-based)
-to identify AMR genes, virulence factors, anti-CRISPR proteins, defense systems,
-and toxin-antitoxin systems in annotation-ready phage genomes.
+Goal: parse Pharokka (sequence-based) outputs to identify AMR genes, virulence
+factors, anti-CRISPR proteins, defense systems, and toxin-antitoxin systems in
+annotation-ready phage genomes.
 
 No additional tools are required — all data is parsed from existing annotation
 outputs produced by Module 07 (annotate.py).
@@ -10,30 +10,26 @@ outputs produced by Module 07 (annotate.py).
 Data sources
 ------------
 Pharokka (sequence-based, MMseqs2):
-  _cds_final_merged_output.tsv  : per-CDS CARD and VFDB hits
+  _cds_final_merged_output.tsv  : per-CDS CARD and VFDB hits + PHROG category
     CARD columns : CARD_hit, CARD_alnScore, CARD_seqIdentity, CARD_eVal,
                    ARO_Accession, CARD_short_name, AMR_Gene_Family,
                    Drug_Class, Resistance_Mechanism
     VFDB columns : vfdb_hit, vfdb_alnScore, vfdb_seqIdentity, vfdb_eVal,
                    vfdb_short_name, vfdb_description, vfdb_species
+    PHROG columns: phrog, annot, category  (functional classification)
 
-Phold (structure-based, Foldseek):
-  sub_db_tophits/card_cds_predictions.tsv         : AMR (structural)
-  sub_db_tophits/vfdb_cds_predictions.tsv         : virulence (structural)
-  sub_db_tophits/acr_cds_predictions.tsv          : anti-CRISPR proteins
-  sub_db_tophits/defensefinder_cds_predictions.tsv: defense systems
-  sub_db_tophits/netflax_cds_predictions.tsv      : toxin-antitoxin systems
-
-Dual-evidence approach
-----------------------
-A finding is reported at two confidence levels:
-  HIGH   : detected by BOTH Pharokka (sequence) AND Phold (structure)
-  MEDIUM : detected by Pharokka sequence search only
-  LOW    : detected by Phold structure search only (below sequence threshold)
-
-This mirrors the annotation tier logic from annotate.py and reduces both
-false positives (structural hits without sequence support) and false negatives
-(divergent sequences missed by MMseqs2 but detected via 3Di structure).
+Anti-CRISPR / defense / toxin-antitoxin (PHROG-based)
+-----------------------------------------------------
+These three signals come from Pharokka's PHROG functional annotation rather
+than a dedicated structural search. Anti-CRISPR and anti-defense proteins fall
+under the PHROG "moron, auxiliary metabolic gene and host takeover" category
+(Terzian et al. 2021, Nucleic Acids Res 49:D92); candidate CDS are identified
+by that category plus keyword matching on the product text. Sensitivity is
+lower than a dedicated structural search (Foldseek/DefenseFinder/NetFlax), so
+these hits are reported at LOW confidence and clearly labelled "PHROG keyword".
+The dedicated tools (AcrFinder — Yi et al. 2020 NAR; DefenseFinder — Tesson
+et al. 2022 Nat Commun; NetFlax — Ernits et al. 2023 PNAS) each require a
+dedicated environment and are intentionally not used here.
 
 AMR in phages
 -------------
@@ -50,16 +46,17 @@ hosts. They are relevant for phage therapy (phage resistance to host immunity)
 and for understanding phage-host dynamics.
 Bondy-Denomy et al. 2013 (Nature 493:429); Pawluk et al. 2016 (Cell 167:1829).
 
-Defense systems
----------------
-DefenseFinder detects >150 prokaryotic anti-phage defense systems.
-Reported here as context for phage-host interaction interpretation.
-Abby et al. 2022 (Nucleic Acids Res 50:W245).
+Defense / anti-defense systems
+------------------------------
+Anti-defense and host-takeover proteins are reported as context for phage-host
+interaction interpretation, identified from the PHROG host-takeover category
+and product keywords (anti-restriction, abortive infection, etc.).
 
-Toxin-antitoxin (NetFlax)
---------------------------
-TA systems in phage genomes can contribute to addiction modules and
-host manipulation. NetFlax detects phage TA systems via structural homology.
+Toxin-antitoxin
+---------------
+TA systems in phage genomes can contribute to addiction modules and host
+manipulation. Identified here by PHROG product keywords (toxin / antitoxin /
+addiction module) at LOW confidence.
 """
 
 from __future__ import annotations
@@ -83,17 +80,25 @@ from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
 STEP = "08_resistance"
 
 # Confidence thresholds for reporting
-_EVALUE_THRESH    = 1e-5   # sequence-based (Pharokka)
-_STRUCT_EVALUE    = 1e-3   # structure-based (Phold) — more permissive
-_FIDENT_THRESH    = 0.30   # minimum fraction identity for structure hits
-_QCOV_THRESH      = 0.40   # minimum query coverage for structure hits
+_EVALUE_THRESH    = 1e-5   # sequence-based (Pharokka CARD/VFDB)
 
-# ACR-specific thresholds — more permissive than general structure thresholds.
-# Anti-CRISPR proteins are among the most sequence-divergent phage proteins;
-# structural homology at low sequence identity is still meaningful.
-# Pawluk et al. 2016 (Cell 167:1829); Stanley & Maxwell 2018 (Cell 175:1481).
-_ACR_FIDENT_THRESH = 0.20   # lower identity threshold for ACR detection
-_ACR_QCOV_THRESH   = 0.35   # lower coverage threshold for ACR detection
+# ── PHROG-based anti-CRISPR / defense / toxin-antitoxin keyword sets ──────────
+# These signals come from Pharokka's PHROG functional annotation (no dedicated
+# structural search). The host-takeover PHROG category collects anti-CRISPR and
+# anti-defense proteins (Terzian et al. 2021, Nucleic Acids Res 49:D92).
+_HOST_TAKEOVER_CAT = ("host takeover", "moron")   # PHROG category substrings
+_ACR_KEYWORDS = (
+    "anti-crispr", "anti crispr", "anticrispr", "anti_crispr",
+)
+_DEFENSE_KEYWORDS = (
+    "anti-restriction", "antirestriction", "anti-defense", "anti-defence",
+    "abortive infection", "abi ", "restriction-modification",
+    "dnd system", "brex", "retron", "thoeris",
+)
+_TA_KEYWORDS = (
+    "antitoxin", "anti-toxin", "toxin-antitoxin", "addiction module",
+    "toxin ", "toxin/", " toxin",
+)
 
 
 def run(
@@ -104,7 +109,7 @@ def run(
 ) -> Path:
     """Screen a single annotation-ready candidate for resistance and virulence.
 
-    Parses Pharokka and Phold outputs from Module 07.
+    Parses Pharokka outputs from Module 07.
     No external tools required.
 
     Parameters
@@ -136,7 +141,6 @@ def run(
         if (legacy / "pharokka").exists():
             ann_dir = legacy
     pharokka_dir = ann_dir / "pharokka"
-    phold_dir    = ann_dir / "phold"
 
     if not ann_dir.exists():
         log_warn(
@@ -159,28 +163,28 @@ def run(
         task = progress.add_task("Initializing...", total=5)
 
         # ── Step 1: AMR (CARD) ────────────────────────────────────────────────
-        progress.update(task, description="[1/5] AMR screening (CARD — seq + struct)")
-        amr_hits = _screen_amr(pharokka_dir, phold_dir, candidate_id)
+        progress.update(task, description="[1/5] AMR screening (CARD — Pharokka seq)")
+        amr_hits = _screen_amr(pharokka_dir, candidate_id)
         progress.advance(task)
 
         # ── Step 2: Virulence (VFDB) ──────────────────────────────────────────
-        progress.update(task, description="[2/5] Virulence factors (VFDB — seq + struct)")
-        vf_hits = _screen_virulence(pharokka_dir, phold_dir, candidate_id)
+        progress.update(task, description="[2/5] Virulence factors (VFDB — Pharokka seq)")
+        vf_hits = _screen_virulence(pharokka_dir, candidate_id)
         progress.advance(task)
 
         # ── Step 3: Anti-CRISPR ───────────────────────────────────────────────
-        progress.update(task, description="[3/5] Anti-CRISPR proteins (Phold ACR)")
-        acr_hits = _screen_acr(phold_dir)
+        progress.update(task, description="[3/5] Anti-CRISPR proteins (PHROG keyword)")
+        acr_hits = _screen_acr(pharokka_dir, candidate_id)
         progress.advance(task)
 
         # ── Step 4: Defense systems ───────────────────────────────────────────
-        progress.update(task, description="[4/5] Defense systems (DefenseFinder)")
-        defense_hits = _screen_defense(phold_dir)
+        progress.update(task, description="[4/5] Defense / anti-defense (PHROG keyword)")
+        defense_hits = _screen_defense(pharokka_dir, candidate_id)
         progress.advance(task)
 
         # ── Step 5: Toxin-antitoxin ───────────────────────────────────────────
-        progress.update(task, description="[5/5] Toxin-antitoxin systems (NetFlax)")
-        ta_hits = _screen_netflax(phold_dir)
+        progress.update(task, description="[5/5] Toxin-antitoxin systems (PHROG keyword)")
+        ta_hits = _screen_netflax(pharokka_dir, candidate_id)
         progress.advance(task)
 
     # ── Log findings ──────────────────────────────────────────────────────────
@@ -228,10 +232,10 @@ def run(
 
 # ── AMR screening ─────────────────────────────────────────────────────────────
 
-def _screen_amr(pharokka_dir: Path, phold_dir: Path, candidate_id: str) -> list[dict]:
-    """Parse CARD hits from Pharokka (sequence) and Phold (structure).
+def _screen_amr(pharokka_dir: Path, candidate_id: str) -> list[dict]:
+    """Parse CARD hits from Pharokka (sequence-based MMseqs2).
 
-    Returns merged list with confidence level per hit.
+    Returns a list with one entry per CDS carrying a CARD hit.
     """
     hits: dict[str, dict] = {}
 
@@ -266,50 +270,13 @@ def _screen_amr(pharokka_dir: Path, phold_dir: Path, candidate_id: str) -> list[
                     "database":   "CARD",
                 }
 
-    # Phold structure-based CARD hits
-    phold_card = phold_dir / "sub_db_tophits" / "card_cds_predictions.tsv"
-    if phold_card.exists() and phold_card.stat().st_size > 0:
-        with open(phold_card, newline="") as f:
-            reader = csv.DictReader(f, delimiter="\t")
-            for row in reader:
-                cds_id = (row.get("cds_id") or "").strip()
-                hit    = (row.get("tophit_protein") or row.get("annotation") or "").strip()
-                if not hit:
-                    continue
-                try:
-                    evalue = float(row.get("evalue") or 1)
-                    fident = float(row.get("fident") or 0)
-                    qcov   = float(row.get("qCov") or 0)
-                except ValueError:
-                    continue
-                if evalue > _STRUCT_EVALUE or fident < _FIDENT_THRESH or qcov < _QCOV_THRESH:
-                    continue
-                if cds_id in hits:
-                    hits[cds_id]["confidence"] = "high"
-                    hits[cds_id]["source"]     = "pharokka_seq+phold_struct"
-                else:
-                    hits[cds_id] = {
-                        "cds_id":     cds_id,
-                        "hit":        hit,
-                        "short_name": hit,
-                        "aro":        "",
-                        "gene_family": "",
-                        "drug_class": "",
-                        "mechanism":  "",
-                        "evalue":     str(evalue),
-                        "pident":     f"{fident:.3f}",
-                        "source":     "phold_struct",
-                        "confidence": "low",
-                        "database":   "CARD",
-                    }
-
     return list(hits.values())
 
 
 # ── Virulence screening ───────────────────────────────────────────────────────
 
-def _screen_virulence(pharokka_dir: Path, phold_dir: Path, candidate_id: str) -> list[dict]:
-    """Parse VFDB hits from Pharokka (sequence) and Phold (structure)."""
+def _screen_virulence(pharokka_dir: Path, candidate_id: str) -> list[dict]:
+    """Parse VFDB hits from Pharokka (sequence-based MMseqs2)."""
     hits: dict[str, dict] = {}
 
     # Pharokka sequence-based VFDB hits
@@ -341,161 +308,108 @@ def _screen_virulence(pharokka_dir: Path, phold_dir: Path, candidate_id: str) ->
                     "database":    "VFDB",
                 }
 
-    # Phold structure-based VFDB hits
-    phold_vfdb = phold_dir / "sub_db_tophits" / "vfdb_cds_predictions.tsv"
-    if phold_vfdb.exists() and phold_vfdb.stat().st_size > 0:
-        with open(phold_vfdb, newline="") as f:
-            reader = csv.DictReader(f, delimiter="\t")
-            for row in reader:
-                cds_id = (row.get("cds_id") or "").strip()
-                hit    = (row.get("tophit_protein") or row.get("annotation") or "").strip()
-                if not hit:
-                    continue
-                try:
-                    evalue = float(row.get("evalue") or 1)
-                    fident = float(row.get("fident") or 0)
-                    qcov   = float(row.get("qCov") or 0)
-                except ValueError:
-                    continue
-                if evalue > _STRUCT_EVALUE or fident < _FIDENT_THRESH or qcov < _QCOV_THRESH:
-                    continue
-                if cds_id in hits:
-                    hits[cds_id]["confidence"] = "high"
-                    hits[cds_id]["source"]     = "pharokka_seq+phold_struct"
-                else:
-                    hits[cds_id] = {
-                        "cds_id":      cds_id,
-                        "hit":         hit,
-                        "short_name":  hit,
-                        "description": "",
-                        "species":     "",
-                        "evalue":      str(evalue),
-                        "pident":      f"{fident:.3f}",
-                        "source":      "phold_struct",
-                        "confidence":  "low",
-                        "database":    "VFDB",
-                    }
-
     return list(hits.values())
 
 
-# ── Anti-CRISPR screening ─────────────────────────────────────────────────────
+# ── PHROG-based helpers for ACR / defense / toxin-antitoxin ──────────────────
 
-def _screen_acr(phold_dir: Path) -> list[dict]:
-    """Parse anti-CRISPR hits from Phold ACR database.
-
-    Bondy-Denomy et al. 2013 (Nature 493:429).
-    Pawluk et al. 2016 (Cell 167:1829).
-    """
-    hits = []
-    tsv = phold_dir / "sub_db_tophits" / "acr_cds_predictions.tsv"
-    if not tsv.exists() or tsv.stat().st_size == 0:
-        return hits
-
-    with open(tsv, newline="") as f:
+def _iter_pharokka_cds(pharokka_dir: Path, candidate_id: str):
+    """Yield (locus, annot, annot_lower, category_lower, phrog) per CDS from the
+    Pharokka merged output table. Empty generator if the table is absent."""
+    merged = pharokka_dir / f"{candidate_id}_cds_final_merged_output.tsv"
+    if not merged.exists():
+        return
+    with open(merged, newline="") as f:
         reader = csv.DictReader(f, delimiter="\t")
         for row in reader:
-            cds_id = (row.get("cds_id") or "").strip()
-            acr_id = (row.get("anti_CRISPR_id") or "").strip()
-            if not cds_id or not acr_id:
-                continue
-            try:
-                evalue = float(row.get("evalue") or 1)
-                fident = float(row.get("fident") or 0)
-                qcov   = float(row.get("qCov") or 0)
-            except ValueError:
-                continue
-            if evalue > _STRUCT_EVALUE or fident < _ACR_FIDENT_THRESH or qcov < _ACR_QCOV_THRESH:
-                continue
-            hits.append({
-                "cds_id":     cds_id,
-                "acr_id":     acr_id,
-                "family":     (row.get("Family") or "").strip(),
-                "anti_type":  (row.get("Anti_type") or "").strip(),
-                "species":    (row.get("Species") or "").strip(),
-                "evalue":     str(evalue),
-                "pident":     f"{fident:.3f}",
-                "qcov":       f"{qcov:.3f}",
-                "confidence": (row.get("annotation_confidence") or "").strip(),
-                "pubmed":     (row.get("Pubmed") or "").strip(),
-                "database":   "ACR",
-            })
+            locus = (row.get("gene") or row.get("locus_tag") or "").strip()
+            annot = (row.get("annot") or row.get("product") or "").strip()
+            cat   = (row.get("category") or "").strip()
+            phrog = (row.get("phrog") or "").strip()
+            yield locus, annot, annot.lower(), cat.lower(), phrog
 
+
+def _screen_acr(pharokka_dir: Path, candidate_id: str) -> list[dict]:
+    """Identify candidate anti-CRISPR CDS from Pharokka PHROG annotation.
+
+    PHROG-keyword screen (LOW confidence): anti-CRISPR proteins fall under the
+    host-takeover PHROG category and are flagged by product keywords. This is a
+    sensitivity trade-off vs a dedicated structural search (AcrFinder — Yi et
+    al. 2020, NAR), which needs a dedicated environment.
+    """
+    hits = []
+    for locus, annot, annot_l, cat_l, phrog in _iter_pharokka_cds(pharokka_dir, candidate_id):
+        if not locus:
+            continue
+        if any(k in annot_l for k in _ACR_KEYWORDS):
+            hits.append({
+                "cds_id":     locus,
+                "acr_id":     "",
+                "hit":        annot,
+                "short_name": annot,
+                "family":     "",
+                "phrog":      phrog,
+                "category":   cat_l,
+                "confidence": "low",
+                "source":     "pharokka_phrog",
+                "database":   "PHROG keyword",
+            })
     return hits
 
 
-# ── Defense system screening ──────────────────────────────────────────────────
+def _screen_defense(pharokka_dir: Path, candidate_id: str) -> list[dict]:
+    """Identify candidate defense / anti-defense CDS from Pharokka PHROG annotation.
 
-def _screen_defense(phold_dir: Path) -> list[dict]:
-    """Parse defense system hits from Phold DefenseFinder database.
-
-    Abby et al. 2022 (Nucleic Acids Res 50:W245).
+    PHROG-keyword screen (LOW confidence): CDS in the host-takeover PHROG
+    category, or whose product matches anti-defense keywords. A dedicated
+    structural search (DefenseFinder — Tesson et al. 2022, Nat Commun) needs a
+    dedicated environment and is intentionally not used.
     """
     hits = []
-    tsv = phold_dir / "sub_db_tophits" / "defensefinder_cds_predictions.tsv"
-    if not tsv.exists() or tsv.stat().st_size == 0:
-        return hits
-
-    with open(tsv, newline="") as f:
-        reader = csv.DictReader(f, delimiter="\t")
-        for row in reader:
-            cds_id = (row.get("cds_id") or "").strip()
-            if not cds_id:
-                continue
-            try:
-                evalue = float(row.get("evalue") or 1)
-                fident = float(row.get("fident") or 0)
-                qcov   = float(row.get("qCov") or 0)
-            except ValueError:
-                continue
-            if evalue > _STRUCT_EVALUE or fident < _FIDENT_THRESH or qcov < _QCOV_THRESH:
-                continue
+    for locus, annot, annot_l, cat_l, phrog in _iter_pharokka_cds(pharokka_dir, candidate_id):
+        if not locus:
+            continue
+        # Exclude pure anti-CRISPR (reported separately) and toxin-antitoxin.
+        if any(k in annot_l for k in _ACR_KEYWORDS):
+            continue
+        kw_hit  = any(k in annot_l for k in _DEFENSE_KEYWORDS)
+        cat_hit = any(c in cat_l for c in _HOST_TAKEOVER_CAT)
+        if kw_hit or (cat_hit and annot_l not in ("", "hypothetical protein", "unknown function")):
             hits.append({
-                "cds_id":     cds_id,
-                "hit":        (row.get("tophit_protein") or row.get("product") or "").strip(),
-                "evalue":     str(evalue),
-                "pident":     f"{fident:.3f}",
-                "qcov":       f"{qcov:.3f}",
-                "confidence": (row.get("annotation_confidence") or "").strip(),
-                "database":   "DefenseFinder",
+                "cds_id":     locus,
+                "hit":        annot or "host-takeover (PHROG)",
+                "short_name": annot,
+                "phrog":      phrog,
+                "category":   cat_l,
+                "confidence": "low",
+                "source":     "pharokka_phrog",
+                "database":   "PHROG keyword",
             })
-
     return hits
 
 
-# ── Toxin-antitoxin screening ─────────────────────────────────────────────────
+def _screen_netflax(pharokka_dir: Path, candidate_id: str) -> list[dict]:
+    """Identify candidate toxin-antitoxin CDS from Pharokka PHROG annotation.
 
-def _screen_netflax(phold_dir: Path) -> list[dict]:
-    """Parse toxin-antitoxin hits from Phold NetFlax database."""
+    PHROG-keyword screen (LOW confidence): product matches toxin / antitoxin /
+    addiction-module keywords. A dedicated structural search (NetFlax — Ernits
+    et al. 2023, PNAS) needs a dedicated environment and is not used here.
+    """
     hits = []
-    tsv = phold_dir / "sub_db_tophits" / "netflax_cds_predictions.tsv"
-    if not tsv.exists() or tsv.stat().st_size == 0:
-        return hits
-
-    with open(tsv, newline="") as f:
-        reader = csv.DictReader(f, delimiter="\t")
-        for row in reader:
-            cds_id = (row.get("cds_id") or "").strip()
-            if not cds_id:
-                continue
-            try:
-                evalue = float(row.get("evalue") or 1)
-                fident = float(row.get("fident") or 0)
-                qcov   = float(row.get("qCov") or 0)
-            except ValueError:
-                continue
-            if evalue > _STRUCT_EVALUE or fident < _FIDENT_THRESH or qcov < _QCOV_THRESH:
-                continue
+    for locus, annot, annot_l, cat_l, phrog in _iter_pharokka_cds(pharokka_dir, candidate_id):
+        if not locus:
+            continue
+        if any(k in annot_l for k in _TA_KEYWORDS):
             hits.append({
-                "cds_id":     cds_id,
-                "hit":        (row.get("tophit_protein") or row.get("product") or "").strip(),
-                "evalue":     str(evalue),
-                "pident":     f"{fident:.3f}",
-                "qcov":       f"{qcov:.3f}",
-                "confidence": (row.get("annotation_confidence") or "").strip(),
-                "database":   "NetFlax",
+                "cds_id":     locus,
+                "hit":        annot,
+                "short_name": annot,
+                "phrog":      phrog,
+                "category":   cat_l,
+                "confidence": "low",
+                "source":     "pharokka_phrog",
+                "database":   "PHROG keyword",
             })
-
     return hits
 
 
@@ -563,18 +477,17 @@ def _write_detail_tsvs(
     _write_tsv(
         out_dir / f"{candidate_id}_acr.tsv",
         acr_hits,
-        ["cds_id", "acr_id", "family", "anti_type", "species",
-         "evalue", "pident", "qcov", "confidence", "pubmed", "database"],
+        ["cds_id", "hit", "phrog", "category", "confidence", "source", "database"],
     )
     _write_tsv(
         out_dir / f"{candidate_id}_defense.tsv",
         defense_hits,
-        ["cds_id", "hit", "evalue", "pident", "qcov", "confidence", "database"],
+        ["cds_id", "hit", "phrog", "category", "confidence", "source", "database"],
     )
     _write_tsv(
         out_dir / f"{candidate_id}_toxin_antitoxin.tsv",
         ta_hits,
-        ["cds_id", "hit", "evalue", "pident", "qcov", "confidence", "database"],
+        ["cds_id", "hit", "phrog", "category", "confidence", "source", "database"],
     )
 
 

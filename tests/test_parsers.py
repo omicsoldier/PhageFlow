@@ -378,18 +378,16 @@ def _ann_cfg(tmp_path: Path):
     return SimpleNamespace(results=lambda step: tmp_path / "results" / step)
 
 
-def test_lifestyle_integrase_from_phold_and_category(tmp_path: Path):
+def test_lifestyle_integrase_from_pharokka_category(tmp_path: Path):
     from phageflow.modules import lifestyle
     ann = tmp_path / "results" / "07_annotation" / "s1" / "c1"
     (ann / "pharokka").mkdir(parents=True)
-    (ann / "phold").mkdir()
     (ann / "pharokka" / "c1_cds_final_merged_output.tsv").write_text(
-        "gene\tannot\tcategory\ng1\thypothetical protein\tunknown function\n")
-    (ann / "phold" / "c1_per_cds_predictions.tsv").write_text(
-        "cds_id\tfunction\tproduct\ng1\tintegration and excision\ttyrosine integrase\n")
+        "gene\tannot\tcategory\n"
+        "g1\ttyrosine integrase\tintegration and excision\n")
     r = lifestyle._integrase_evidence(_ann_cfg(tmp_path), "s1", "c1")
     assert r["found"] and r["annotation_found"]
-    assert r["hits"] == ["integration and excision (phold)"]
+    assert r["hits"] == ["integration and excision (pharokka)"]
 
 
 def test_lifestyle_integrase_ignores_homologous_recombinases(tmp_path: Path):
@@ -730,12 +728,12 @@ def test_counterdefense_skips_without_tool(tmp_path: Path, monkeypatch):
 def test_rbp_classify_rbp_and_depolymerase():
     from phageflow.modules import rbp
     cds = [
-        {"locus": "C1", "product": "tail fiber protein", "source": "phold", "confidence": "high"},
-        {"locus": "C2", "product": "tailspike protein; pectin lyase domain", "source": "phold", "confidence": "high"},
-        {"locus": "C3", "product": "capsule depolymerase", "source": "phold", "confidence": "medium"},
-        {"locus": "C4", "product": "DNA polymerase", "source": "phold", "confidence": "high"},
-        {"locus": "C5", "product": "hydrolase", "source": "phold", "confidence": "low"},
-        {"locus": "C6", "product": "baseplate wedge subunit", "source": "phold", "confidence": "high"},
+        {"locus": "C1", "product": "tail fiber protein", "source": "pharokka", "confidence": ""},
+        {"locus": "C2", "product": "tailspike protein; pectin lyase domain", "source": "pharokka", "confidence": ""},
+        {"locus": "C3", "product": "capsule depolymerase", "source": "pharokka", "confidence": ""},
+        {"locus": "C4", "product": "DNA polymerase", "source": "pharokka", "confidence": ""},
+        {"locus": "C5", "product": "hydrolase", "source": "pharokka", "confidence": ""},
+        {"locus": "C6", "product": "baseplate wedge subunit", "source": "pharokka", "confidence": ""},
     ]
     hits = rbp._classify(cds)
     by = {h["locus"]: h["classes"] for h in hits}
@@ -763,17 +761,14 @@ def test_rbp_summarise_counts():
     assert row["has_depolymerase"] == "YES"
 
 
-def test_rbp_load_cds_prefers_phold(tmp_path: Path):
+def test_rbp_load_cds_from_pharokka(tmp_path: Path):
     from phageflow.modules import rbp
     ann = tmp_path / "ann"
-    (ann / "phold").mkdir(parents=True)
     (ann / "pharokka").mkdir(parents=True)
-    (ann / "phold" / "cand_per_cds_predictions.tsv").write_text(
-        "cds_id\tproduct\tannotation_confidence\nC1\ttail fiber protein\thigh\n")
     (ann / "pharokka" / "cand_cds_final_merged_output.tsv").write_text(
         "gene\tannot\nCX\ttail spike\n")
     loaded = rbp._load_cds(ann, "cand")
-    assert [c["locus"] for c in loaded] == ["C1"] and loaded[0]["source"] == "phold"
+    assert [c["locus"] for c in loaded] == ["CX"] and loaded[0]["source"] == "pharokka"
 
 
 def test_rbp_skips_without_annotation(tmp_path: Path):
@@ -885,64 +880,10 @@ def test_compare_skips_with_one_candidate(tmp_path: Path):
     assert len(rows) == 1 and rows[0]["representative"] == "YES"
 
 
-def test_count_noncds_gbk_single_pass(tmp_path: Path):
-    # Indented feature lines are counted by first token; CDS and the sequence
-    # body are ignored, and 'tmRNA' must not be miscounted as 'tRNA'.
-    from phageflow.modules import annotate
-    gbk = tmp_path / "x.gbk"
-    gbk.write_text(
-        "LOCUS       x   50 bp\n"
-        "FEATURES             Location/Qualifiers\n"
-        "     source          1..50\n"
-        "     CDS             1..30\n"
-        "     tRNA            31..40\n"
-        "     tRNA            41..45\n"
-        "     tmRNA           46..50\n"
-        "     repeat_region   1..10\n"
-        "ORIGIN\n"
-        "        1 tRNA repeat_region acgt\n"   # sequence body: not indented-feature
-        "//\n"
-    )
-    counts = annotate._count_noncds_gbk(gbk)
-    assert counts == {"tRNA": 2, "tmRNA": 1, "repeat_region": 1, "misc_feature": 0}
-    assert annotate._count_noncds_gbk(tmp_path / "missing.gbk") == {}
-
-
-def test_run_phold_falls_back_to_pharokka_gbk_on_failure(tmp_path: Path, monkeypatch):
-    # When phold fails (e.g. GPU unavailable), annotation must degrade to the
-    # Pharokka GBK instead of crashing. Regression for an UnboundLocalError in
-    # the exception handler and for a missing generic-failure fallback.
-    import subprocess
-    from phageflow.modules import annotate
-    from phageflow.utils.config import Config
-
-    cfg = Config()
-    cfg.annotate.phold_gpu = False  # single CPU run, no GPU-retry branch
-
-    input_gbk = tmp_path / "pharokka" / "cand.gbk"
-    input_gbk.parent.mkdir(parents=True)
-    input_gbk.write_text("LOCUS       cand   10 bp\n//\n")
-    phold_dir = tmp_path / "phold"
-    gbk_out   = tmp_path / "phold" / "cand.gbk"
-    rpt_dir   = tmp_path / "rpt"; rpt_dir.mkdir()
-
-    def _boom(*a, **k):
-        raise subprocess.CalledProcessError(1, ["phold"])
-    monkeypatch.setattr(annotate, "run_silent", _boom)
-
-    # Must not raise, and must copy the Pharokka GBK to the Phold output path.
-    annotate._run_phold(cfg, "cand", input_gbk, phold_dir, gbk_out, rpt_dir, force=False)
-    assert gbk_out.exists()
-    assert gbk_out.read_text() == input_gbk.read_text()
-
-
 def test_pharokka_locustag_equals_contig_id(tmp_path: Path, monkeypatch):
-    # Regression: --locustag MUST equal the contig id (candidate_id), not an
-    # uppercased/stripped/8-char-truncated form. A divergent locustag (e.g.
-    # "uce01_001" → "UCE0100") makes Phold's internal 3Di/foldseek path mangle
-    # the contig name ("uce01_001" → "e01_001") and crash topfunction. Keeping
-    # locustag == candidate_id yields the canonical "{contig}:{contig}_CDS_n"
-    # convention Phold expects.
+    # Regression: --locustag MUST equal the contig id (candidate_id) so CDS ids
+    # follow the canonical "{contig}_CDS_NNNN" convention and stay consistent
+    # with the contig record.id across downstream modules (08/09/11/12).
     from phageflow.modules import annotate
     from phageflow.utils.config import Config
 
@@ -964,77 +905,8 @@ def test_pharokka_locustag_equals_contig_id(tmp_path: Path, monkeypatch):
     assert "--locustag" in cmd
     locustag = cmd[cmd.index("--locustag") + 1]
     assert locustag == "uce01_001", (
-        f"locustag {locustag!r} diverges from contig id — Phold will truncate "
-        f"the contig name"
+        f"locustag {locustag!r} diverges from contig id"
     )
-
-
-def test_contig_alias_map_is_foldseek_safe():
-    from phageflow.modules import annotate
-    import re
-    m = annotate._contig_alias_map(["uce01_001", "uisek02_003", "uce01_001"])
-    # aliases are unique per distinct real id and purely pfctg + lowercase
-    # letters (no digits, no separators) so Foldseek cannot read them as an
-    # accession-like id and truncate the query.
-    for real, alias in m.items():
-        assert re.fullmatch(r"pfctg[a-z]+", alias), f"unsafe alias {alias!r}"
-    assert len(set(m.values())) == len(m)
-
-
-def test_run_phold_aliases_contig_and_restores_real_id(tmp_path: Path, monkeypatch):
-    # Regression for the Foldseek contig-name truncation (uce01_001 -> e01_001).
-    # _run_phold must (1) feed Phold a GBK whose contig id is a Foldseek-safe
-    # alias, and (2) restore the real contig id in every Phold output file, so
-    # downstream modules never see the alias.
-    from phageflow.modules import annotate
-    from phageflow.utils.config import Config
-    from Bio.Seq import Seq
-    from Bio.SeqRecord import SeqRecord
-    from Bio.SeqFeature import SeqFeature, FeatureLocation
-    from Bio import SeqIO
-
-    cfg = Config()
-    cfg.annotate.phold_gpu = False  # no GPU path in the test
-
-    cdir = tmp_path / "uce01_001"; cdir.mkdir()
-    phold_dir = cdir / "phold"; phold_dir.mkdir()
-    rpt_dir   = tmp_path / "rpt"; rpt_dir.mkdir()
-    input_gbk = cdir / "pharokka.gbk"
-    gbk_out   = phold_dir / "uce01_001.gbk"
-
-    rec = SeqRecord(Seq("ATG" * 40), id="uce01_001", name="uce01_001",
-                    annotations={"molecule_type": "DNA", "topology": "linear"})
-    rec.features = [SeqFeature(FeatureLocation(0, 90), type="CDS",
-                    qualifiers={"locus_tag": ["uce01_001_CDS_0001"]})]
-    SeqIO.write([rec], str(input_gbk), "genbank")
-
-    def _fake_phold(cmd, **kw):
-        # Simulate Phold: discover the aliased input it was given and write
-        # outputs that carry the ALIAS as the contig id (as real Phold would).
-        inp  = Path(cmd[cmd.index("-i") + 1])
-        outd = Path(cmd[cmd.index("-o") + 1])
-        pref = cmd[cmd.index("-p") + 1]
-        alias = list(SeqIO.parse(str(inp), "genbank"))[0].id
-        assert alias.startswith("pfctg") and alias.isalpha(), (
-            f"Phold was handed an unsafe contig id {alias!r}"
-        )
-        outd.mkdir(parents=True, exist_ok=True)
-        (outd / f"{pref}.gbk").write_text(f"LOCUS       {alias}   120 bp\n//\n")
-        (outd / f"{pref}_per_cds_predictions.tsv").write_text(
-            "contig_id\tcds_id\tproduct\n"
-            f"{alias}\tuce01_001_CDS_0001\ttail protein\n"
-        )
-
-    monkeypatch.setattr(annotate, "run_silent", _fake_phold)
-
-    annotate._run_phold(cfg, "uce01_001", input_gbk, phold_dir, gbk_out,
-                        rpt_dir, force=False)
-
-    # The real contig id must be restored in every Phold output.
-    gbk_txt = (phold_dir / "uce01_001.gbk").read_text()
-    tsv_txt = (phold_dir / "uce01_001_per_cds_predictions.tsv").read_text()
-    assert "uce01_001" in gbk_txt and "pfctg" not in gbk_txt
-    assert "uce01_001" in tsv_txt and "pfctg" not in tsv_txt
 
 
 # ── Module 07 protein FASTA resolution (tools.find_annotation_proteins) ────────
@@ -1057,14 +929,6 @@ def test_find_annotation_proteins_meta_mode(tmp_path: Path):
     pk.mkdir(parents=True)
     (pk / "prodigal-gv.faa").write_text(">uce01_001_CDS_0001\nMAAA\n")
     assert find_annotation_proteins(ann, "uce01_001") == pk / "prodigal-gv.faa"
-
-
-def test_find_annotation_proteins_phold_fallback(tmp_path: Path):
-    from phageflow.utils.tools import find_annotation_proteins
-    ann = tmp_path / "uce01_001"
-    (ann / "phold").mkdir(parents=True)
-    (ann / "phold" / "uce01_001_aa.fasta").write_text(">x\nMAAA\n")
-    assert find_annotation_proteins(ann, "uce01_001") == ann / "phold" / "uce01_001_aa.fasta"
 
 
 def test_find_annotation_proteins_none_when_empty(tmp_path: Path):
