@@ -49,6 +49,14 @@ from phageflow.rescue.gfa import (
     match_contig_to_segment,
     parse_gfa,
 )
+from phageflow.rescue.packaging import (
+    FragmentLink,
+    SamRecord,
+    TerminusStat,
+    fragment_links,
+    iter_sam,
+    terminus_stats,
+)
 from phageflow.rescue.signals import (
     RescueSignal,
     compute_rescue_signals,
@@ -58,13 +66,19 @@ from phageflow.rescue.skew import gc_skew
 from phageflow.rescue.termini import terminal_repeat
 
 __all__ = [
+    "FragmentLink",
     "GfaSegment",
     "RescueSignal",
+    "SamRecord",
+    "TerminusStat",
     "circular_segments",
     "compute_rescue_signals",
+    "fragment_links",
     "gc_skew",
+    "iter_sam",
     "match_contig_to_segment",
     "parse_gfa",
     "terminal_repeat",
+    "terminus_stats",
     "write_signals_tsv",
 ]

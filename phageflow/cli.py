@@ -569,11 +569,15 @@ def cmd_coverage(config, workdir, output_dir, reports_dir, threads, force, proje
 @click.option("--coverage", "coverage_tsv", default=None, type=click.Path(exists=True),
               help="Module 04 CoverM TSV (default: the sample's coverage TSV). "
                    "Absent → coverage-uniformity signal skipped.")
+@click.option("--bam", default=None, type=click.Path(exists=True),
+              help="Sorted BAM of reads vs contigs (default: the sample's "
+                   "persisted Module 04 BAM). Absent → read-level signals "
+                   "(termini pileup, paired-end linkage) skipped.")
 @click.option("--min-len", default=1, show_default=True, type=int,
               help="Skip contigs shorter than this (bp).")
 def cmd_rescue_signals(config, workdir, output_dir, reports_dir, threads, force, project,
-                       sample_id, contigs, gfa, coverage_tsv, min_len):
-    """Measure orthogonal genome-rescue signals (DTR/ITR, GC-skew, graph, CV)."""
+                       sample_id, contigs, gfa, coverage_tsv, bam, min_len):
+    """Measure orthogonal genome-rescue signals (DTR/ITR, GC-skew, graph, CV, termini)."""
     cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
     if not sample_id and not contigs:
         raise click.UsageError("Provide --sample-id (to resolve standard paths) or --contigs.")
@@ -586,6 +590,7 @@ def cmd_rescue_signals(config, workdir, output_dir, reports_dir, threads, force,
         contigs=Path(contigs) if contigs else None,
         gfa=Path(gfa) if gfa else None,
         coverage=Path(coverage_tsv) if coverage_tsv else None,
+        bam=Path(bam) if bam else None,
         min_len=min_len,
         force=force,
     )

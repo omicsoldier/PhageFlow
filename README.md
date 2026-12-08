@@ -1279,6 +1279,17 @@ graph-based tools such as Phables):
 | GC-skew two-domain coherence | contig sequence | single origin/terminus organisation of a complete genome |
 | Assembly-graph topology | SPAdes `assembly_graph.gfa` | circular genome surviving as a closed graph component |
 | Coverage uniformity (CV) | Module 04 (CoverM) | even depth of a well-assembled single genome |
+| Packaging terminus (read-start pileup) | persisted BAM | fixed *cos*/*pac*/DTR terminus of a complete, correctly-packaged genome (PhageTerm-style) |
+| Paired-end fragment linkage | persisted BAM | two contigs that are parts of one molecule (input to fragment reconciliation) |
+
+The last two are read-level signals. Module 04 now persists the alignment that
+CoverM already computes (`--bam-file-cache-directory`, then sorted + indexed via
+`samtools` — no second mapping), and `rescue-signals` consumes it when present.
+The read-start pileup (τ = top start position / uniform expectation) follows
+PhageTerm (Garneau et al. 2017, Sci Rep 7:8292); the paired-end linkage counts
+read pairs bridging two contigs and is written to a separate
+`{sample}_fragment_links.tsv`. Both degrade gracefully: if the BAM or `samtools`
+is absent, those columns are `NA` and the other signals are unaffected.
 
 ```bash
 phageflow rescue-signals --project my_run --sample-id uce01
@@ -1298,7 +1309,7 @@ Planned, not yet implemented — each awaits explicit go-ahead:
 
 - [x] **Rescue signals v0** — native, orthogonal DTR/ITR + GC-skew +
   assembly-graph circularity + coverage-CV measurement (`rescue-signals`).
-- [ ] **Read-level packaging signal** — persist the Module 04 alignment (BAM)
+- [x] **Read-level packaging signal** — persist the Module 04 alignment (BAM)
   and add a native PhageTerm-style read-start/termini pileup and paired-end
   fragment linkage.
 - [ ] **Calibrated rescue-confidence score** + evidence integration and

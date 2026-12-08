@@ -64,6 +64,7 @@ Output
 
 from __future__ import annotations
 import math
+import shutil
 from pathlib import Path
 
 from rich.panel import Panel
@@ -76,10 +77,15 @@ from phageflow.utils.config import Config
 from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, console,
 )
-from phageflow.utils.tools import require_tools, run_silent, mkdirs
+from phageflow.utils.tools import check_tool, require_tools, run_silent, mkdirs
 
 STEP  = "04_coverage"
 TOOLS = ["coverm"]
+# samtools is used only to sort+index the BAM that CoverM caches, for the
+# read-level rescue signals (termini pileup, paired-end fragment linkage).
+# It is optional: when absent, coverage still completes and the BAM step is
+# simply skipped.
+OPTIONAL_TOOLS = ["samtools"]
 
 # Coverage thresholds
 _MIN_COV_WARN    =     5.0   # < 5x → possible artifact
@@ -156,7 +162,14 @@ def run(
 
         # ── Step 1: CoverM ────────────────────────────────────────────────────
         progress.update(task, description="[1/3] CoverM  — mapping + coverage metrics")
-        _run_coverm(r1, r2, contigs, coverage_tsv, log_f, cfg.threads)
+        bam_cache = out_dir / "_bam_cache"
+        _run_coverm(r1, r2, contigs, coverage_tsv, log_f, cfg.threads,
+                    bam_cache_dir=bam_cache)
+        # Persist the alignment CoverM generated so the read-level rescue
+        # signals (Module RS) can reuse it — no second alignment. Best-effort:
+        # a missing samtools or cache simply leaves no BAM behind.
+        sorted_bam = out_dir / f"{sample_id}_reads.sorted.bam"
+        _persist_bam(bam_cache, sorted_bam, cfg.threads, log_f)
         progress.advance(task)
 
         # ── Step 2: Parse + compute derived metrics ───────────────────────────
@@ -183,12 +196,13 @@ def run(
 # ── CoverM runner ─────────────────────────────────────────────────────────────
 
 def _run_coverm(
-    r1:          Path,
-    r2:          Path,
-    contigs:     Path,
-    output_tsv:  Path,
-    log_f:       Path,
-    threads:     int,
+    r1:            Path,
+    r2:            Path,
+    contigs:       Path,
+    output_tsv:    Path,
+    log_f:         Path,
+    threads:       int,
+    bam_cache_dir: Path | None = None,
 ) -> None:
     """Run CoverM contig with multiple coverage methods.
 
@@ -214,11 +228,64 @@ def _run_coverm(
         "--threads", str(min(threads, 16)),
         "--output-file", str(output_tsv),
     ]
+    if bam_cache_dir is not None:
+        # CoverM caches the BAM(s) it generates here, so the read-level rescue
+        # signals can reuse the alignment instead of re-mapping.
+        shutil.rmtree(bam_cache_dir, ignore_errors=True)
+        bam_cache_dir.mkdir(parents=True, exist_ok=True)
+        cmd += ["--bam-file-cache-directory", str(bam_cache_dir)]
     try:
         run_silent(cmd, log_file=log_f)
         log_ok("  [CoverM] coverage metrics computed")
     except Exception as e:
         log_warn(f"  [CoverM] failed: {e}")
+
+
+def _persist_bam(
+    cache_dir: Path,
+    out_bam:   Path,
+    threads:   int,
+    log_f:     Path,
+) -> Path | None:
+    """Sort + index the BAM CoverM cached into a stable, indexed path.
+
+    Best-effort and never fatal: returns the sorted BAM path on success, or
+    ``None`` when samtools is unavailable or no cached BAM was produced. The
+    cache directory is removed afterwards to reclaim disk.
+    """
+    try:
+        if not check_tool("samtools"):
+            log_info("  [bam] samtools not installed — read-level signals disabled")
+            return None
+        if not cache_dir.exists():
+            return None
+        bams = sorted(cache_dir.glob("*.bam"))
+        if not bams:
+            log_warn("  [bam] CoverM produced no cached BAM — read-level signals disabled")
+            return None
+
+        n = min(threads, 8)
+        if len(bams) == 1:
+            src = bams[0]
+        else:
+            # More than one cached BAM (unusual for a single read pair): merge.
+            merged = cache_dir / "_merged.bam"
+            run_silent(
+                ["samtools", "merge", "-f", "-@", str(n), str(merged), *map(str, bams)],
+                log_file=log_f,
+            )
+            src = merged
+
+        run_silent(["samtools", "sort", "-@", str(n), "-o", str(out_bam), str(src)],
+                   log_file=log_f)
+        run_silent(["samtools", "index", str(out_bam)], log_file=log_f)
+        log_ok(f"  [bam] alignment persisted → {out_bam.name}")
+        return out_bam
+    except Exception as e:  # pragma: no cover - defensive; never abort coverage
+        log_warn(f"  [bam] could not persist alignment: {e}")
+        return None
+    finally:
+        shutil.rmtree(cache_dir, ignore_errors=True)
 
 
 # ── Coverage parsing ──────────────────────────────────────────────────────────

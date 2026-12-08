@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 
 from phageflow.rescue.gfa import circular_segments, match_contig_to_segment, parse_gfa
+from phageflow.rescue.packaging import TerminusStat
 from phageflow.rescue.skew import gc_skew
 from phageflow.rescue.termini import terminal_repeat
 
@@ -48,6 +49,8 @@ class RescueSignal(NamedTuple):
     gc_content: float
     coverage_cv: Optional[float]          # None when coverage data is absent
     graph_circular: Optional[bool]        # None when graph/match is unavailable
+    terminus_tau: Optional[float]         # read-start enrichment; None without BAM
+    has_terminus: Optional[bool]          # True when tau+peak clear thresholds
     n_signals: int                        # how many of the signals fired
     signals: str                          # comma-separated names of fired signals
 
@@ -95,6 +98,7 @@ def compute_rescue_signals(
     gfa_path: Optional[Path | str] = None,
     coverage_tsv: Optional[Path | str] = None,
     *,
+    terminus_by_contig: Optional[dict[str, TerminusStat]] = None,
     min_len: int = 1,
     min_repeat: int = _DEFAULT_MIN_REPEAT,
     skew_windows: int = _DEFAULT_SKEW_WINDOWS,
@@ -110,6 +114,12 @@ def compute_rescue_signals(
                    graph signal is reported as ``None`` for every contig.
     coverage_tsv : Module 04 CoverM output (optional). Absent → the coverage
                    signal is reported as ``None``.
+    terminus_by_contig : per-contig read-start/packaging statistic, precomputed
+                   by the caller from the persisted BAM (see
+                   ``rescue.packaging``). Absent → the terminus signal is
+                   reported as ``None``. Passed in (rather than streamed here)
+                   so this function stays free of subprocess/samtools and fully
+                   unit-testable.
     min_len      : skip contigs shorter than this (bp).
 
     Returns
@@ -148,6 +158,10 @@ def compute_rescue_signals(
 
         cv = cv_map.get(cid)
 
+        ts = terminus_by_contig.get(cid) if terminus_by_contig else None
+        terminus_tau = ts.tau if ts is not None else None
+        has_terminus = ts.has_terminus if ts is not None else None
+
         fired: list[str] = []
         if tr.kind is not None:
             fired.append(f"terminal_repeat:{tr.kind}")
@@ -157,6 +171,8 @@ def compute_rescue_signals(
             fired.append("coverage_uniform")
         if graph_circular:
             fired.append("graph_circular")
+        if has_terminus:
+            fired.append("terminus_peak")
 
         results.append(RescueSignal(
             contig=cid,
@@ -168,6 +184,8 @@ def compute_rescue_signals(
             gc_content=round(sk.gc_content, 4),
             coverage_cv=(round(cv, 4) if cv is not None else None),
             graph_circular=graph_circular,
+            terminus_tau=terminus_tau,
+            has_terminus=has_terminus,
             n_signals=len(fired),
             signals=",".join(fired),
         ))
@@ -180,6 +198,7 @@ _TSV_HEADERS = [
     "terminal_repeat_kind", "terminal_repeat_len",
     "gc_skew_sign_changes", "gc_skew_amplitude", "gc_content",
     "coverage_cv", "graph_circular",
+    "terminus_tau", "has_terminus",
     "n_signals", "signals",
 ]
 
