@@ -1,12 +1,12 @@
-"""PhageFlow Module RS — rescue signals (v0, short-read-only).
+"""PhageFlow Module RS — rescue signals + confidence + reconciliation.
 
-Goal: for every assembled contig, measure four *orthogonal* signals of genome
-completeness / circularity and report them in one auditable table. This is the
-measurement layer of PhageFlow's packaging-aware multi-evidence genome-rescue
-methodology; the calibrated rescue-confidence score and fragment reconciliation
-are built on top of this table in later releases.
+For every assembled contig this module measures orthogonal signals of genome
+completeness/circularity, integrates them into a rescue-confidence score, and
+reconciles fragments linked by paired-end reads into candidate genomes.
+Measurement, scoring and reconciliation are kept as separate outputs so the
+score is auditable against the raw signals table (the paper's Figure 1).
 
-The four signals, each failing for different reasons, are:
+Signals (each failing for different reasons):
 
   1. Terminal redundancy (DTR/ITR) of the contig sequence — the primary
      sequence-only completeness indicator (Nayfach et al. 2021, CheckV).
@@ -16,20 +16,26 @@ The four signals, each failing for different reasons, are:
      linearise often survives as a closed graph component (cf. Phables,
      Mallawaarachchi et al. 2023, but computed here Gurobi-free).
   4. Coverage uniformity (CV) — reused from Module 04 (CoverM).
+  5. Packaging terminus (read-start pileup, PhageTerm-style) — from the BAM.
+  6. Paired-end fragment linkage — from the BAM; drives reconciliation.
 
-All computation is native Python (no new dependency, no dedicated
-environment). This module is read-only with respect to the rest of the
-pipeline: it consumes assembly (03) and coverage (04) outputs and never
-alters the contig set, so it can be run at any time without affecting
-downstream modules.
+Integration (score.py) combines the signals with a transparent noisy-OR into a
+confidence and a completeness class; reconciliation (reconcile.py) uses networkx
+to group contigs that paired-end reads say belong to one molecule. The module is
+read-only with respect to the pipeline: it consumes assembly (03) and coverage
+(04) outputs and never alters the contig set.
 
 Inputs (resolved from standard paths when not given explicitly)
   contigs : work/03_assembly/{sample}_contigs.fasta
   gfa     : work/03_assembly/{sample}_spades/assembly_graph.gfa   (optional)
   coverage: work/04_coverage/{sample}/{sample}_coverage.tsv       (optional)
+  bam     : work/04_coverage/{sample}/{sample}_reads.sorted.bam   (optional)
 
 Output
-  work/rescue_signals/{sample}/{sample}_rescue_signals.tsv
+  work/rescue_signals/{sample}/{sample}_rescue_signals.tsv    (per-contig signals)
+  work/rescue_signals/{sample}/{sample}_rescue_scored.tsv     (per-contig score)
+  work/rescue_signals/{sample}/{sample}_fragment_links.tsv    (PE linkage)
+  work/rescue_signals/{sample}/{sample}_reconciliation.tsv    (genome groups)
   reports/rescue_signals/{sample}/rescue_signals_summary.tsv
 """
 
@@ -49,16 +55,14 @@ from phageflow.modules.coverage import _contig_lengths
 from phageflow.rescue.packaging import (
     FragmentLink, TerminusStat, fragment_links, iter_sam, terminus_stats,
 )
+from phageflow.rescue.reconcile import reconcile_fragments, write_reconciliation_tsv
+from phageflow.rescue.score import score_all, write_scores_tsv
 from phageflow.rescue.signals import compute_rescue_signals, write_signals_tsv
 from phageflow.utils.config import Config
 from phageflow.utils.logger import console, log_info, log_step, log_warn
 from phageflow.utils.tools import check_tool, mkdirs
 
 STEP = "rescue_signals"
-
-# A contig is a "complete-genome candidate" for v0 reporting when at least this
-# many orthogonal signals agree. This is a reporting cut, not a classifier.
-_MIN_SIGNALS_CANDIDATE = 2
 
 
 def run(
@@ -92,7 +96,9 @@ def run(
     rpt_dir = cfg.reports(STEP) / sample_id
     mkdirs(out_dir, rpt_dir)
     signals_tsv = out_dir / f"{sample_id}_rescue_signals.tsv"
+    scored_tsv = out_dir / f"{sample_id}_rescue_scored.tsv"
     links_tsv = out_dir / f"{sample_id}_fragment_links.tsv"
+    recon_tsv = out_dir / f"{sample_id}_reconciliation.tsv"
 
     bam_usable = bam.exists() and check_tool("samtools")
 
@@ -128,13 +134,14 @@ def run(
         console=console,
         transient=True,
     ) as progress:
-        task = progress.add_task("Measuring orthogonal rescue signals…", total=3)
+        task = progress.add_task("Measuring orthogonal rescue signals…", total=4)
+
+        lengths = _contig_lengths(contigs)
 
         # Read-level signals (termini pileup + paired-end linkage) from the BAM.
         terminus: dict[str, TerminusStat] = {}
         links: list[FragmentLink] = []
         if bam_usable:
-            lengths = _contig_lengths(contigs)
             threads = min(cfg.threads, 8)
             terminus = terminus_stats(
                 iter_sam(_stream_sam(bam, threads)), lengths)
@@ -142,6 +149,7 @@ def run(
                 iter_sam(_stream_sam(bam, threads)), min_links=2)
         progress.advance(task)
 
+        # Measurement.
         rows = compute_rescue_signals(
             contigs,
             gfa_path=gfa if gfa.exists() else None,
@@ -151,14 +159,21 @@ def run(
         )
         progress.advance(task)
 
+        # Integration: per-contig confidence + reconciliation of linked fragments.
+        scores = score_all(rows)
+        groups = reconcile_fragments(links, lengths=lengths, min_support=2)
+        progress.advance(task)
+
         write_signals_tsv(rows, signals_tsv)
+        write_scores_tsv(scores, scored_tsv)
         _write_links_tsv(links, links_tsv)
-        stats = _summarize(rows, links)
+        write_reconciliation_tsv(groups, recon_tsv)
+        stats = _summarize(rows, scores, links, groups)
         _save_summary_tsv({**stats, "sample": sample_id},
                           rpt_dir / "rescue_signals_summary.tsv")
         progress.advance(task)
 
-    _print_completion_panel(sample_id, signals_tsv, links_tsv, rpt_dir, stats,
+    _print_completion_panel(sample_id, out_dir, rpt_dir, stats,
                             gfa.exists(), coverage.exists(), bam_usable)
     log_step(f"Module RS completed ✓  [{sample_id}]")
     return signals_tsv
@@ -183,7 +198,7 @@ def _stream_sam(bam: Path, threads: int) -> Iterator[str]:
         proc.wait()
 
 
-def _summarize(rows: list, links: list) -> dict:
+def _summarize(rows: list, scores: list, links: list, groups: list) -> dict:
     n = len(rows)
     n_dtr = sum(1 for r in rows if r.terminal_repeat_kind == "DTR")
     n_itr = sum(1 for r in rows if r.terminal_repeat_kind == "ITR")
@@ -191,7 +206,9 @@ def _summarize(rows: list, links: list) -> dict:
     n_skew = sum(1 for r in rows if r.gc_skew_sign_changes <= 2)
     n_cv = sum(1 for r in rows if r.coverage_cv is not None and r.coverage_cv <= 1.0)
     n_terminus = sum(1 for r in rows if r.has_terminus is True)
-    n_candidate = sum(1 for r in rows if r.n_signals >= _MIN_SIGNALS_CANDIDATE)
+    cls = {"complete": 0, "high-quality": 0, "partial": 0, "fragment": 0}
+    for s in scores:
+        cls[s.completeness_class] = cls.get(s.completeness_class, 0) + 1
     return {
         "n_contigs":        str(n),
         "n_dtr":            str(n_dtr),
@@ -201,11 +218,15 @@ def _summarize(rows: list, links: list) -> dict:
         "n_cov_uniform":    str(n_cv),
         "n_terminus":       str(n_terminus),
         "n_fragment_links": str(len(links)),
-        "n_candidates":     str(n_candidate),
+        "n_complete":       str(cls["complete"]),
+        "n_high_quality":   str(cls["high-quality"]),
+        "n_partial":        str(cls["partial"]),
+        "n_fragment":       str(cls["fragment"]),
+        "n_recon_groups":   str(len(groups)),
     }
 
 
-def _print_completion_panel(sample_id, signals_tsv, links_tsv, rpt_dir, stats,
+def _print_completion_panel(sample_id, out_dir, rpt_dir, stats,
                             have_gfa, have_cov, have_bam) -> None:
     graph_line = (f"{stats['n_graph_circular']} contigs"
                   if have_gfa else "[dim]graph absent[/dim]")
@@ -213,7 +234,7 @@ def _print_completion_panel(sample_id, signals_tsv, links_tsv, rpt_dir, stats,
                 if have_cov else "[dim]coverage absent[/dim]")
     term_line = (f"{stats['n_terminus']} contigs"
                  if have_bam else "[dim]BAM absent[/dim]")
-    links_line = (f"{stats['n_fragment_links']} contig pairs"
+    recon_line = (f"{stats['n_recon_groups']} groups"
                   if have_bam else "[dim]BAM absent[/dim]")
     lines = [
         "[bold]Rescue signals (orthogonal evidence)[/bold]",
@@ -224,14 +245,19 @@ def _print_completion_panel(sample_id, signals_tsv, links_tsv, rpt_dir, stats,
         f"  [cyan]Graph circular       :[/cyan] {graph_line}",
         f"  [cyan]Coverage uniform     :[/cyan] {cov_line} (CV ≤ 1.0)",
         f"  [cyan]Packaging terminus   :[/cyan] {term_line} (read-start peak)",
-        f"  [cyan]Fragment links (PE)  :[/cyan] {links_line}",
         "",
-        f"  [bold green]Complete-genome candidates (≥{_MIN_SIGNALS_CANDIDATE} signals) :"
-        f"[/bold green] {stats['n_candidates']}",
+        "[bold]Rescue confidence (completeness class)[/bold]",
+        f"  [bold green]complete[/bold green] {stats['n_complete']}   "
+        f"[green]high-quality[/green] {stats['n_high_quality']}   "
+        f"[yellow]partial[/yellow] {stats['n_partial']}   "
+        f"[dim]fragment[/dim] {stats['n_fragment']}",
+        f"  [cyan]Fragment reconciliation :[/cyan] {recon_line} (paired-end linked)",
         "",
         "[bold]Output[/bold]",
-        f"  Signals TSV : {signals_tsv}",
-        f"  Links TSV   : {links_tsv}",
+        f"  Signals     : {out_dir / (sample_id + '_rescue_signals.tsv')}",
+        f"  Scored      : {out_dir / (sample_id + '_rescue_scored.tsv')}",
+        f"  Links       : {out_dir / (sample_id + '_fragment_links.tsv')}",
+        f"  Reconcile   : {out_dir / (sample_id + '_reconciliation.tsv')}",
         f"  Summary     : {rpt_dir / 'rescue_signals_summary.tsv'}",
     ]
     console.print(Panel(
@@ -252,8 +278,9 @@ def _write_links_tsv(links: list[FragmentLink], path: Path) -> Path:
 
 _TSV_HEADERS = [
     "sample", "n_contigs", "n_dtr", "n_itr",
-    "n_graph_circular", "n_skew_coherent", "n_cov_uniform",
-    "n_terminus", "n_fragment_links", "n_candidates",
+    "n_graph_circular", "n_skew_coherent", "n_cov_uniform", "n_terminus",
+    "n_fragment_links", "n_recon_groups",
+    "n_complete", "n_high_quality", "n_partial", "n_fragment",
 ]
 
 

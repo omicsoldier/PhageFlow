@@ -29,6 +29,7 @@ requirements:
     - biopython >=1.80
     - pandas >=2.0
     - numpy >=1.24,<2       # taxmyPHAGE requires numpy<2
+    - networkx >=3.0        # fragment reconciliation (genome rescue)
     - matplotlib-base >=3.7
     - pygenomeviz >=0.4.0
     # ── QC ───────────────────────────────────────────────────────────────────
