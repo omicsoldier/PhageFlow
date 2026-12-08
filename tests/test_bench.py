@@ -196,13 +196,17 @@ def test_build_spades_cmd():
     cmd = build_spades_cmd("r1.fq", "r2.fq", "/out", threads=4, memory_gb=16)
     assert cmd[0] == "spades.py"
     assert "--pe1-1" in cmd and "--pe1-2" in cmd and "-o" in cmd
+    assert "--only-assembler" in cmd      # skip BayesHammer (fails on sim reads)
+    assert "-k" not in cmd                 # k auto-selected by default
     assert "--metaviral" not in cmd
-    meta = build_spades_cmd("r1", "r2", "/o", threads=1, memory_gb=8, metaviral=True)
+    meta = build_spades_cmd("r1", "r2", "/o", threads=1, memory_gb=8,
+                            metaviral=True, kmers="21,33,55")
     assert meta[1] == "--metaviral"
+    assert "-k" in meta and "21,33,55" in meta
 
 
 def test_reads_for_coverage_and_sim_cmds():
-    assert reads_for_coverage(30, 6000, 150) == 600       # 30*6000/(2*150)
+    assert reads_for_coverage(30, 6000, 150) == 1200      # 30*6000/150
     iss = build_iss_cmd("g.fa", "/out/pref", n_reads=1000, seed=3)
     assert iss[0] == "iss" and "--n_reads" in iss and "--seed" in iss
     art = build_art_cmd("g.fa", "/out/pref", fold_coverage=30.0)
