@@ -202,11 +202,13 @@ def run_benchmark(
             coverage_tsv=asm.coverage_tsv,
             terminus_by_contig=asm.terminus)
         scores = score_all(rows)
+        sig = {r.contig: r for r in rows}
         truth = {cid: int(it.is_complete) for cid, it in asm.items.items()}
         for s in scores:
             it = asm.items.get(s.contig)
             if it is None:
                 continue
+            r = sig.get(s.contig)
             score_rows.append({
                 "contig": s.contig, "source": it.source_id,
                 "coverage": it.coverage, "length": str(it.length),
@@ -214,6 +216,15 @@ def run_benchmark(
                 "truth_complete": str(int(it.is_complete)),
                 "confidence": f"{s.confidence:.4f}",
                 "completeness_class": s.completeness_class,
+                # Which orthogonal signals actually fired — the audit trail that
+                # makes the calibration interpretable (e.g. graph_circular vs DTR).
+                "terminal_repeat": (r.terminal_repeat_kind or "") if r else "",
+                "graph_circular": _fmt_opt(r.graph_circular) if r else "NA",
+                "has_terminus": _fmt_opt(r.has_terminus) if r else "NA",
+                "coverage_cv": (f"{r.coverage_cv:.4f}" if r and r.coverage_cv
+                                is not None else "NA"),
+                "n_signals": str(r.n_signals) if r else "0",
+                "signals": (r.signals if r else ""),
             })
         probs, labels = pair_confidence_with_truth(scores, truth)
         all_probs += probs
@@ -231,6 +242,11 @@ def run_benchmark(
 
 # ── Report writing ───────────────────────────────────────────────────────────
 
+def _fmt_opt(value: Optional[bool]) -> str:
+    """Render a tri-state signal (True/False/unavailable) for the report TSV."""
+    return "NA" if value is None else ("1" if value else "0")
+
+
 def _write_tsv(path: Path, headers: Sequence[str], rows: Sequence[dict]) -> None:
     with open(path, "w") as f:
         f.write("\t".join(headers) + "\n")
@@ -245,6 +261,8 @@ def _write_report(report: dict, score_rows: list[dict], out_dir: Path) -> None:
     _write_tsv(out_dir / "benchmark_scores.tsv", [
         "contig", "source", "coverage", "length", "completeness_truth",
         "truth_complete", "confidence", "completeness_class",
+        "terminal_repeat", "graph_circular", "has_terminus", "coverage_cv",
+        "n_signals", "signals",
     ], score_rows)
 
     _write_tsv(out_dir / "benchmark_calibration.tsv",

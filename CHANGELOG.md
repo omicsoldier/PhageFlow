@@ -6,6 +6,19 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Benchmark score report now records which signals fired.**
+  `benchmark_scores.tsv` gains six columns — `terminal_repeat`, `graph_circular`,
+  `has_terminus`, `coverage_cv`, `n_signals`, `signals` — so a per-contig
+  confidence can be read back to the exact evidence that produced it (e.g.
+  whether a complete circular genome scored via graph topology or terminal
+  redundancy). Makes the calibration auditable instead of a bare number.
+- **Low-coverage assembly fallback (`bench/assemble.py`).** At low fold coverage
+  SPAdes auto-selects a k set whose largest k has too-thin per-k-mer depth to fit
+  its coverage model ("Invalid kmer coverage histogram", OS return 64), dropping
+  the whole assembly. `assemble()` now retries with a smaller top-k ladder
+  (`21,33` → `21`) so low-coverage libraries assemble into fragments — the
+  negative examples the calibration needs — rather than being skipped. Explicit
+  `kmers=` disables the fallback. Added 4 unit tests.
 - **Faithful benchmark — all six rescue signals exercised from real evidence
   (`bench/mapreads.py`, `bench/truth.py`).** In *assembly* mode the benchmark no
   longer measured only the sequence-level signals: the graph-circular, terminus

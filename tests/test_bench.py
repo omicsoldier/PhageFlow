@@ -357,3 +357,60 @@ def test_fragment_mode_reports_mapper_none(tmp_path):
     report = run_benchmark(cfg, specs, mode="fragment",
                            out_dir=tmp_path / "b", seed=1)
     assert report["mapper"] == "none"                # no mapping without assembly
+
+
+# ── Low-coverage k-fallback + interpretable score report ──────────────────────
+
+import importlib                                                    # noqa: E402
+from pathlib import Path as _Path                                   # noqa: E402
+
+# The package re-exports the ``assemble`` *function*, which shadows the
+# submodule attribute; import the module object explicitly for monkeypatching.
+_asm = importlib.import_module("phageflow.bench.assemble")
+
+
+def test_k_attempts_ladder():
+    assert _asm._k_attempts(None) == [None, "21,33", "21"]
+    assert _asm._k_attempts("55") == ["55"]            # explicit k: no fallback
+
+
+def test_assemble_retries_with_smaller_k_on_failure(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_run(cmd, log_file=None, check=True, **kw):
+        calls.append(list(cmd))
+        if "-k" not in cmd:                            # auto-k attempt → fail
+            raise RuntimeError("Invalid kmer coverage histogram")
+        out = _Path(cmd[cmd.index("-o") + 1])          # reduced-k attempt → ok
+        (out / "contigs.fasta").write_text(">c\nACGTACGT\n")
+        (out / "assembly_graph.gfa").write_text("H\tVN:Z:1.0\n")
+        from types import SimpleNamespace
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(_asm, "run_silent", fake_run)
+    res = _asm.assemble(tmp_path / "r1.fq", tmp_path / "r2.fq",
+                        tmp_path / "asm", threads=1, memory_gb=4)
+    assert res is not None
+    contigs, gfa = res
+    assert contigs.exists() and gfa is not None
+    assert len(calls) == 2                             # auto failed, "21,33" ok
+    assert "-k" in calls[1] and "21,33" in calls[1]
+
+
+def test_assemble_gives_up_after_all_k_fail(tmp_path, monkeypatch):
+    monkeypatch.setattr(_asm, "run_silent",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
+    assert _asm.assemble(tmp_path / "r1.fq", tmp_path / "r2.fq",
+                         tmp_path / "asm") is None
+
+
+def test_scores_tsv_has_signal_columns(tmp_path):
+    from types import SimpleNamespace
+    cfg = SimpleNamespace(results=lambda step: tmp_path / step, threads=2, memory_gb=8)
+    specs = [TruthGenome("g", 3000, "circular", "DTR", dtr_len=200)]
+    run_benchmark(cfg, specs, mode="fragment", out_dir=tmp_path / "b", seed=1)
+    header = (tmp_path / "b" / "benchmark_scores.tsv").read_text().splitlines()[0]
+    cols = header.split("\t")
+    for c in ("terminal_repeat", "graph_circular", "has_terminus",
+              "coverage_cv", "n_signals", "signals"):
+        assert c in cols, c
