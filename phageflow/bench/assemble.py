@@ -25,24 +25,34 @@ def spades_available() -> bool:
 def build_spades_cmd(
     r1: Path, r2: Path, out_dir: Path, *,
     threads: int, memory_gb: int,
-    kmers: str = "21,33,55,77,99,127", metaviral: bool = False,
+    kmers: Optional[str] = None, metaviral: bool = False,
 ) -> list[str]:
-    """SPAdes paired-end command; ``--metaviral`` selects metaviralSPAdes."""
+    """SPAdes paired-end command; ``--metaviral`` selects metaviralSPAdes.
+
+    ``--only-assembler`` skips BayesHammer read error-correction: that stage fits
+    a k-mer coverage model that **fails on simulated reads** ("Invalid kmer
+    coverage histogram", SPAdes exit 64), and correction is unnecessary for the
+    (near error-free) benchmark reads anyway. ``kmers`` is omitted by default so
+    SPAdes auto-selects a valid k set for the read length (a fixed 127 exceeds
+    the ~126 bp reads some simulators emit).
+    """
     cmd = [_SPADES]
     if metaviral:
         cmd.append("--metaviral")
     cmd += [
         "--pe1-1", str(r1), "--pe1-2", str(r2),
-        "-k", kmers, "--phred-offset", "33",
+        "--only-assembler", "--phred-offset", "33",
         "-t", str(threads), "-m", str(memory_gb), "-o", str(out_dir),
     ]
+    if kmers:
+        cmd += ["-k", kmers]
     return cmd
 
 
 def assemble(
     r1: Path, r2: Path, out_dir: Path, *,
     threads: int = 4, memory_gb: int = 16,
-    kmers: str = "21,33,55,77,99,127", metaviral: bool = False,
+    kmers: Optional[str] = None, metaviral: bool = False,
     log_file: Optional[Path] = None, force: bool = False,
 ) -> Optional[tuple[Path, Optional[Path]]]:
     """Assemble *r1*/*r2* into contigs; return ``(contigs, gfa_or_None)`` or None."""

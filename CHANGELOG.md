@@ -146,6 +146,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   README.
 
 ### Fixed
+- **`phageflow bench` assembly mode failed with SPAdes exit 64 on simulated
+  reads.** SPAdes' BayesHammer error-correction fits a k-mer coverage model that
+  rejects the near-uniform histogram of simulated reads ("Invalid kmer coverage
+  histogram"), so every assembly aborted and only the handful of genomes that
+  slipped through survived — all complete, leaving no negatives (AUROC
+  undefined). The benchmark assembler now passes `--only-assembler` (correction
+  is unnecessary for the near error-free benchmark reads) and lets SPAdes
+  auto-select k (a fixed k=127 exceeds the ~126 bp reads some simulators emit).
+  Also fixes the coverage→read-count conversion, which delivered only half the
+  requested fold coverage and starved low-coverage assemblies.
 - **Pharokka aborted (0 CDS) on genome fragments because `--dnaapler` failed**:
   in single-contig mode Module 07 passed `--dnaapler`, which runs
   `dnaapler phage` to reorient the genome to the terminase large subunit. On a

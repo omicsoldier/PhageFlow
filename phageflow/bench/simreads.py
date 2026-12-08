@@ -38,8 +38,14 @@ def simulator_available() -> Optional[str]:
 
 
 def reads_for_coverage(coverage: float, genome_len: int, read_len: int) -> int:
-    """Paired-read count for a target fold-coverage: cov·len / (2·read_len)."""
-    return max(1, int(coverage * genome_len / (2 * read_len)))
+    """Total read count for a target fold-coverage: cov·len / read_len.
+
+    InSilicoSeq's ``--n_reads`` is the **total** number of reads (both mates),
+    and sequenced bases = n_reads · read_len, so coverage = n_reads·read_len /
+    genome_len. Earlier this divided by ``2·read_len`` and delivered only half
+    the requested coverage, starving low-coverage assemblies.
+    """
+    return max(1, int(coverage * genome_len / read_len))
 
 
 def build_iss_cmd(
