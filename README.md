@@ -1377,8 +1377,15 @@ Planned, not yet implemented — each awaits explicit go-ahead:
   `undetermined` call per contig from the read-start pileup shape
   (`{sample}_packaging.tsv`); not scored.
 - [ ] **Rescue benchmark harness** — simulate → fragment → rescue, compared
-  against metaviralSPAdes + CheckV and Phables. **Calibrates** the per-signal
-  evidence strengths and completeness-class thresholds.
+  against metaviralSPAdes + CheckV (Phables optional; needs the proprietary
+  Gurobi solver in its own env). **Calibrates** the per-signal evidence
+  strengths and completeness-class thresholds.
+  - [x] dependency-free scaffold (`phageflow/bench/`): synthetic ground-truth
+    genomes, a fragmenter with known completeness labels, a read-start (SAM)
+    simulator, and calibration metrics (Brier, AUROC, reliability bins, isotonic
+    recalibration) — the whole loop runs in CI with no external tool.
+  - [ ] victus-side: real Illumina read simulation (ART / InSilicoSeq) +
+    assembly, the comparator runs, and the calibration that replaces the priors.
 
 - [ ] **iPHoP host prediction** — evaluated and **deferred**: its Bioconda
   recipe pins Python 3.8 + scikit-learn 0.22 + TensorFlow 2.7 and its models are
