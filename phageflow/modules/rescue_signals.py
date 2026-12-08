@@ -36,7 +36,12 @@ Output
   work/rescue_signals/{sample}/{sample}_rescue_scored.tsv     (per-contig score)
   work/rescue_signals/{sample}/{sample}_fragment_links.tsv    (PE linkage)
   work/rescue_signals/{sample}/{sample}_reconciliation.tsv    (genome groups)
+  work/rescue_signals/{sample}/{sample}_packaging.tsv         (packaging class)
   reports/rescue_signals/{sample}/rescue_signals_summary.tsv
+
+The packaging table is descriptive (DNA-packaging strategy per contig) and does
+not feed the rescue-confidence score; the signals and scored tables are
+unchanged by its introduction.
 """
 
 from __future__ import annotations
@@ -53,7 +58,8 @@ from rich.progress import (
 
 from phageflow.modules.coverage import _contig_lengths
 from phageflow.rescue.packaging import (
-    FragmentLink, TerminusStat, fragment_links, iter_sam, terminus_stats,
+    FragmentLink, PackagingCall, TerminusStat, final_packaging_class,
+    fragment_links, iter_sam, terminus_and_packaging,
 )
 from phageflow.rescue.reconcile import reconcile_fragments, write_reconciliation_tsv
 from phageflow.rescue.score import score_all, write_scores_tsv
@@ -99,6 +105,7 @@ def run(
     scored_tsv = out_dir / f"{sample_id}_rescue_scored.tsv"
     links_tsv = out_dir / f"{sample_id}_fragment_links.tsv"
     recon_tsv = out_dir / f"{sample_id}_reconciliation.tsv"
+    packaging_tsv = out_dir / f"{sample_id}_packaging.tsv"
 
     bam_usable = bam.exists() and check_tool("samtools")
 
@@ -138,12 +145,15 @@ def run(
 
         lengths = _contig_lengths(contigs)
 
-        # Read-level signals (termini pileup + paired-end linkage) from the BAM.
+        # Read-level signals from the BAM. The terminus statistic and the
+        # packaging classification are derived from a single SAM pass; a second
+        # pass counts paired-end cross-contig links.
         terminus: dict[str, TerminusStat] = {}
+        packaging: dict[str, PackagingCall] = {}
         links: list[FragmentLink] = []
         if bam_usable:
             threads = min(cfg.threads, 8)
-            terminus = terminus_stats(
+            terminus, packaging = terminus_and_packaging(
                 iter_sam(_stream_sam(bam, threads)), lengths)
             links = fragment_links(
                 iter_sam(_stream_sam(bam, threads)), min_links=2)
@@ -168,7 +178,11 @@ def run(
         write_scores_tsv(scores, scored_tsv)
         _write_links_tsv(links, links_tsv)
         write_reconciliation_tsv(groups, recon_tsv)
-        stats = _summarize(rows, scores, links, groups)
+        # Descriptive packaging table — final class folds in the sequence DTR.
+        terminal_repeat_by_contig = {r.contig: r.terminal_repeat_kind for r in rows}
+        _write_packaging_tsv(packaging, terminal_repeat_by_contig, packaging_tsv)
+        stats = _summarize(rows, scores, links, groups, packaging,
+                           terminal_repeat_by_contig)
         _save_summary_tsv({**stats, "sample": sample_id},
                           rpt_dir / "rescue_signals_summary.tsv")
         progress.advance(task)
@@ -198,7 +212,20 @@ def _stream_sam(bam: Path, threads: int) -> Iterator[str]:
         proc.wait()
 
 
-def _summarize(rows: list, scores: list, links: list, groups: list) -> dict:
+def _final_packaging_classes(
+    packaging: dict, terminal_repeat_by_contig: dict
+) -> dict[str, str]:
+    """contig → final packaging class (read class with the DTR override applied)."""
+    return {
+        contig: final_packaging_class(
+            call.read_class, terminal_repeat_by_contig.get(contig, ""))
+        for contig, call in packaging.items()
+    }
+
+
+def _summarize(rows: list, scores: list, links: list, groups: list,
+               packaging: dict | None = None,
+               terminal_repeat_by_contig: dict | None = None) -> dict:
     n = len(rows)
     n_dtr = sum(1 for r in rows if r.terminal_repeat_kind == "DTR")
     n_itr = sum(1 for r in rows if r.terminal_repeat_kind == "ITR")
@@ -209,6 +236,11 @@ def _summarize(rows: list, scores: list, links: list, groups: list) -> dict:
     cls = {"complete": 0, "high-quality": 0, "partial": 0, "fragment": 0}
     for s in scores:
         cls[s.completeness_class] = cls.get(s.completeness_class, 0) + 1
+    final_pkg = _final_packaging_classes(packaging or {},
+                                         terminal_repeat_by_contig or {})
+    pkg = {"DTR": 0, "cos": 0, "pac": 0, "undetermined": 0}
+    for c in final_pkg.values():
+        pkg[c] = pkg.get(c, 0) + 1
     return {
         "n_contigs":        str(n),
         "n_dtr":            str(n_dtr),
@@ -223,6 +255,10 @@ def _summarize(rows: list, scores: list, links: list, groups: list) -> dict:
         "n_partial":        str(cls["partial"]),
         "n_fragment":       str(cls["fragment"]),
         "n_recon_groups":   str(len(groups)),
+        "n_pack_dtr":       str(pkg["DTR"]),
+        "n_pack_cos":       str(pkg["cos"]),
+        "n_pack_pac":       str(pkg["pac"]),
+        "n_pack_undetermined": str(pkg["undetermined"]),
     }
 
 
@@ -236,6 +272,10 @@ def _print_completion_panel(sample_id, out_dir, rpt_dir, stats,
                  if have_bam else "[dim]BAM absent[/dim]")
     recon_line = (f"{stats['n_recon_groups']} groups"
                   if have_bam else "[dim]BAM absent[/dim]")
+    pack_line = (
+        f"DTR {stats['n_pack_dtr']}  cos {stats['n_pack_cos']}  "
+        f"pac {stats['n_pack_pac']}  undet {stats['n_pack_undetermined']}"
+        if have_bam else "[dim]BAM absent[/dim]")
     lines = [
         "[bold]Rescue signals (orthogonal evidence)[/bold]",
         f"  [cyan]Contigs measured     :[/cyan] {stats['n_contigs']}",
@@ -253,11 +293,15 @@ def _print_completion_panel(sample_id, out_dir, rpt_dir, stats,
         f"[dim]fragment[/dim] {stats['n_fragment']}",
         f"  [cyan]Fragment reconciliation :[/cyan] {recon_line} (paired-end linked)",
         "",
+        "[bold]Packaging strategy (descriptive — not scored)[/bold]",
+        f"  [cyan]Class :[/cyan] {pack_line}",
+        "",
         "[bold]Output[/bold]",
         f"  Signals     : {out_dir / (sample_id + '_rescue_signals.tsv')}",
         f"  Scored      : {out_dir / (sample_id + '_rescue_scored.tsv')}",
         f"  Links       : {out_dir / (sample_id + '_fragment_links.tsv')}",
         f"  Reconcile   : {out_dir / (sample_id + '_reconciliation.tsv')}",
+        f"  Packaging   : {out_dir / (sample_id + '_packaging.tsv')}",
         f"  Summary     : {rpt_dir / 'rescue_signals_summary.tsv'}",
     ]
     console.print(Panel(
@@ -276,11 +320,47 @@ def _write_links_tsv(links: list[FragmentLink], path: Path) -> Path:
     return path
 
 
+_PACKAGING_HEADERS = [
+    "contig", "packaging_class", "read_class", "terminal_repeat",
+    "tau_fwd", "pos_fwd", "peak_fwd", "tau_rev", "pos_rev", "peak_rev",
+    "n_reads", "rationale",
+]
+
+
+def _write_packaging_tsv(
+    packaging: dict[str, PackagingCall],
+    terminal_repeat_by_contig: dict[str, str],
+    path: Path,
+) -> Path:
+    """Write the descriptive packaging-strategy table, one row per contig.
+
+    ``packaging_class`` is the final call (``read_class`` with the sequence DTR
+    override); ``read_class`` and ``terminal_repeat`` are kept alongside so the
+    call is auditable against its evidence.
+    """
+    with open(path, "w") as fh:
+        fh.write("\t".join(_PACKAGING_HEADERS) + "\n")
+        for contig in sorted(packaging):
+            c = packaging[contig]
+            tr = terminal_repeat_by_contig.get(contig, "") or ""
+            final = final_packaging_class(c.read_class, tr)
+            rationale = c.rationale
+            if final == "DTR" and c.read_class != "DTR":
+                rationale = f"direct terminal repeat (sequence); {rationale}"
+            fh.write("\t".join(str(v) for v in [
+                contig, final, c.read_class, tr or "none",
+                c.tau_fwd, c.pos_fwd, c.peak_fwd, c.tau_rev, c.pos_rev, c.peak_rev,
+                c.n_reads, rationale,
+            ]) + "\n")
+    return path
+
+
 _TSV_HEADERS = [
     "sample", "n_contigs", "n_dtr", "n_itr",
     "n_graph_circular", "n_skew_coherent", "n_cov_uniform", "n_terminus",
     "n_fragment_links", "n_recon_groups",
     "n_complete", "n_high_quality", "n_partial", "n_fragment",
+    "n_pack_dtr", "n_pack_cos", "n_pack_pac", "n_pack_undetermined",
 ]
 
 

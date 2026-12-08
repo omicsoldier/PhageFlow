@@ -130,3 +130,72 @@ def test_terminus_feeds_signals_table(tmp_path):
     out = write_signals_tsv(rows, tmp_path / "out.tsv")
     header = out.read_text().splitlines()[0].split("\t")
     assert "terminus_tau" in header and "has_terminus" in header
+
+
+# ── Packaging-strategy classification ─────────────────────────────────────────
+
+from phageflow.rescue.packaging import (  # noqa: E402
+    final_packaging_class,
+    packaging_classes,
+    terminus_and_packaging,
+)
+
+
+def test_packaging_cos_both_strands_flank_one_junction():
+    lengths = {"c1": 1000}
+    # Forward 5' ends pile at pos 1; reverse 5' ends pile at pos 1000 — the two
+    # single-strand nicks of a cohesive-end genome, adjacent across the origin.
+    lines = [_sam(f"f{i}", 0, "c1", 1) for i in range(40)]
+    lines += [_sam(f"r{i}", 16, "c1", 901, "100M") for i in range(40)]
+    call = packaging_classes(iter_sam(lines), lengths)["c1"]
+    assert call.read_class == "cos"
+    assert call.pos_fwd == 1 and call.pos_rev == 1000
+    assert call.tau_fwd > 20 and call.tau_rev > 20
+    assert "cohesive" in call.rationale
+
+
+def test_packaging_pac_single_strand_peak():
+    lengths = {"c1": 1000}
+    # Forward strand has a sharp pac peak; reverse strand is diffuse (no peak).
+    lines = [_sam(f"f{i}", 0, "c1", 1) for i in range(40)]
+    lines += [_sam(f"r{i}", 16, "c1", 1 + i * 20, "100M") for i in range(20)]
+    call = packaging_classes(iter_sam(lines), lengths)["c1"]
+    assert call.read_class == "pac"
+    assert "directional" in call.rationale or "pac" in call.rationale
+
+
+def test_packaging_undetermined_flat():
+    lengths = {"c1": 1000}
+    lines = [_sam(f"r{i}", 0, "c1", 1 + i * 10) for i in range(100)]  # one per pos
+    call = packaging_classes(iter_sam(lines), lengths)["c1"]
+    assert call.read_class == "undetermined"
+    assert "no significant" in call.rationale
+
+
+def test_packaging_both_significant_but_not_colocated_is_undetermined():
+    lengths = {"c1": 1000}
+    lines = [_sam(f"f{i}", 0, "c1", 1) for i in range(40)]            # fwd peak @1
+    lines += [_sam(f"r{i}", 16, "c1", 401, "100M") for i in range(40)]  # rev peak @500
+    call = packaging_classes(iter_sam(lines), lengths)["c1"]
+    assert call.read_class == "undetermined"
+    assert "not co-located" in call.rationale
+
+
+def test_final_packaging_class_dtr_overrides_read_call():
+    # A sequence DTR is the strongest signature → overrides any read class.
+    assert final_packaging_class("cos", "DTR") == "DTR"
+    assert final_packaging_class("pac", "dtr") == "DTR"      # case-insensitive
+    assert final_packaging_class("undetermined", "DTR") == "DTR"
+    # No DTR → read class is kept (ITR does not force a packaging class).
+    assert final_packaging_class("pac", "ITR") == "pac"
+    assert final_packaging_class("cos", "") == "cos"
+
+
+def test_terminus_and_packaging_single_pass_matches_terminus_stats():
+    lengths = {"c1": 1000}
+    lines = [_sam(f"f{i}", 0, "c1", 1) for i in range(40)]
+    lines += [_sam(f"r{i}", 16, "c1", 901, "100M") for i in range(40)]
+    term_only = terminus_stats(iter_sam(lines), lengths)
+    term_combined, pack = terminus_and_packaging(iter_sam(lines), lengths)
+    assert term_combined == term_only          # identical terminus statistic
+    assert pack["c1"].read_class == "cos"
