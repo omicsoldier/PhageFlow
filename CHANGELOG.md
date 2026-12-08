@@ -6,6 +6,21 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Rescue benchmark harness — dependency-free scaffold (`phageflow/bench/`).**
+  The pure-Python core of the planned calibration/validation benchmark for the
+  genome-rescue subsystem: synthetic ground-truth genomes with a controllable
+  two-domain GC skew and optional direct terminal repeat (`truth.py`); a
+  fragmenter that cuts a genome into contigs with known completeness labels
+  (`fragment.py`); a read-start (SAM) simulator reproducing `cos`/`pac`/flat
+  packaging signatures without an aligner (`simulate.py`); and calibration
+  metrics — Brier score, AUROC (ties averaged), reliability-diagram bins, and a
+  pool-adjacent-violators isotonic recalibration map (`metrics.py`) — tied to the
+  rescue score via `evaluate.py`. The whole loop (synthesize → fragment →
+  simulate → score → evaluate) runs in CI with no external tool. The harness only
+  **measures** the score; the per-signal priors stay unchanged until a real
+  calibration run (victus-side: read simulation, assembly, comparator runs
+  against metaviralSPAdes + CheckV, Phables optional) replaces them. Added 15
+  unit tests.
 - **Packaging-strategy classification (genome rescue, descriptive).** The
   read-start pileup already computed for the terminus τ signal is reused — in the
   **same single BAM pass** — to classify each contig's DNA-packaging strategy
