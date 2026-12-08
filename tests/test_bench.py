@@ -255,14 +255,13 @@ def test_run_benchmark_fragment_mode_writes_report(tmp_path):
 
 # ── Faithful read-level signals: circular template + read mapping ─────────────
 
-from phageflow.bench.truth import TruthGenome, simulation_template   # noqa: E402
+from phageflow.bench.truth import simulation_template               # noqa: E402
 from phageflow.bench.mapreads import (                               # noqa: E402
     _aggregate_depth,
     build_depth_cmd,
     build_index_cmd,
     build_map_sort_cmd,
     coverage_tsv_from_bam,
-    mapper_available,
 )
 from phageflow.modules.coverage import _parse_coverage               # noqa: E402
 
