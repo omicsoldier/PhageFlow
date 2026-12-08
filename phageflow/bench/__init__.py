@@ -20,12 +20,20 @@ Only the standard library is used here.
 
 from __future__ import annotations
 
+from phageflow.bench.assemble import assemble, build_spades_cmd, spades_available
 from phageflow.bench.evaluate import calibration_report, pair_confidence_with_truth
 from phageflow.bench.fragment import (
     Fragment,
     fragment_genome,
     truth_labels,
     write_fragments_fasta,
+)
+from phageflow.bench.harness import (
+    BenchItem,
+    default_panel,
+    effective_mode,
+    label_contigs_by_length,
+    run_benchmark,
 )
 from phageflow.bench.metrics import (
     Confusion,
@@ -37,24 +45,40 @@ from phageflow.bench.metrics import (
     pav_isotonic,
     reliability_bins,
 )
+from phageflow.bench.simreads import (
+    reads_for_coverage,
+    simulate_reads,
+    simulator_available,
+)
 from phageflow.bench.simulate import simulate_sam
 from phageflow.bench.truth import TruthGenome, synthesize_genome
 
 __all__ = [
+    "BenchItem",
     "Confusion",
     "Fragment",
     "ReliabilityBin",
     "TruthGenome",
     "apply_isotonic",
+    "assemble",
     "auroc",
     "brier_score",
+    "build_spades_cmd",
     "calibration_report",
     "confusion_at",
+    "default_panel",
+    "effective_mode",
     "fragment_genome",
+    "label_contigs_by_length",
     "pair_confidence_with_truth",
     "pav_isotonic",
+    "reads_for_coverage",
     "reliability_bins",
+    "run_benchmark",
+    "simulate_reads",
     "simulate_sam",
+    "simulator_available",
+    "spades_available",
     "synthesize_genome",
     "truth_labels",
     "write_fragments_fasta",

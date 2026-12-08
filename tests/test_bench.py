@@ -176,3 +176,74 @@ def test_benchmark_end_to_end_complete_scores_above_fragments(tmp_path):
     report = calibration_report(probs, labels)
     assert report["n"] == len(frags) and report["n_positive"] == 1
     assert 0.0 <= report["brier"] <= 1.0
+
+
+# ── Victus-side wrappers: command builders (pure, no tools) ──────────────────
+
+from phageflow.bench.assemble import build_spades_cmd          # noqa: E402
+from phageflow.bench.harness import (                          # noqa: E402
+    label_contigs_by_length,
+    run_benchmark,
+)
+from phageflow.bench.simreads import (                         # noqa: E402
+    build_art_cmd,
+    build_iss_cmd,
+    reads_for_coverage,
+)
+
+
+def test_build_spades_cmd():
+    cmd = build_spades_cmd("r1.fq", "r2.fq", "/out", threads=4, memory_gb=16)
+    assert cmd[0] == "spades.py"
+    assert "--pe1-1" in cmd and "--pe1-2" in cmd and "-o" in cmd
+    assert "--metaviral" not in cmd
+    meta = build_spades_cmd("r1", "r2", "/o", threads=1, memory_gb=8, metaviral=True)
+    assert meta[1] == "--metaviral"
+
+
+def test_reads_for_coverage_and_sim_cmds():
+    assert reads_for_coverage(30, 6000, 150) == 600       # 30*6000/(2*150)
+    iss = build_iss_cmd("g.fa", "/out/pref", n_reads=1000, seed=3)
+    assert iss[0] == "iss" and "--n_reads" in iss and "--seed" in iss
+    art = build_art_cmd("g.fa", "/out/pref", fold_coverage=30.0)
+    assert art[0] == "art_illumina" and "-f" in art and "-p" in art
+
+
+def test_label_contigs_by_length():
+    items = label_contigs_by_length({"n1": 5000, "n2": 1000}, "g", "30", 5000)
+    by = {it.contig: it for it in items}
+    assert by["n1"].is_complete and by["n1"].completeness_truth == 1.0
+    assert not by["n2"].is_complete and by["n2"].completeness_truth == 0.2
+
+
+def test_effective_mode_follows_tool_availability(monkeypatch):
+    import phageflow.bench.harness as h
+    monkeypatch.setattr(h, "simulator_available", lambda: "iss")
+    monkeypatch.setattr(h, "spades_available", lambda: True)
+    assert h.effective_mode("auto") == "assembly"
+    monkeypatch.setattr(h, "spades_available", lambda: False)
+    assert h.effective_mode("auto") == "fragment"
+    assert h.effective_mode("fragment") == "fragment"       # explicit wins
+
+
+def test_run_benchmark_fragment_mode_writes_report(tmp_path):
+    from types import SimpleNamespace
+    cfg = SimpleNamespace(results=lambda step: tmp_path / step, threads=2, memory_gb=8)
+    specs = [
+        TruthGenome("dtr", 3000, "circular", "DTR", dtr_len=200),
+        TruthGenome("plain", 3000, "linear", "none"),
+    ]
+    out = tmp_path / "bench"
+    report = run_benchmark(cfg, specs, mode="fragment", out_dir=out, seed=1)
+
+    assert report["mode"] == "fragment" and report["simulator"] == "none"
+    # Each genome yields one complete contig + a fragmented set.
+    assert report["n_positive"] == 2
+    assert report["n"] >= 2
+    assert 0.0 <= report["brier"] <= 1.0
+
+    for name in ("benchmark_scores.tsv", "benchmark_calibration.tsv",
+                 "benchmark_reliability.tsv", "benchmark_isotonic.tsv"):
+        assert (out / name).exists(), name
+    scores = (out / "benchmark_scores.tsv").read_text()
+    assert "truth_complete" in scores.splitlines()[0]

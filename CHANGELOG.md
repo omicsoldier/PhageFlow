@@ -6,6 +6,20 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **`phageflow bench` — end-to-end rescue benchmark runner.** Drives the harness
+  from a single command: synthesises the ground-truth panel, and in *assembly*
+  mode simulates Illumina reads per genome (InSilicoSeq preferred, else ART —
+  `bench/simreads.py`) and assembles them with SPAdes (`bench/assemble.py`),
+  scores the resulting contigs with the rescue subsystem, labels each contig by
+  the fraction of its source genome it covers, and writes a calibration report
+  (`benchmark_scores.tsv`, `benchmark_calibration.tsv`, `benchmark_reliability.tsv`,
+  `benchmark_isotonic.tsv`). With no simulator/assembler installed it falls back
+  to deterministic fragmentation, so the command runs anywhere; `--mode` forces
+  either path. The read simulators and SPAdes are detected and skippable (no new
+  hard dependency, no dedicated env); the command builders and the orchestrator
+  (fragment mode) are covered by unit tests. The harness only **measures** the
+  score — the noisy-OR priors are unchanged pending an adopted calibration run.
+  Added 5 unit tests.
 - **Rescue benchmark harness — dependency-free scaffold (`phageflow/bench/`).**
   The pure-Python core of the planned calibration/validation benchmark for the
   genome-rescue subsystem: synthetic ground-truth genomes with a controllable
