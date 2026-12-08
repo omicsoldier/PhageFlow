@@ -26,9 +26,13 @@ from typing import NamedTuple, Optional, Sequence
 from phageflow.bench.assemble import assemble, spades_available
 from phageflow.bench.evaluate import calibration_report, pair_confidence_with_truth
 from phageflow.bench.fragment import fragment_genome, write_fragments_fasta
+from phageflow.bench.mapreads import (
+    coverage_tsv_from_bam, map_reads, mapper_available, stream_sam,
+)
 from phageflow.bench.simreads import simulate_reads, simulator_available
-from phageflow.bench.truth import TruthGenome, synthesize_genome
+from phageflow.bench.truth import TruthGenome, simulation_template, synthesize_genome
 from phageflow.modules.coverage import _contig_lengths
+from phageflow.rescue.packaging import iter_sam, terminus_and_packaging
 from phageflow.rescue.score import score_all
 from phageflow.rescue.signals import compute_rescue_signals
 
@@ -83,6 +87,8 @@ class _Assembly(NamedTuple):
     contigs: Path
     gfa: Optional[Path]
     items: dict[str, BenchItem]       # contig id → truth
+    terminus: Optional[dict] = None   # contig id → TerminusStat (read-mapped)
+    coverage_tsv: Optional[Path] = None  # CoverM-layout depth table
 
 
 def _produce_fragment(spec: TruthGenome, seq: str, work: Path,
@@ -105,15 +111,22 @@ def _produce_assembly(spec: TruthGenome, seq: str, work: Path, *,
                       tool: str, coverages: Sequence[float], seed: int,
                       threads: int, memory_gb: int,
                       complete_frac: float) -> list[_Assembly]:
-    """Assembly path: simulate reads + assemble per coverage; skip failures."""
+    """Assembly path: simulate reads + assemble per coverage; skip failures.
+
+    Reads are simulated from :func:`simulation_template` (a circular genome is
+    given an origin-spanning overlap so the assembler can close it and the
+    ``graph_circular`` signal fires), then mapped back to the assembled contigs
+    to drive the terminus and coverage-CV signals from real evidence.
+    """
+    template = simulation_template(spec, seq)
     genome_fa = work / f"{spec.id}_genome.fasta"
-    genome_fa.write_text(f">{spec.id}\n{seq}\n")
+    genome_fa.write_text(f">{spec.id}\n{template}\n")
     out: list[_Assembly] = []
     for cov in coverages:
         tag = f"{spec.id}_cov{int(cov)}"
         reads = simulate_reads(
             genome_fa, work / f"{tag}_reads", tool=tool, coverage=cov,
-            genome_len=len(seq), seed=seed, log_file=work / f"{tag}_sim.log")
+            genome_len=len(template), seed=seed, log_file=work / f"{tag}_sim.log")
         if reads is None:
             continue
         r1, r2 = reads
@@ -124,12 +137,25 @@ def _produce_assembly(spec: TruthGenome, seq: str, work: Path, *,
             continue
         contigs, gfa = result
         lengths = _contig_lengths(contigs)
+        # Faithful read-level signals: realign the simulated reads to the
+        # assembled contigs and derive terminus τ + coverage CV from that BAM —
+        # the same evidence Module 04 + Module RS use on real data.
+        terminus: Optional[dict] = None
+        coverage_tsv: Optional[Path] = None
+        bam = map_reads(r1, r2, contigs, work / f"{tag}.sorted.bam",
+                        threads=threads, log_file=work / f"{tag}_map.log")
+        if bam is not None:
+            terminus, _pack = terminus_and_packaging(
+                iter_sam(stream_sam(bam, threads)), lengths)
+            coverage_tsv = coverage_tsv_from_bam(
+                bam, lengths, work / f"{tag}_coverage.tsv",
+                threads=threads, log_file=work / f"{tag}_map.log")
         items = {
             it.contig: it for it in label_contigs_by_length(
                 lengths, spec.id, str(int(cov)), len(seq),
                 complete_frac=complete_frac)
         }
-        out.append(_Assembly(contigs, gfa, items))
+        out.append(_Assembly(contigs, gfa, items, terminus or None, coverage_tsv))
     return out
 
 
@@ -153,6 +179,7 @@ def run_benchmark(
 
     run_mode = effective_mode(mode)
     tool = simulator_available() if run_mode == "assembly" else None
+    mapper = mapper_available() if (run_mode == "assembly" and tool) else None
     threads = int(getattr(cfg, "threads", 4))
     memory_gb = int(getattr(cfg, "memory_gb", 16))
 
@@ -170,7 +197,10 @@ def run_benchmark(
     all_probs: list[float] = []
     all_labels: list[int] = []
     for asm in assemblies:
-        rows = compute_rescue_signals(asm.contigs, gfa_path=asm.gfa)
+        rows = compute_rescue_signals(
+            asm.contigs, gfa_path=asm.gfa,
+            coverage_tsv=asm.coverage_tsv,
+            terminus_by_contig=asm.terminus)
         scores = score_all(rows)
         truth = {cid: int(it.is_complete) for cid, it in asm.items.items()}
         for s in scores:
@@ -192,6 +222,7 @@ def run_benchmark(
     report = calibration_report(all_probs, all_labels)
     report["mode"] = run_mode
     report["simulator"] = tool or "none"
+    report["mapper"] = mapper or "none"
     report["n_assemblies"] = len(assemblies)
     _write_report(report, score_rows, out_dir)
     report["out_dir"] = str(out_dir)

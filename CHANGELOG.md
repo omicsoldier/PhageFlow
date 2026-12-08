@@ -6,6 +6,21 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Faithful benchmark — all six rescue signals exercised from real evidence
+  (`bench/mapreads.py`, `bench/truth.py`).** In *assembly* mode the benchmark no
+  longer measured only the sequence-level signals: the graph-circular, terminus
+  and coverage-CV signals never fired, so a complete circular genome could score
+  like a fragment. Now (1) circular genomes are simulated from an origin-spanning
+  template (`simulation_template`) so SPAdes closes them and `graph_circular`
+  fires; and (2) the simulated reads are realigned to the assembled contigs
+  (bwa-mem2 → sorted BAM) and the **terminus τ** and **coverage-CV** signals are
+  derived from that BAM via the *same* `terminus_and_packaging` /
+  CoverM-layout-coverage path the pipeline uses on real data (Module 04 +
+  Module RS) — no ground-truth leakage. The aligner is detected and skippable
+  (no new hard dependency, no dedicated env): without bwa-mem2/samtools the run
+  proceeds with those read-level signals reported absent. The command builders
+  and the depth→coverage aggregation are unit-tested; the harness still only
+  **measures** the score — priors unchanged. Added 7 unit tests.
 - **`phageflow bench` — end-to-end rescue benchmark runner.** Drives the harness
   from a single command: synthesises the ground-truth panel, and in *assembly*
   mode simulates Illumina reads per genome (InSilicoSeq preferred, else ART —

@@ -251,3 +251,110 @@ def test_run_benchmark_fragment_mode_writes_report(tmp_path):
         assert (out / name).exists(), name
     scores = (out / "benchmark_scores.tsv").read_text()
     assert "truth_complete" in scores.splitlines()[0]
+
+
+# ── Faithful read-level signals: circular template + read mapping ─────────────
+
+from phageflow.bench.truth import TruthGenome, simulation_template   # noqa: E402
+from phageflow.bench.mapreads import (                               # noqa: E402
+    _aggregate_depth,
+    build_depth_cmd,
+    build_index_cmd,
+    build_map_sort_cmd,
+    coverage_tsv_from_bam,
+    mapper_available,
+)
+from phageflow.modules.coverage import _parse_coverage               # noqa: E402
+
+
+def test_simulation_template_wraps_circular_only():
+    circ = TruthGenome("c", 4000, "circular", "none")
+    seq = synthesize_genome(circ, seed=1)
+    tmpl = simulation_template(circ, seq)
+    # Origin-spanning overlap appended (min(1000, len//2)); contig truth is still seq.
+    assert len(tmpl) == len(seq) + 1000
+    assert tmpl.startswith(seq)
+    assert tmpl[len(seq):] == seq[:1000]            # wrapped prefix
+
+    lin = TruthGenome("l", 4000, "linear", "none")
+    lseq = synthesize_genome(lin, seed=1)
+    assert simulation_template(lin, lseq) == lseq    # linear unchanged
+
+
+def test_simulation_template_short_circular_caps_overlap():
+    tiny = TruthGenome("t", 300, "circular", "none")
+    seq = synthesize_genome(tiny, seed=0)
+    tmpl = simulation_template(tiny, seq)
+    assert len(tmpl) == len(seq) + len(seq) // 2     # overlap capped at len//2
+
+
+def test_mapreads_command_builders_shape_and_pipe():
+    idx = build_index_cmd("/w/contigs.fasta")
+    assert idx.startswith("bwa-mem2 index ")
+
+    cmd = build_map_sort_cmd("/w/contigs.fasta", "/w/r1.fq", "/w/r2.fq",
+                             "/w/out.bam", threads=8)
+    assert "bwa-mem2 mem -t 8" in cmd
+    assert "| samtools sort -@ 8 -o" in cmd          # piped into sort
+    assert cmd.rstrip().endswith("-")                # read SAM from stdin
+
+    dep = build_depth_cmd("/w/out.bam", "/w/d.tsv")
+    assert dep.startswith("samtools depth -a ")
+    assert " > " in dep                              # redirect to file
+
+
+def test_mapper_available_gated_on_tools(monkeypatch):
+    import phageflow.bench.mapreads as m
+    monkeypatch.setattr(m, "check_tool", lambda n: True)
+    assert m.mapper_available() == "bwa-mem2"
+    monkeypatch.setattr(m, "check_tool", lambda n: n != "samtools")
+    assert m.mapper_available() is None
+    monkeypatch.setattr(m, "check_tool", lambda n: n != "bwa-mem2")
+    assert m.mapper_available() is None
+
+
+def test_aggregate_depth_mean_variance_breadth(tmp_path):
+    # Contig A: flat depth 10 over 4 bp → var 0, covered 4.
+    # Contig B: 0,0,20,20 → mean 10, var 100, covered 2.
+    d = tmp_path / "d.tsv"
+    d.write_text("A\t1\t10\nA\t2\t10\nA\t3\t10\nA\t4\t10\n"
+                 "B\t1\t0\nB\t2\t0\nB\t3\t20\nB\t4\t20\n")
+    acc = _aggregate_depth(d)
+    assert acc["A"]["n"] == 4 and acc["A"]["sum"] == 40 and acc["A"]["covered"] == 4
+    assert acc["B"]["covered"] == 2 and acc["B"]["sum"] == 40
+
+
+def test_coverage_tsv_from_bam_is_coverm_parseable(tmp_path, monkeypatch):
+    import phageflow.bench.mapreads as m
+
+    # Stand in for `samtools depth -a BAM > TSV`: write a known per-base table.
+    def fake_depth(cmd, log_file=None, check=True, cwd=None):
+        out = cmd.split(" > ", 1)[1].strip().strip("'")
+        with open(out, "w") as fh:
+            fh.write("A\t1\t30\nA\t2\t30\nA\t3\t30\nA\t4\t30\n"   # even → CV 0
+                     "B\t1\t0\nB\t2\t0\nB\t3\t0\nB\t4\t40\n")      # spiky → CV > 1
+        from types import SimpleNamespace
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(m, "run_pipeline", fake_depth)
+    lengths = {"A": 4, "B": 4}
+    tsv = coverage_tsv_from_bam(tmp_path / "x.bam", lengths,
+                                tmp_path / "cov.tsv", threads=1)
+    assert tsv is not None and tsv.exists()
+    header = tsv.read_text().splitlines()[0].split("\t")
+    assert header == ["Contig", "Mean", "Trimmed Mean", "Covered Bases", "Variance"]
+
+    # The CoverM parser reads it and derives the CV the coverage signal uses.
+    metrics = {row["contig"]: row for row in _parse_coverage(tsv, lengths=lengths)}
+    assert metrics["A"]["cv"] == 0.0                 # uniform depth
+    assert metrics["B"]["cv"] > 1.0                  # highly uneven
+    assert metrics["A"]["breadth"] == 1.0
+
+
+def test_fragment_mode_reports_mapper_none(tmp_path):
+    from types import SimpleNamespace
+    cfg = SimpleNamespace(results=lambda step: tmp_path / step, threads=2, memory_gb=8)
+    specs = [TruthGenome("g", 3000, "circular", "DTR", dtr_len=200)]
+    report = run_benchmark(cfg, specs, mode="fragment",
+                           out_dir=tmp_path / "b", seed=1)
+    assert report["mapper"] == "none"                # no mapping without assembly

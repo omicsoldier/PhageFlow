@@ -65,3 +65,35 @@ def synthesize_genome(spec: TruthGenome, seed: int = 0) -> str:
     if spec.packaging == "DTR" and spec.dtr_len > 0:
         s = s + s[: spec.dtr_len]
     return s
+
+
+# Origin-spanning overlap appended to a circular genome before read simulation.
+# Must comfortably exceed the sequencing insert size so that some read pairs
+# straddle the origin; SPAdes then sees end→start k-mer continuity and reports
+# the contig as a closed (self-looping) segment in the GFA — the evidence the
+# ``graph_circular`` rescue signal reads.
+_CIRC_OVERLAP = 1000
+
+
+def simulation_template(spec: TruthGenome, seq: str, *,
+                        overlap: int = _CIRC_OVERLAP) -> str:
+    """Return the sequence to simulate reads *from* (not the ground truth).
+
+    For a **circular** genome the read library must contain fragments that span
+    the origin, otherwise the assembler cannot detect closure and the
+    ``graph_circular`` signal never fires even for a perfectly complete genome.
+    We model this faithfully — exactly as a circular molecule is sequenced — by
+    appending a copy of the genome's own prefix (an origin-spanning overlap).
+    The assembler collapses the redundancy, so the assembled contig length still
+    matches the unique genome; only the read starts change.
+
+    For a **linear** genome the template is the genome unchanged: no origin to
+    span, and ``graph_circular`` is correctly expected not to fire.
+
+    The ground-truth sequence (and the length used to label completeness) stays
+    ``seq``; this is only the read-simulation input.
+    """
+    if spec.topology != "circular":
+        return seq
+    ov = min(overlap, len(seq) // 2)
+    return seq + seq[:ov] if ov > 0 else seq
