@@ -6,6 +6,22 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Packaging-strategy classification (genome rescue, descriptive).** The
+  read-start pileup already computed for the terminus τ signal is reused — in the
+  **same single BAM pass** — to classify each contig's DNA-packaging strategy
+  short-read-only: **`cos`** (significant start peak on both strands flanking one
+  junction — cohesive ends), **`pac`** (peak on a single strand — directional /
+  headful pac-site packaging), **`undetermined`** (no significant terminus), with
+  a sequence direct terminal repeat overriding to **`DTR`** (terminally redundant
+  / T7-like). Written to a new `{sample}_packaging.tsv` (final class + `read_class`
+  + `terminal_repeat` + per-strand τ/position, fully auditable). It is
+  **descriptive**: it does **not** feed the noisy-OR confidence, and the
+  `rescue_signals.tsv` / `rescue_scored.tsv` tables are byte-identical to before
+  (the terminus statistic is refactored to share the pileup pass with no change
+  in output). Thresholds and the cohesive-end co-location window are v0 heuristics
+  to be calibrated by the planned benchmark. New `packaging_classes`,
+  `terminus_and_packaging` and `final_packaging_class` in
+  `phageflow/rescue/packaging.py`; added 6 unit tests (all on synthetic SAM).
 - **geNomad family recovered for ssDNA / novel genomes (Modules 09, 10, 14).**
   taxmyPHAGE only classifies dsDNA phages with a close ICTV relative, so ssDNA
   families and truly novel genomes were left with no family-level call at all.

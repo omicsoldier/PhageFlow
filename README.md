@@ -1333,9 +1333,26 @@ of Phables (which needs the proprietary Gurobi solver). Written to
 `{sample}_reconciliation.tsv` (members, structure, total length, support,
 confidence).
 
+**Packaging-strategy classification (descriptive).** The same read-start pileup
+also carries the *shape* of the terminus, which reflects the phage's DNA
+packaging strategy (Casjens & Gilcrease 2009). From the per-strand peaks alone,
+`rescue-signals` classifies each contig short-read-only as **`cos`** (a
+significant start peak on *both* strands flanking one junction — cohesive ends,
+λ-like), **`pac`** (a peak on a *single* strand — directional / headful
+*pac*-site packaging, the other end circularly permuted), or **`undetermined`**
+(no significant terminus). A sequence **direct terminal repeat** overrides the
+read call to **`DTR`** (terminally redundant / T7-like). This is written to its
+own `{sample}_packaging.tsv` (final class + `read_class` + `terminal_repeat` +
+per-strand τ/position so each call is auditable) and is **descriptive only**: it
+does **not** feed the noisy-OR confidence, and the signals / scored tables are
+unchanged by it. The peak-significance thresholds and the cohesive-end
+co-location window are v0 heuristics, to be calibrated by the simulation
+benchmark.
+
 ```bash
 phageflow rescue-signals --project my_run --sample-id uce01
 # → work/rescue_signals/uce01/uce01_rescue_signals.tsv  (per-contig, Figure-1 table)
+#   work/rescue_signals/uce01/uce01_packaging.tsv       (packaging strategy)
 #   reports/rescue_signals/uce01/rescue_signals_summary.tsv
 ```
 
@@ -1356,6 +1373,9 @@ Planned, not yet implemented — each awaits explicit go-ahead:
   fragment linkage.
 - [x] **Rescue-confidence score** + evidence integration (noisy-OR) and
   Gurobi-free fragment reconciliation (networkx) on top of the signals table.
+- [x] **Packaging-strategy classification** — descriptive `cos`/`pac`/`DTR`/
+  `undetermined` call per contig from the read-start pileup shape
+  (`{sample}_packaging.tsv`); not scored.
 - [ ] **Rescue benchmark harness** — simulate → fragment → rescue, compared
   against metaviralSPAdes + CheckV and Phables. **Calibrates** the per-signal
   evidence strengths and completeness-class thresholds.
