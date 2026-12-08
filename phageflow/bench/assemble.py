@@ -49,27 +49,52 @@ def build_spades_cmd(
     return cmd
 
 
+# Fallback k-mer ladder for low-coverage retries. SPAdes auto-selects a k set
+# that, at very low coverage, reaches a large k (e.g. 55) whose per-k-mer depth
+# is too thin to fit the coverage model → "Invalid kmer coverage histogram"
+# (spades-core, OS return 64). Retrying with successively smaller top-k raises
+# the per-k-mer depth and lets low-coverage libraries assemble (into fragments),
+# instead of being dropped entirely.
+_K_FALLBACKS = ("21,33", "21")
+
+
+def _k_attempts(kmers: Optional[str]) -> list[Optional[str]]:
+    """k-mer settings to try in order; explicit ``kmers`` disables fallback."""
+    if kmers is not None:
+        return [kmers]
+    return [None, *_K_FALLBACKS]
+
+
 def assemble(
     r1: Path, r2: Path, out_dir: Path, *,
     threads: int = 4, memory_gb: int = 16,
     kmers: Optional[str] = None, metaviral: bool = False,
     log_file: Optional[Path] = None, force: bool = False,
 ) -> Optional[tuple[Path, Optional[Path]]]:
-    """Assemble *r1*/*r2* into contigs; return ``(contigs, gfa_or_None)`` or None."""
+    """Assemble *r1*/*r2* into contigs; return ``(contigs, gfa_or_None)`` or None.
+
+    On failure with auto-selected k (``kmers=None``), retries with a smaller
+    top-k (see :data:`_K_FALLBACKS`) so low-coverage libraries that break the
+    SPAdes coverage model still assemble rather than being skipped.
+    """
     out_dir = Path(out_dir)
-    if force and out_dir.exists():
-        shutil.rmtree(out_dir, ignore_errors=True)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    cmd = build_spades_cmd(r1, r2, out_dir, threads=threads, memory_gb=memory_gb,
-                           kmers=kmers, metaviral=metaviral)
-    try:
-        run_silent(cmd, log_file=log_file, check=True)
-    except Exception:  # noqa: BLE001 — assembly failure is non-fatal to the run
-        return None
-
     contigs = out_dir / "contigs.fasta"
-    if not contigs.exists() or contigs.stat().st_size == 0:
-        return None
-    gfa = out_dir / "assembly_graph.gfa"
-    return contigs, (gfa if gfa.exists() else None)
+
+    for attempt_k in _k_attempts(kmers):
+        if out_dir.exists():
+            shutil.rmtree(out_dir, ignore_errors=True)
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        cmd = build_spades_cmd(r1, r2, out_dir, threads=threads,
+                               memory_gb=memory_gb, kmers=attempt_k,
+                               metaviral=metaviral)
+        try:
+            run_silent(cmd, log_file=log_file, check=True)
+        except Exception:  # noqa: BLE001 — try a smaller k, else give up
+            continue
+
+        if contigs.exists() and contigs.stat().st_size > 0:
+            gfa = out_dir / "assembly_graph.gfa"
+            return contigs, (gfa if gfa.exists() else None)
+
+    return None
