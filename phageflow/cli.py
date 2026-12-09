@@ -606,23 +606,28 @@ def cmd_rescue_signals(config, workdir, output_dir, reports_dir, threads, force,
 @click.option("--coverages", default="5,30", show_default=True,
               help="Comma-separated fold coverages to simulate (assembly mode).")
 @click.option("--seed", default=0, show_default=True, type=int,
-              help="Random seed for genome synthesis and read simulation.")
+              help="Base random seed for genome synthesis and read simulation.")
+@click.option("--replicates", default=1, show_default=True, type=int,
+              help="Independent runs over seeds base..base+N-1; pooled for a "
+                   "larger, less overfit calibration set.")
 @click.option("--complete-frac", default=0.95, show_default=True, type=float,
               help="A contig covering >= this fraction of its genome is 'complete'.")
 def cmd_bench(config, workdir, output_dir, reports_dir, threads, force, project,
-              mode, coverages, seed, complete_frac):
+              mode, coverages, seed, replicates, complete_frac):
     """Run the genome-rescue benchmark and write a calibration report."""
     cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
     covs = tuple(float(c) for c in str(coverages).split(",") if c.strip())
     from phageflow.bench.harness import run_benchmark
     report = run_benchmark(
-        cfg, coverages=covs, mode=mode, seed=seed, complete_frac=complete_frac)
+        cfg, coverages=covs, mode=mode, seed=seed, replicates=replicates,
+        complete_frac=complete_frac)
     brier = f"{report['brier']:.4f}" if report["n"] else "n/a"
     auroc_v = f"{report['auroc']:.4f}" if report["n"] else "n/a"
     log_info(f"  mode={report['mode']}  simulator={report['simulator']}  "
              f"mapper={report.get('mapper', 'none')}  "
-             f"contigs={report['n']}  complete={report['n_positive']}")
-    log_info(f"  Brier={brier}  AUROC={auroc_v}")
+             f"genomes={report.get('n_genomes', '?')}  seeds={report.get('n_seeds', 1)}")
+    log_info(f"  contigs={report['n']}  complete={report['n_positive']}  "
+             f"Brier={brier}  AUROC={auroc_v}")
     log_info(f"  Report: {report['out_dir']}")
 # ---------------------------------------------------------------------------
 # quality

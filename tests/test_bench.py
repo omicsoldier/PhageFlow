@@ -414,3 +414,43 @@ def test_scores_tsv_has_signal_columns(tmp_path):
     for c in ("terminal_repeat", "graph_circular", "has_terminus",
               "coverage_cv", "n_signals", "signals"):
         assert c in cols, c
+
+
+# ── Expanded panel + seed replicates ──────────────────────────────────────────
+
+from phageflow.bench import default_panel                           # noqa: E402
+
+
+def test_default_panel_spans_the_signal_axes():
+    panel = default_panel()
+    assert len(panel) >= 10
+    topos = {g.topology for g in panel}
+    packs = {g.packaging for g in panel}
+    assert topos == {"circular", "linear"}
+    assert {"DTR", "cos", "pac", "none"} <= packs
+    # Circular genomes with NO terminal repeat: graph-circularity must stand alone.
+    assert any(g.topology == "circular" and g.packaging == "none" for g in panel)
+    lengths = sorted(g.length for g in panel)
+    assert lengths[0] <= 6000 and lengths[-1] >= 50000   # a real size range
+    assert len({g.id for g in panel}) == len(panel)      # unique ids
+
+
+def test_run_benchmark_replicates_pool_and_tag_seed(tmp_path):
+    from types import SimpleNamespace
+    cfg = SimpleNamespace(results=lambda step: tmp_path / step, threads=2, memory_gb=8)
+    specs = [
+        TruthGenome("dtr", 3000, "circular", "DTR", dtr_len=200),
+        TruthGenome("plain", 3000, "linear", "none"),
+    ]
+    one = run_benchmark(cfg, specs, mode="fragment", out_dir=tmp_path / "b1",
+                        seed=0, replicates=1)
+    three = run_benchmark(cfg, specs, mode="fragment", out_dir=tmp_path / "b3",
+                          seed=0, replicates=3)
+    assert one["n_seeds"] == 1 and three["n_seeds"] == 3
+    assert three["n"] == 3 * one["n"]                    # pooled over seeds
+    assert three["n_positive"] == 3 * one["n_positive"]
+
+    lines = (tmp_path / "b3" / "benchmark_scores.tsv").read_text().splitlines()
+    assert lines[0].split("\t")[0] == "seed"             # seed is the first column
+    seeds = {ln.split("\t")[0] for ln in lines[1:]}
+    assert seeds == {"0", "1", "2"}                      # every replicate recorded

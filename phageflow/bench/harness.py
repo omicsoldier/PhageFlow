@@ -49,13 +49,31 @@ class BenchItem(NamedTuple):
 
 
 def default_panel() -> list[TruthGenome]:
-    """A small fixed panel spanning packaging strategies and sizes."""
+    """Ground-truth panel spanning genome size, topology and packaging.
+
+    Twelve genomes from ~5 kb to ~60 kb cover the axes the rescue signals key
+    on: circular vs linear topology; DTR / cos / pac / no packaging; and — via
+    the two circular genomes with **no** terminal repeat (``mv_circular``,
+    ``circ_large``) — the case where graph-circularity must carry completeness
+    on its own, with no DTR to lean on. Short-read assembly collapses the
+    circular redundancy, so completeness is still labelled against the unique
+    length. Combined with ``replicates`` seeds this yields a calibration set
+    large enough to be read without overfitting.
+    """
     return [
-        TruthGenome("dtr_small", 5000, "circular", "DTR", dtr_len=300),
-        TruthGenome("dtr_large", 40000, "circular", "DTR", dtr_len=500),
-        TruthGenome("cos_phage", 48000, "linear", "cos"),
-        TruthGenome("pac_phage", 40000, "circular", "pac"),
-        TruthGenome("plain_phage", 30000, "linear", "none"),
+        # id                  len     topology    packaging  dtr_len
+        TruthGenome("mv_circular",   5000,  "circular", "none"),
+        TruthGenome("dtr_small",     5000,  "circular", "DTR", dtr_len=300),
+        TruthGenome("plain_small",  12000,  "linear",   "none"),
+        TruthGenome("cos_small",    15000,  "linear",   "cos"),
+        TruthGenome("dtr_mid",      18000,  "circular", "DTR", dtr_len=400),
+        TruthGenome("pac_mid",      25000,  "circular", "pac"),
+        TruthGenome("plain_phage",  30000,  "linear",   "none"),
+        TruthGenome("pac_phage",    40000,  "circular", "pac"),
+        TruthGenome("dtr_large",    40000,  "circular", "DTR", dtr_len=500),
+        TruthGenome("cos_phage",    48000,  "linear",   "cos"),
+        TruthGenome("circ_large",   60000,  "circular", "none"),
+        TruthGenome("dtr_jumbo",    60000,  "circular", "DTR", dtr_len=600),
     ]
 
 
@@ -161,6 +179,43 @@ def _produce_assembly(spec: TruthGenome, seq: str, work: Path, *,
 
 # ── Orchestration ────────────────────────────────────────────────────────────
 
+def _score_assembly(asm: _Assembly, seed: int) -> tuple[list[dict], list[float], list[int]]:
+    """Measure + score one assembly; return (report rows, probs, truth labels)."""
+    rows = compute_rescue_signals(
+        asm.contigs, gfa_path=asm.gfa,
+        coverage_tsv=asm.coverage_tsv,
+        terminus_by_contig=asm.terminus)
+    scores = score_all(rows)
+    sig = {r.contig: r for r in rows}
+    truth = {cid: int(it.is_complete) for cid, it in asm.items.items()}
+    out_rows: list[dict] = []
+    for s in scores:
+        it = asm.items.get(s.contig)
+        if it is None:
+            continue
+        r = sig.get(s.contig)
+        out_rows.append({
+            "seed": str(seed),
+            "contig": s.contig, "source": it.source_id,
+            "coverage": it.coverage, "length": str(it.length),
+            "completeness_truth": f"{it.completeness_truth:.4f}",
+            "truth_complete": str(int(it.is_complete)),
+            "confidence": f"{s.confidence:.4f}",
+            "completeness_class": s.completeness_class,
+            # Which orthogonal signals actually fired — the audit trail that
+            # makes the calibration interpretable (e.g. graph_circular vs DTR).
+            "terminal_repeat": (r.terminal_repeat_kind or "") if r else "",
+            "graph_circular": _fmt_opt(r.graph_circular) if r else "NA",
+            "has_terminus": _fmt_opt(r.has_terminus) if r else "NA",
+            "coverage_cv": (f"{r.coverage_cv:.4f}" if r and r.coverage_cv
+                            is not None else "NA"),
+            "n_signals": str(r.n_signals) if r else "0",
+            "signals": (r.signals if r else ""),
+        })
+    probs, labels = pair_confidence_with_truth(scores, truth)
+    return out_rows, probs, labels
+
+
 def run_benchmark(
     cfg,
     specs: Optional[Sequence[TruthGenome]] = None,
@@ -168,10 +223,17 @@ def run_benchmark(
     coverages: Sequence[float] = (5, 30),
     mode: str = "auto",
     seed: int = 0,
+    replicates: int = 1,
     complete_frac: float = 0.95,
     out_dir: Optional[Path] = None,
 ) -> dict:
-    """Run the benchmark and write the calibration report; return a summary dict."""
+    """Run the benchmark and write the calibration report; return a summary dict.
+
+    ``replicates`` independent runs use seeds ``seed, seed+1, …`` — each
+    re-synthesises the panel and re-simulates reads, so pooling them gives a
+    larger, less overfit calibration set than a single draw. Per-seed work is
+    kept in its own subdirectory and every score row records its ``seed``.
+    """
     specs = list(specs) if specs is not None else default_panel()
     out_dir = Path(out_dir) if out_dir else (cfg.results("benchmark") / "rescue")
     work = out_dir / "work"
@@ -183,58 +245,37 @@ def run_benchmark(
     threads = int(getattr(cfg, "threads", 4))
     memory_gb = int(getattr(cfg, "memory_gb", 16))
 
-    assemblies: list[_Assembly] = []
-    for spec in specs:
-        seq = synthesize_genome(spec, seed=seed)
-        if run_mode == "assembly" and tool:
-            assemblies += _produce_assembly(
-                spec, seq, work, tool=tool, coverages=coverages, seed=seed,
-                threads=threads, memory_gb=memory_gb, complete_frac=complete_frac)
-        else:
-            assemblies += _produce_fragment(spec, seq, work, complete_frac)
-
+    seeds = [seed + i for i in range(max(1, replicates))]
     score_rows: list[dict] = []
     all_probs: list[float] = []
     all_labels: list[int] = []
-    for asm in assemblies:
-        rows = compute_rescue_signals(
-            asm.contigs, gfa_path=asm.gfa,
-            coverage_tsv=asm.coverage_tsv,
-            terminus_by_contig=asm.terminus)
-        scores = score_all(rows)
-        sig = {r.contig: r for r in rows}
-        truth = {cid: int(it.is_complete) for cid, it in asm.items.items()}
-        for s in scores:
-            it = asm.items.get(s.contig)
-            if it is None:
-                continue
-            r = sig.get(s.contig)
-            score_rows.append({
-                "contig": s.contig, "source": it.source_id,
-                "coverage": it.coverage, "length": str(it.length),
-                "completeness_truth": f"{it.completeness_truth:.4f}",
-                "truth_complete": str(int(it.is_complete)),
-                "confidence": f"{s.confidence:.4f}",
-                "completeness_class": s.completeness_class,
-                # Which orthogonal signals actually fired — the audit trail that
-                # makes the calibration interpretable (e.g. graph_circular vs DTR).
-                "terminal_repeat": (r.terminal_repeat_kind or "") if r else "",
-                "graph_circular": _fmt_opt(r.graph_circular) if r else "NA",
-                "has_terminus": _fmt_opt(r.has_terminus) if r else "NA",
-                "coverage_cv": (f"{r.coverage_cv:.4f}" if r and r.coverage_cv
-                                is not None else "NA"),
-                "n_signals": str(r.n_signals) if r else "0",
-                "signals": (r.signals if r else ""),
-            })
-        probs, labels = pair_confidence_with_truth(scores, truth)
-        all_probs += probs
-        all_labels += labels
+    n_assemblies = 0
+
+    for sd in seeds:
+        seed_work = (work / f"seed{sd}") if len(seeds) > 1 else work
+        seed_work.mkdir(parents=True, exist_ok=True)
+        for spec in specs:
+            seq = synthesize_genome(spec, seed=sd)
+            if run_mode == "assembly" and tool:
+                produced = _produce_assembly(
+                    spec, seq, seed_work, tool=tool, coverages=coverages, seed=sd,
+                    threads=threads, memory_gb=memory_gb, complete_frac=complete_frac)
+            else:
+                produced = _produce_fragment(spec, seq, seed_work, complete_frac)
+            n_assemblies += len(produced)
+            for asm in produced:
+                rows, probs, labels = _score_assembly(asm, sd)
+                score_rows += rows
+                all_probs += probs
+                all_labels += labels
 
     report = calibration_report(all_probs, all_labels)
     report["mode"] = run_mode
     report["simulator"] = tool or "none"
     report["mapper"] = mapper or "none"
-    report["n_assemblies"] = len(assemblies)
+    report["n_assemblies"] = n_assemblies
+    report["n_seeds"] = len(seeds)
+    report["n_genomes"] = len(specs)
     _write_report(report, score_rows, out_dir)
     report["out_dir"] = str(out_dir)
     return report
@@ -259,7 +300,7 @@ def _write_report(report: dict, score_rows: list[dict], out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     _write_tsv(out_dir / "benchmark_scores.tsv", [
-        "contig", "source", "coverage", "length", "completeness_truth",
+        "seed", "contig", "source", "coverage", "length", "completeness_truth",
         "truth_complete", "confidence", "completeness_class",
         "terminal_repeat", "graph_circular", "has_terminus", "coverage_cv",
         "n_signals", "signals",

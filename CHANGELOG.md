@@ -5,6 +5,20 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Benchmark calibration set — expanded panel + seed replicates
+  (`bench/harness.py`, `phageflow bench --replicates`).** The ground-truth panel
+  grows from 5 to **12 genomes** spanning ~5–60 kb across both topologies and all
+  packaging types, including two **circular genomes with no terminal repeat**
+  (`mv_circular`, `circ_large`) that force graph-circularity to carry
+  completeness on its own. `run_benchmark(..., replicates=N)` (CLI
+  `--replicates`) runs N independent draws over seeds `base..base+N-1`, each
+  re-synthesising the panel and re-simulating reads, and **pools** them into one
+  calibration set — turning a handful of positives into a set large enough to
+  fit a reliability curve without overfitting. Every `benchmark_scores.tsv` row
+  now records its `seed`, and per-seed work is isolated in its own subdirectory.
+  Added 2 unit tests.
+
 ### Fixed
 - **Graph-circularity signal resurrected (`rescue/gfa.py`, `rescue/signals.py`,
   `modules/rescue_signals.py`, `modules/assembly.py`).** The `graph_circular`
