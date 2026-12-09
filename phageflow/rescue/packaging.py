@@ -31,7 +31,7 @@ with synthetic input and needs no ``samtools`` or ``pysam`` at test time.
    split map with one mate on each contig. Counting such cross-contig pairs
    yields a linkage graph whose edges say "these two contigs are parts of one
    molecule". This is the raw evidence consumed by the fragment-reconciliation
-   step (a later PR); v0 only measures and reports the per-pair link counts.
+   step (``reconcile.py``); here we only measure and report the per-pair links.
 
 3. Packaging-strategy classification (descriptive)
    -----------------------------------------------
@@ -53,9 +53,10 @@ with synthetic input and needs no ``samtools`` or ``pysam`` at test time.
 
    This classification is **descriptive**: it is reported in its own table and
    does **not** feed the rescue-confidence noisy-OR. The ``tau``/``has_terminus``
-   signal and its weight are unchanged. The peak-significance thresholds and the
-   cohesive-end co-location window are v0 heuristics, to be calibrated by the
-   planned simulation benchmark.
+   signal and its weight are unchanged. Because this call is descriptive and never
+   scored, the simulation benchmark (which calibrates the scored confidence) does
+   not tune it: the peak-significance thresholds and the cohesive-end co-location
+   window below stay fixed heuristics.
 
 Only the standard library is used here.
 """
@@ -76,12 +77,12 @@ _SUPPLEMENTARY = 0x800
 _CIGAR_RE = re.compile(r"(\d+)([MIDNSHP=X])")
 _REF_CONSUMING = frozenset("MDN=X")
 
-# v0 terminus-call heuristics (measurement thresholds, not a tuned classifier).
+# Terminus-call heuristics (measurement thresholds, not a tuned classifier).
 _DEFAULT_TAU_MIN = 20.0   # top start position >= 20x the uniform expectation
 _DEFAULT_PEAK_MIN = 20    # and backed by at least this many reads
 # Max distance (bp, circular) between the two strand peaks to call cohesive ends.
 # Accommodates the single-strand overhang (λ cos = 12 nt) plus assembly/rounding
-# noise; a v0 heuristic to be calibrated by the planned benchmark.
+# noise; a fixed heuristic (this descriptive call is not scored or calibrated).
 _DEFAULT_COS_WINDOW = 20
 
 
@@ -115,7 +116,7 @@ class TerminusStat(NamedTuple):
     position: int         # 1-based position of that peak
     strand: str           # "+" or "-"
     n_reads: int          # mapped primary reads on the contig
-    has_terminus: bool    # tau and peak both clear the v0 thresholds
+    has_terminus: bool    # tau and peak both clear the thresholds
 
 
 def _ref_span(cigar: str) -> int:

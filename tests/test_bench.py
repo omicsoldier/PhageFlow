@@ -379,14 +379,14 @@ def test_k_attempts_ladder():
 def test_assemble_retries_with_smaller_k_on_failure(tmp_path, monkeypatch):
     calls = []
 
-    def fake_run(cmd, log_file=None, check=True, **kw):
+    def fake_run(cmd, log_file=None, check=False, **kw):
         calls.append(list(cmd))
-        if "-k" not in cmd:                            # auto-k attempt → fail
-            raise RuntimeError("Invalid kmer coverage histogram")
+        from types import SimpleNamespace
+        if "-k" not in cmd:                            # auto-k attempt → exit 64
+            return SimpleNamespace(returncode=64)      # (check=False: no raise)
         out = _Path(cmd[cmd.index("-o") + 1])          # reduced-k attempt → ok
         (out / "contigs.fasta").write_text(">c\nACGTACGT\n")
         (out / "assembly_graph.gfa").write_text("H\tVN:Z:1.0\n")
-        from types import SimpleNamespace
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(_asm, "run_silent", fake_run)
@@ -400,6 +400,16 @@ def test_assemble_retries_with_smaller_k_on_failure(tmp_path, monkeypatch):
 
 
 def test_assemble_gives_up_after_all_k_fail(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    # every attempt exits non-zero (check=False → returned, not raised)
+    monkeypatch.setattr(_asm, "run_silent",
+                        lambda *a, **k: SimpleNamespace(returncode=64))
+    assert _asm.assemble(tmp_path / "r1.fq", tmp_path / "r2.fq",
+                         tmp_path / "asm") is None
+
+
+def test_assemble_tolerates_run_silent_raising(tmp_path, monkeypatch):
+    # a raised exception (e.g. the binary missing) is treated as a failed attempt
     monkeypatch.setattr(_asm, "run_silent",
                         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
     assert _asm.assemble(tmp_path / "r1.fq", tmp_path / "r2.fq",

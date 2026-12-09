@@ -1,21 +1,27 @@
-"""PhageFlow rescue benchmark harness (scaffold).
+"""PhageFlow rescue benchmark harness.
 
-A dependency-free harness to **calibrate and validate** the genome-rescue
-subsystem against ground truth. The pipeline is:
+A harness to **calibrate and validate** the genome-rescue subsystem against
+ground truth. It runs in two modes:
 
-    synthesize genome (known truth)  →  fragment into contigs (known labels)
-        →  simulate read-start pileup (SAM)  →  run rescue signals + score
-        →  evaluate confidence vs. truth (calibration metrics)
+    faithful assembly (default when the tools are present):
+        synthesize genome (known truth)  →  simulate Illumina reads (InSilicoSeq
+        / ART)  →  assemble with SPAdes  →  realign reads to the contigs  →  run
+        all six rescue signals + score  →  evaluate confidence vs. truth
 
-v0 (this scaffold) provides the pure-Python core — truth genomes, fragmenter,
-SAM-start simulator, and calibration metrics — so the whole loop runs in CI with
-no external tool. Real Illumina read simulation (ART / InSilicoSeq), assembly,
-and comparator runs (metaviralSPAdes + CheckV; Phables is optional and needs
-Gurobi) are victus-side steps added on top. The harness only *measures* the
-rescue score; it never alters it, and the per-signal strengths it will calibrate
-stay the literature-informed priors until a calibration run replaces them.
+    dependency-free fragment (CI; no external tool):
+        synthesize genome  →  fragment into contigs with known labels  →
+        simulate read-start pileup (SAM)  →  score  →  evaluate
 
-Only the standard library is used here.
+Both end in calibration metrics (Brier, AUROC, reliability bins, isotonic
+recalibration) and, by default, four rendered figures. The adopted isotonic
+curve fit here is what the pipeline reads back as the ``calibrated_confidence``
+layer. The harness only *measures* the raw rescue score; it never alters it, and
+the per-signal strengths stay the literature-informed priors (the isotonic layer
+sits on top of them, it does not replace them). Comparator runs against
+metaviralSPAdes + CheckV (Phables optional, needs Gurobi) remain future work.
+
+The fragment mode and all the metrics use only the standard library; the
+assembly mode adds the external simulators/assembler/aligner.
 """
 
 from __future__ import annotations

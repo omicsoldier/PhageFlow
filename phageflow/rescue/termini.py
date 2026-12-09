@@ -26,8 +26,8 @@ the other end. Two mutually exclusive geometries occur:
       (e.g. Podoviridae/*Autographiviridae*-like, some *Tectiviridae*).
       An ITR indicates a complete *linear* genome rather than a circular one.
 
-Method (v0)
------------
+Method
+------
 Seed-and-extend, exact match only:
 
 1. Take a short seed from the 5' end (``seed_len`` bp, default 20).
@@ -38,9 +38,8 @@ Seed-and-extend, exact match only:
    ``len(seq) - anchor_index``.
 4. Accept only repeats of at least ``min_len`` and at most ``max_len`` bp.
 
-Exact matching keeps v0 deterministic and trivially testable. Mismatch-
-tolerant extension (for sequencing error in the repeat) is deferred to a
-later PR, where it is calibrated against simulated genomes.
+Exact matching keeps the detector deterministic and trivially testable.
+Mismatch-tolerant extension (for sequencing error in the repeat) is future work.
 
 Only the standard library is used.
 """

@@ -1,4 +1,4 @@
-"""Per-contig rescue-signal measurement (v0) — orthogonal evidence table.
+"""Per-contig rescue-signal measurement — orthogonal evidence table.
 
 This module assembles, for every contig, the four orthogonal completeness /
 circularity signals of the rescue subsystem into a single auditable table:
@@ -8,10 +8,11 @@ circularity signals of the rescue subsystem into a single auditable table:
   3. ``graph_circular``   — closed assembly-graph component         (gfa.py)
   4. ``coverage_cv``      — read-depth uniformity                   (Module 04)
 
-v0 *measures and reports* these signals and the count of those that agree on
-completeness; it does **not** yet emit a calibrated confidence score or
-reconcile fragments (those arrive in later PRs). Separating measurement from
-scoring keeps every signal independently testable and the eventual score
+This module *measures and reports* these signals and the count of those that
+agree on completeness; it does not score. The noisy-OR confidence and completeness
+class (``score.py``, with the calibrated-probability layer) and the fragment
+reconciliation (``reconcile.py``) consume this table downstream. Separating
+measurement from scoring keeps every signal independently testable and the score
 auditable against this table — the paper's Figure 1.
 
 The coverage coefficient of variation is reused from Module 04's CoverM parser
@@ -36,7 +37,8 @@ from phageflow.rescue.skew import gc_skew
 from phageflow.rescue.termini import terminal_repeat
 
 # Defaults for the "signal fired" decisions. These are deliberately lenient
-# measurement thresholds, not a tuned classifier (calibration is a later PR).
+# measurement thresholds, not a tuned classifier; the empirical calibration lives
+# in the scoring layer (score.py / calibration.py), not here.
 _DEFAULT_MIN_REPEAT = 20       # bp; shorter terminal matches are not specific
 _DEFAULT_SKEW_WINDOWS = 100
 _DEFAULT_MAX_SIGN_CHANGES = 2  # a coherent two-domain genome has <= 2 reversals

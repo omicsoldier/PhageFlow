@@ -1,6 +1,6 @@
 """Evidence integration — the rescue-confidence score and completeness class.
 
-PR1 and PR2 *measure* orthogonal rescue signals per contig. This module
+The signal modules *measure* orthogonal rescue signals per contig. This module
 *integrates* them into a single rescue-confidence score and a completeness
 class, keeping measurement and scoring deliberately separate so the score is
 auditable against the raw signals table (the paper's Figure 1).
@@ -19,8 +19,10 @@ signal, on its own, indicates a complete genome. Noisy-OR is bounded to
 fully transparent — every contribution can be read off the rationale string.
 
 The per-signal strengths below are **literature-informed priors**, not values
-fitted to data; the PR4 simulation benchmark is what calibrates them. They are
-ordered by how specifically each signal implies a *complete* genome:
+fitted to data. The simulation benchmark does not refit them; it instead fits a
+monotone isotonic recalibration applied *on top* of the combined score (the
+``calibrated_confidence`` layer, see ``calibration.py``). They are ordered by how
+specifically each signal implies a *complete* genome:
 
   DTR            0.85  direct terminal repeat — CheckV's near-definitive
                        completeness/circularity marker (Nayfach et al. 2021)
@@ -42,7 +44,8 @@ from typing import NamedTuple
 
 from phageflow.rescue.signals import RescueSignal
 
-# Per-signal evidence strengths (priors; calibrated by the PR4 benchmark).
+# Per-signal evidence strengths (literature-informed priors; the benchmark
+# recalibrates the combined score on top via isotonic regression, not these).
 _P_DTR = 0.85
 _P_ITR = 0.70
 _P_GRAPH_CIRCULAR = 0.70

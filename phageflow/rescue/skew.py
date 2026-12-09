@@ -20,8 +20,8 @@ This is a *supporting* signal, not a determinant: some complete genomes have
 weak skew and some fragments happen to look coherent, which is precisely why
 it is combined with orthogonal evidence rather than used alone.
 
-Method (v0)
------------
+Method
+------
 1. Bin the sequence into ``n_windows`` equal windows (default 100).
 2. For each window compute the local skew ``(G - C) / (G + C)`` (0 when the
    window has no G or C).

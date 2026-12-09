@@ -4,7 +4,8 @@ Assembles simulated reads into contigs with SPAdes, mirroring the invocation of
 PhageFlow's Module 03 (standard SPAdes; optionally metaviralSPAdes) so the
 benchmark rescues contigs produced the same way the pipeline produces them. The
 command builder is pure for unit testing; the runner is detected and skippable
-and returns the ``contigs.fasta`` / ``assembly_graph.gfa`` SPAdes writes.
+and returns the ``contigs.fasta`` plus the resolved assembly-graph GFA SPAdes
+writes (modern SPAdes names it ``assembly_graph_with_scaffolds.gfa``).
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 from phageflow.rescue.gfa import resolve_gfa
-from phageflow.utils.tools import check_tool, run_silent
+from phageflow.utils.tools import check_tool, log_warn, run_silent
 
 _SPADES = "spades.py"
 
@@ -81,7 +82,9 @@ def assemble(
     out_dir = Path(out_dir)
     contigs = out_dir / "contigs.fasta"
 
-    for attempt_k in _k_attempts(kmers):
+    attempts = _k_attempts(kmers)
+    for i, attempt_k in enumerate(attempts):
+        is_last = i == len(attempts) - 1
         if out_dir.exists():
             shutil.rmtree(out_dir, ignore_errors=True)
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -89,9 +92,20 @@ def assemble(
         cmd = build_spades_cmd(r1, r2, out_dir, threads=threads,
                                memory_gb=memory_gb, kmers=attempt_k,
                                metaviral=metaviral)
+        # check=False: a non-zero exit on a non-final attempt is expected — the
+        # coverage-model failure (exit 64) at auto-k on low-coverage libraries is
+        # exactly what the smaller-k fallback exists to handle, so it must not log
+        # a scary WARN each time. We inspect the return code ourselves and only
+        # warn once, when no attempts are left. (A raised exception — e.g. the
+        # binary missing — is treated the same as a failed exit.)
         try:
-            run_silent(cmd, log_file=log_file, check=True)
-        except Exception:  # noqa: BLE001 — try a smaller k, else give up
+            returncode = run_silent(cmd, log_file=log_file, check=False).returncode
+        except Exception:  # noqa: BLE001 — binary missing / OS error → try next k
+            returncode = -1
+        if returncode != 0:
+            if is_last:
+                log_warn(f"  SPAdes failed at every k (last exit "
+                         f"{returncode}) — see {log_file}")
             continue
 
         if contigs.exists() and contigs.stat().st_size > 0:
