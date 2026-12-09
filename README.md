@@ -1379,9 +1379,16 @@ derived from that BAM — exactly as Module 04 + Module RS derive them in a run.
 The aligner is detected and skippable: without bwa-mem2/samtools the benchmark
 still runs, reporting those two read-level signals as absent.
 
+The panel is 12 ground-truth genomes (~5–60 kb) spanning both topologies and
+all packaging strategies, including circular genomes with no terminal repeat so
+graph-circularity is exercised on its own. `--replicates N` pools N independent
+seeded draws into one calibration set (each row tagged by `seed`), large enough
+to fit a reliability curve without overfitting.
+
 ```bash
-phageflow bench --project my_run                 # auto: assembly if tools present
-phageflow bench --project my_run --mode fragment # no external tools (CI-style)
+phageflow bench --project my_run                      # auto: assembly if tools present
+phageflow bench --project my_run --replicates 5       # pool 5 seeded draws (calibration)
+phageflow bench --project my_run --mode fragment      # no external tools (CI-style)
 # → work/benchmark/rescue/benchmark_scores.tsv, benchmark_calibration.tsv,
 #   benchmark_reliability.tsv, benchmark_isotonic.tsv
 ```
