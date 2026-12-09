@@ -612,8 +612,10 @@ def cmd_rescue_signals(config, workdir, output_dir, reports_dir, threads, force,
                    "larger, less overfit calibration set.")
 @click.option("--complete-frac", default=0.95, show_default=True, type=float,
               help="A contig covering >= this fraction of its genome is 'complete'.")
+@click.option("--figures/--no-figures", "figures", default=True, show_default=True,
+              help="Render reliability / ROC / calibration PNGs from the report.")
 def cmd_bench(config, workdir, output_dir, reports_dir, threads, force, project,
-              mode, coverages, seed, replicates, complete_frac):
+              mode, coverages, seed, replicates, complete_frac, figures):
     """Run the genome-rescue benchmark and write a calibration report."""
     cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
     covs = tuple(float(c) for c in str(coverages).split(",") if c.strip())
@@ -629,6 +631,13 @@ def cmd_bench(config, workdir, output_dir, reports_dir, threads, force, project,
     log_info(f"  contigs={report['n']}  complete={report['n_positive']}  "
              f"Brier={brier}  AUROC={auroc_v}")
     log_info(f"  Report: {report['out_dir']}")
+    if figures and report["n"]:
+        try:
+            from phageflow.bench.figures import render_figures
+            figs = render_figures(report["out_dir"])
+            log_info(f"  Figures: {len(figs)} written to {report['out_dir']}/figures")
+        except Exception as e:  # noqa: BLE001 — figures are a non-fatal extra
+            log_info(f"  Figures skipped ({type(e).__name__}: {e})")
 # ---------------------------------------------------------------------------
 # quality
 # ---------------------------------------------------------------------------

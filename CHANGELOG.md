@@ -6,6 +6,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Benchmark figures — publication-ready calibration plots
+  (`bench/figures.py`, `phageflow bench --figures`).** `render_figures()` reads
+  the benchmark's `benchmark_scores.tsv` and `benchmark_calibration_curve.tsv`
+  and renders four PNGs into `<report>/figures/`: a **reliability diagram**
+  (raw vs calibrated, point area ∝ bin count), an **ROC curve** with AUROC, a
+  **confidence-by-truth** distribution (complete vs not), and the **adopted
+  isotonic calibration curve**. Plotting uses the matplotlib Agg backend (no
+  display needed) and is wired into `phageflow bench` behind a
+  `--figures/--no-figures` flag (default on, non-fatal if plotting fails). Added
+  2 unit tests.
 - **Isotonic calibration layer — calibrated completeness probability
   (`rescue/calibration.py`).** The raw noisy-OR confidence *ranks* completeness
   well (benchmark AUROC ≈ 0.91) but is not a probability: on the 12-genome ×

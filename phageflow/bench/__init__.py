@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from phageflow.bench.assemble import assemble, build_spades_cmd, spades_available
 from phageflow.bench.evaluate import calibration_report, pair_confidence_with_truth
+from phageflow.bench.figures import render_figures
 from phageflow.bench.fragment import (
     Fragment,
     fragment_genome,
@@ -88,6 +89,7 @@ __all__ = [
     "label_contigs_by_length",
     "map_reads",
     "mapper_available",
+    "render_figures",
     "pair_confidence_with_truth",
     "pav_isotonic",
     "reads_for_coverage",
