@@ -1187,9 +1187,12 @@ Commands:
   therapeutic   Therapeutic suitability scorecard (PASS/REVIEW/FAIL)
   compare       Inter-candidate comparative genomics (cocktail design)
   run           Execute full pipeline for one or more samples
+  bundle        Collect each candidate's final outputs into final/ (one folder/phage)
+  bench         Rescue-score benchmark + isotonic calibration vs ground truth
   download-databases  Download all reference databases + write user config
   config        Copy default config.yaml template
   init          Initialise a new project directory
+  manifest      (Re)build the run-level candidates manifest
   status        Show per-sample / per-module progress
   provenance    Record tool + database versions (reproducibility)
 
@@ -1226,10 +1229,10 @@ bundle`). The Python layer is continuously validated:
 
 | Check | Status |
 |-------|--------|
-| Unit + parser tests (`pytest`) | ✅ 102 passing |
+| Unit + parser tests (`pytest`) | ✅ 266 passing |
 | Lint (`ruff`) | ✅ clean |
 | Module imports / byte-compile | ✅ 20/20 modules |
-| CLI wiring (every subcommand `--help`) | ✅ 17/17 commands |
+| CLI wiring (every subcommand `--help`) | ✅ 24/24 commands |
 | Config ↔ bundled YAML drift guard | ✅ all sections |
 
 > **End-to-end runs** require the external bioinformatics tools and reference
@@ -1298,7 +1301,7 @@ graph-based tools such as Phables):
 |---|---|---|
 | Terminal repeat (DTR / ITR) | contig sequence | complete / circular (DTR) or complete linear (ITR) genome |
 | GC-skew two-domain coherence | contig sequence | single origin/terminus organisation of a complete genome |
-| Assembly-graph topology | SPAdes `assembly_graph.gfa` | circular genome surviving as a closed graph component |
+| Assembly-graph topology | SPAdes GFA (`assembly_graph_with_scaffolds.gfa`) | circular genome surviving as a closed graph component (contig path closes) |
 | Coverage uniformity (CV) | Module 04 (CoverM) | even depth of a well-assembled single genome |
 | Packaging terminus (read-start pileup) | persisted BAM | fixed *cos*/*pac*/DTR terminus of a complete, correctly-packaged genome (PhageTerm-style) |
 | Paired-end fragment linkage | persisted BAM | two contigs that are parts of one molecule (input to fragment reconciliation) |
@@ -1397,12 +1400,25 @@ to fit a reliability curve without overfitting.
 phageflow bench --project my_run                      # auto: assembly if tools present
 phageflow bench --project my_run --replicates 5       # pool 5 seeded draws (calibration)
 phageflow bench --project my_run --mode fragment      # no external tools (CI-style)
-# → work/benchmark/rescue/benchmark_scores.tsv, benchmark_calibration.tsv,
-#   benchmark_reliability.tsv, benchmark_isotonic.tsv
+phageflow bench --project my_run --no-figures         # skip the PNG rendering step
+# → work/benchmark/rescue/benchmark_scores.tsv  (+ calibrated_confidence column),
+#   benchmark_calibration.tsv, benchmark_reliability.tsv, benchmark_isotonic.tsv,
+#   benchmark_calibration_curve.tsv  (the adopted isotonic anchors),
+#   figures/{fig_reliability,fig_roc,fig_confidence_by_class,fig_calibration_curve}.png
 ```
 
-It only **measures** the score; the per-signal priors stay the literature
-values until a calibration run is adopted to replace them.
+**Adopted calibration.** On the 12-genome × 5-seed assembly benchmark
+(n = 528 contigs, 67 complete) the raw noisy-OR confidence *ranks* completeness
+well (**AUROC ≈ 0.91**, **Brier ≈ 0.10**) but is not a probability: the
+supporting-signal floor reads 0.30 where only ~2 % are truly complete. The
+monotone isotonic curve fit on that benchmark (`benchmark_calibration_curve.tsv`)
+is adopted as the `calibrated_confidence` layer (`rescue/calibration.py`) and maps
+the raw score to an empirical completeness probability (0.30 → ~0.02,
+≥ 0.9 → ~1.0). It is deterministic and reproducible across runs; `phageflow bench`
+also renders four publication figures (reliability, ROC, confidence-by-truth,
+and the adopted curve) into `figures/`. The curve should be **re-adopted** from a
+combined synthetic + real-data run (`rescue.calibration.load_curve()`, no code
+change) once real samples are in hand.
 
 ### Roadmap / pending work
 
@@ -1418,20 +1434,21 @@ Planned, not yet implemented — each awaits explicit go-ahead:
 - [x] **Packaging-strategy classification** — descriptive `cos`/`pac`/`DTR`/
   `undetermined` call per contig from the read-start pileup shape
   (`{sample}_packaging.tsv`); not scored.
-- [ ] **Rescue benchmark harness** — simulate → fragment → rescue, compared
-  against metaviralSPAdes + CheckV (Phables optional; needs the proprietary
-  Gurobi solver in its own env). **Calibrates** the per-signal evidence
-  strengths and completeness-class thresholds.
+- [x] **Rescue benchmark harness** (`phageflow bench`) — simulate → assemble →
+  rescue → score against ground truth, with an adopted calibration layer.
   - [x] dependency-free scaffold (`phageflow/bench/`): synthetic ground-truth
     genomes, a fragmenter with known completeness labels, a read-start (SAM)
     simulator, and calibration metrics (Brier, AUROC, reliability bins, isotonic
     recalibration) — the whole loop runs in CI with no external tool.
-  - [x] end-to-end runner (`phageflow bench`): real Illumina read simulation
-    (InSilicoSeq / ART) + SPAdes assembly per genome, scored and evaluated vs
-    ground truth into a calibration report; falls back to deterministic
-    fragmentation when the simulators/assembler are absent.
+  - [x] end-to-end runner: real Illumina read simulation (InSilicoSeq / ART) +
+    SPAdes assembly per genome, reads realigned to the contigs so all six signals
+    are exercised faithfully, scored and evaluated vs ground truth; falls back to
+    deterministic fragmentation when the simulators/assembler are absent.
+  - [x] 12-genome × 5-seed panel + **adopted isotonic `calibrated_confidence`**
+    layer (AUROC ≈ 0.91, Brier ≈ 0.10) and publication figures (`--figures`).
   - [ ] comparator runs (metaviralSPAdes + CheckV; Phables optional) for the
-    head-to-head table, and the calibration step that replaces the priors.
+    head-to-head table, and re-adoption of the curve on combined real + synthetic
+    data.
 
 - [ ] **iPHoP host prediction** — evaluated and **deferred**: its Bioconda
   recipe pins Python 3.8 + scikit-learn 0.22 + TensorFlow 2.7 and its models are
