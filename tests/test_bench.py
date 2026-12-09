@@ -484,3 +484,47 @@ def test_calibration_curve_pools_violators():
     cals = {x: cal for x, _, _, cal in curve}
     assert cals[0.3] == cals[0.6]                           # pooled to one value
     assert cals[0.3] == pytest.approx(0.5)                  # (2+0)/(2+2)
+
+
+# ── Benchmark figures ─────────────────────────────────────────────────────────
+
+from phageflow.bench.figures import _roc, render_figures            # noqa: E402
+
+
+def test_roc_auc_perfect_and_separation():
+    # Perfectly separable: all positives score above all negatives → AUROC 1.
+    scores = [0.9, 0.8, 0.2, 0.1]
+    truth = [1, 1, 0, 0]
+    fpr, tpr, auc = _roc(scores, truth)
+    assert auc == pytest.approx(1.0)
+    assert fpr[0] == 0.0 and tpr[-1] == 1.0
+
+
+def test_render_figures_writes_pngs(tmp_path):
+    # Minimal report dir: a scores TSV + a calibration curve TSV.
+    rep = tmp_path / "rescue"
+    rep.mkdir()
+    rows = [
+        "seed\tcontig\tsource\tcoverage\tlength\tcompleteness_truth\ttruth_complete"
+        "\tconfidence\tcalibrated_confidence\tcompleteness_class\tterminal_repeat"
+        "\tgraph_circular\thas_terminus\tcoverage_cv\tn_signals\tsignals",
+    ]
+    # A spread of completes (high) and incompletes (low) across seeds.
+    data = [(1, 0.9779, 1.0), (1, 0.895, 1.0), (1, 0.51, 0.4138),
+            (0, 0.30, 0.0244), (0, 0.30, 0.0244), (0, 0.51, 0.4138)]
+    for i, (t, raw, cal) in enumerate(data * 3):
+        rows.append(f"{i%3}\tN{i}\tg\t30\t5000\t{t}.0\t{t}\t{raw}\t{cal}"
+                    f"\tcomplete\tDTR\t1\t0\t0.1\t3\tx")
+    (rep / "benchmark_scores.tsv").write_text("\n".join(rows) + "\n")
+    (rep / "benchmark_calibration_curve.tsv").write_text(
+        "raw_confidence\tn\tn_positive\tcalibrated\n"
+        "0.3\t6\t0\t0.0244\n0.51\t6\t3\t0.4138\n0.895\t3\t3\t1.0\n")
+
+    figs = render_figures(rep)
+    names = {p.name for p in figs}
+    assert "fig_reliability.png" in names
+    assert "fig_roc.png" in names
+    assert "fig_confidence_by_class.png" in names
+    assert "fig_calibration_curve.png" in names
+    for p in figs:
+        assert p.exists() and p.stat().st_size > 0      # non-empty PNG
