@@ -5,6 +5,24 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **Graph-circularity signal resurrected (`rescue/gfa.py`, `rescue/signals.py`,
+  `modules/rescue_signals.py`, `modules/assembly.py`).** The `graph_circular`
+  rescue signal never fired — in the benchmark *or the production pipeline* —
+  because of two latent bugs the faithful benchmark exposed: (1) the code looked
+  for `assembly_graph.gfa`, a filename modern SPAdes no longer writes (it emits
+  `assembly_graph_with_scaffolds.gfa` / `assembly_graph_after_simplification.gfa`),
+  so the graph was silently absent, and Module 03's cleanup even deleted the
+  real files; (2) circularity was tested only as a single-segment self-loop or
+  branch-free cycle, which a real circular genome — a multi-segment contig whose
+  collapsed terminal repeat leaves a spur — never satisfies. Now `resolve_gfa()`
+  finds the graph SPAdes actually wrote (preferring the `_with_scaffolds` graph,
+  which carries `P` path lines), and circularity is decided on the **contig's
+  own path** (`parse_paths` + `path_circular`): a contig is circular when a link
+  closes its path walk back to its start, matched by contig name — handling
+  multi-segment contigs that no length match could. Falls back to the previous
+  segment matching when a graph has no path lines. Added 5 unit tests.
+
 ### Added
 - **Benchmark score report now records which signals fired.**
   `benchmark_scores.tsv` gains six columns — `terminal_repeat`, `graph_circular`,

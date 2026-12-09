@@ -13,6 +13,7 @@ import shutil
 from pathlib import Path
 from typing import Optional
 
+from phageflow.rescue.gfa import resolve_gfa
 from phageflow.utils.tools import check_tool, run_silent
 
 _SPADES = "spades.py"
@@ -94,7 +95,6 @@ def assemble(
             continue
 
         if contigs.exists() and contigs.stat().st_size > 0:
-            gfa = out_dir / "assembly_graph.gfa"
-            return contigs, (gfa if gfa.exists() else None)
+            return contigs, resolve_gfa(out_dir)
 
     return None

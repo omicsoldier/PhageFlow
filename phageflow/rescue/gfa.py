@@ -112,6 +112,99 @@ def _target_end(name: str, orient: str) -> _End:
     return (name, "L") if orient == "+" else (name, "R")
 
 
+# SPAdes writes the graph under these names (newest first); the bare
+# ``assembly_graph.gfa`` of older releases is kept last for compatibility. Only
+# the ``*_with_scaffolds`` graph carries ``P`` (path) lines, so it is preferred:
+# it lets circularity be decided on the actual contig path (see path_circular).
+_GFA_NAMES = (
+    "assembly_graph_with_scaffolds.gfa",
+    "assembly_graph_after_simplification.gfa",
+    "assembly_graph.gfa",
+)
+
+
+def resolve_gfa(spades_dir: Path | str) -> Optional[Path]:
+    """Return the assembly graph SPAdes actually wrote in *spades_dir*, or None.
+
+    SPAdes has not written a file literally named ``assembly_graph.gfa`` for
+    several major versions; it writes ``assembly_graph_with_scaffolds.gfa`` and
+    ``assembly_graph_after_simplification.gfa``. Resolving the real name keeps
+    the graph-circularity signal alive instead of silently absent.
+    """
+    d = Path(spades_dir)
+    for name in _GFA_NAMES:
+        p = d / name
+        if p.exists() and p.stat().st_size > 0:
+            return p
+    return None
+
+
+def parse_paths(path: Path | str) -> dict[str, list[tuple[str, str]]]:
+    """Parse GFA1 ``P`` lines into ``contig_name → [(segment, orient), …]``.
+
+    A SPAdes ``P`` line names a contig/scaffold exactly as the ``contigs.fasta``
+    header does (e.g. ``NODE_1_length_40555_cov_16.030815``) and lists the
+    oriented segments it walks (``5957+,5689+,705-,5689+``). A missing or
+    unreadable file yields an empty map rather than raising.
+    """
+    paths: dict[str, list[tuple[str, str]]] = {}
+    p = Path(path)
+    if not p.exists() or p.stat().st_size == 0:
+        return paths
+    try:
+        with open(p) as fh:
+            for line in fh:
+                if not line.startswith("P\t"):
+                    continue
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) < 3:
+                    continue
+                steps: list[tuple[str, str]] = []
+                for tok in parts[2].split(","):
+                    tok = tok.strip()
+                    if tok and tok[-1] in ("+", "-"):
+                        steps.append((tok[:-1], tok[-1]))
+                if steps:
+                    paths[parts[1]] = steps
+    except (OSError, ValueError):
+        return {}
+    return paths
+
+
+def path_circular(
+    paths: dict[str, list[tuple[str, str]]],
+    links: list[tuple[str, str, str, str]],
+) -> set[str]:
+    """Return the contig names whose path closes into a cycle.
+
+    A contig walk is circular when a link joins the exit end of its last
+    oriented segment back to the entry end of its first — i.e. the path returns
+    to where it started. This ties circularity to the *actual contig* (by name),
+    so it works for multi-segment contigs (a circular genome with a collapsed
+    terminal repeat spans several edges) that no single-segment length match or
+    simple-cycle component walk can capture. The size-1 path (a self-looping
+    single edge) is the degenerate case of the same test.
+    """
+    adj: dict[_End, set[_End]] = {}
+    for a, oa, b, ob in links:
+        s = _source_end(a, oa)
+        t = _target_end(b, ob)
+        adj.setdefault(s, set()).add(t)
+        adj.setdefault(t, set()).add(s)
+
+    circular: set[str] = set()
+    for name, steps in paths.items():
+        if not steps:
+            continue
+        first_seg, first_or = steps[0]
+        last_seg, last_or = steps[-1]
+        entry = _target_end(first_seg, first_or)   # where the path begins
+        exit_ = _source_end(last_seg, last_or)      # where the path ends
+        if entry in adj.get(exit_, ()):             # a link closes the walk
+            circular.add(name)
+    return circular
+
+
 def circular_segments(
     segments: dict[str, GfaSegment],
     links: list[tuple[str, str, str, str]],

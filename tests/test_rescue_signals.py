@@ -14,6 +14,9 @@ from phageflow.rescue.gfa import (
     circular_segments,
     match_contig_to_segment,
     parse_gfa,
+    parse_paths,
+    path_circular,
+    resolve_gfa,
 )
 from phageflow.rescue.signals import compute_rescue_signals, write_signals_tsv
 from phageflow.rescue.skew import gc_skew
@@ -245,3 +248,66 @@ def test_write_signals_tsv(tmp_path):
     # NA for the absent graph signal, one data row.
     assert len(lines) == 2
     assert "\tNA\t" in lines[1] or lines[1].endswith("NA") or "NA" in lines[1]
+
+
+# ── GFA path-based circularity (real SPAdes topology) ─────────────────────────
+
+# The assembly graph SPAdes actually emits for a circular genome with a
+# collapsed terminal repeat (observed on victus for dtr_large): the contig is a
+# multi-segment path (5957→5689→705→5689) with a short spur (705); it closes
+# because 5689+ links back to 5957+. No single segment equals the contig length.
+_DTR_GFA = (
+    "S\t705\t*\tLN:i:109\n"
+    "S\t5689\t*\tLN:i:501\n"
+    "S\t5957\t*\tLN:i:39609\n"
+    "L\t705\t-\t5689\t+\t55M\n"
+    "L\t5957\t+\t5689\t+\t55M\n"
+    "L\t5689\t+\t705\t-\t55M\n"
+    "L\t5689\t+\t5957\t+\t55M\n"
+    "P\tNODE_1_length_40555_cov_16.030815\t5957+,5689+,705-,5689+\t*\n"
+)
+_CONTIG = "NODE_1_length_40555_cov_16.030815"
+
+
+def test_parse_paths_tokenises_oriented_segments(tmp_path):
+    gfa = tmp_path / "g.gfa"
+    gfa.write_text(_DTR_GFA)
+    paths = parse_paths(gfa)
+    assert paths[_CONTIG] == [("5957", "+"), ("5689", "+"), ("705", "-"), ("5689", "+")]
+    assert parse_paths(tmp_path / "nope.gfa") == {}
+
+
+def test_path_circular_closes_multisegment_contig_with_spur(tmp_path):
+    gfa = tmp_path / "g.gfa"
+    gfa.write_text(_DTR_GFA)
+    _, links = parse_gfa(gfa)
+    paths = parse_paths(gfa)
+    assert path_circular(paths, links) == {_CONTIG}
+
+
+def test_path_circular_open_path_not_circular(tmp_path):
+    # Drop the closing link (5689+ -> 5957+): the walk no longer returns home.
+    gfa = tmp_path / "g.gfa"
+    gfa.write_text(_DTR_GFA.replace("L\t5689\t+\t5957\t+\t55M\n", ""))
+    _, links = parse_gfa(gfa)
+    paths = parse_paths(gfa)
+    assert path_circular(paths, links) == set()
+
+
+def test_resolve_gfa_prefers_with_scaffolds(tmp_path):
+    (tmp_path / "assembly_graph_after_simplification.gfa").write_text("S\t1\tAC\n")
+    assert resolve_gfa(tmp_path).name == "assembly_graph_after_simplification.gfa"
+    (tmp_path / "assembly_graph_with_scaffolds.gfa").write_text("S\t1\tAC\n")
+    assert resolve_gfa(tmp_path).name == "assembly_graph_with_scaffolds.gfa"
+    assert resolve_gfa(tmp_path / "missing") is None
+
+
+def test_compute_rescue_signals_graph_circular_from_path(tmp_path):
+    gfa = tmp_path / "assembly_graph_with_scaffolds.gfa"
+    gfa.write_text(_DTR_GFA)
+    contigs = tmp_path / "contigs.fasta"
+    contigs.write_text(f">{_CONTIG}\n" + "ACGT" * 40 + "\n")
+    rows = compute_rescue_signals(contigs, gfa_path=gfa)
+    assert len(rows) == 1
+    assert rows[0].graph_circular is True            # resurrected signal fires
+    assert "graph_circular" in rows[0].signals

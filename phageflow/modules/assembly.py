@@ -340,8 +340,18 @@ def _run_spades(
     return True
 
 def _cleanup_spades(out_dir: Path) -> None:
-    """Remove SPAdes intermediates; keep contigs.fasta, assembly_graph.gfa, spades.log."""
-    keep = {"contigs.fasta", "assembly_graph.gfa", "assembly_graph.fastg",
+    """Remove SPAdes intermediates; keep contigs, the assembly graph, spades.log.
+
+    SPAdes writes the graph as ``assembly_graph_with_scaffolds.gfa`` (and
+    ``assembly_graph_after_simplification.gfa``) — the ``_with_scaffolds`` one
+    carries the ``P`` path lines the rescue graph-circularity signal needs — so
+    both are kept; the bare ``assembly_graph.gfa`` name is retained for older
+    SPAdes releases that still emit it.
+    """
+    keep = {"contigs.fasta",
+            "assembly_graph_with_scaffolds.gfa",
+            "assembly_graph_after_simplification.gfa",
+            "assembly_graph.gfa", "assembly_graph.fastg",
             "spades.log", "params.txt"}
     for child in list(out_dir.iterdir()):
         if child.name not in keep:
