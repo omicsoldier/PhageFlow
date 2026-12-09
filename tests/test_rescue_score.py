@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from phageflow.rescue.score import score_all, score_contig, write_scores_tsv
 from phageflow.rescue.signals import RescueSignal
 
@@ -88,8 +90,57 @@ def test_score_all_and_tsv(tmp_path):
     assert [s.contig for s in scores] == ["a", "b"]
     out = write_scores_tsv(scores, tmp_path / "scored.tsv")
     lines = out.read_text().splitlines()
-    assert lines[0].split("\t") == [
-        "contig", "length", "confidence", "completeness_class",
-        "strong_signals", "rationale",
+    header = lines[0].split("\t")
+    assert header == [
+        "contig", "length", "confidence", "calibrated_confidence",
+        "completeness_class", "strong_signals", "rationale",
     ]
+    # Calibrated column is a valid probability derived from the raw confidence.
+    row = dict(zip(header, lines[1].split("\t")))
+    assert 0.0 <= float(row["calibrated_confidence"]) <= 1.0
     assert len(lines) == 3
+
+
+# ── Isotonic calibration layer ────────────────────────────────────────────────
+
+from phageflow.rescue.calibration import (                          # noqa: E402
+    _ADOPTED_CURVE,
+    calibrated_probability,
+    load_curve,
+)
+
+
+def test_calibrated_probability_monotone_and_clamped():
+    # Anchors are monotone; endpoints clamp; interior interpolates linearly.
+    assert calibrated_probability(0.0) == _ADOPTED_CURVE[0][1]      # clamp low
+    assert calibrated_probability(1.0) == _ADOPTED_CURVE[-1][1]     # clamp high
+    assert calibrated_probability(0.30) == pytest.approx(0.0244)
+    assert calibrated_probability(0.51) == pytest.approx(0.4138)
+    assert calibrated_probability(0.895) == pytest.approx(1.0)
+    # The low-end floor is pulled far down (0.30 raw -> ~2% complete).
+    assert calibrated_probability(0.30) < 0.1
+    # Monotone non-decreasing across the range.
+    xs = [i / 100 for i in range(0, 101)]
+    ys = [calibrated_probability(x) for x in xs]
+    assert all(b >= a - 1e-9 for a, b in zip(ys, ys[1:]))
+    # Interior point interpolates strictly between its anchors.
+    mid = calibrated_probability(0.70)
+    assert 0.4138 < mid < 1.0
+
+
+def test_calibrated_probability_empty_curve_is_identity():
+    assert calibrated_probability(0.42, curve=[]) == 0.42
+
+
+def test_load_curve_roundtrip(tmp_path):
+    tsv = tmp_path / "benchmark_calibration_curve.tsv"
+    tsv.write_text(
+        "raw_confidence\tn\tn_positive\tcalibrated\n"
+        "0.30\t455\t11\t0.0244\n"
+        "0.51\t29\t12\t0.4138\n"
+        "0.895\t2\t2\t1.0\n")
+    curve = load_curve(tsv)
+    assert curve == [(0.30, 0.0244), (0.51, 0.4138), (0.895, 1.0)]
+    # Usable as a drop-in curve.
+    assert calibrated_probability(0.51, curve=curve) == pytest.approx(0.4138)
+    assert load_curve(tmp_path / "missing.tsv") == []

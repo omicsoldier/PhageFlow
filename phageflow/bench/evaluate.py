@@ -16,6 +16,7 @@ from typing import Iterable
 from phageflow.bench.metrics import (
     auroc,
     brier_score,
+    calibration_curve,
     pav_isotonic,
     reliability_bins,
 )
@@ -50,4 +51,5 @@ def calibration_report(
         "auroc": auroc(probs, labels),
         "reliability": reliability_bins(probs, labels, n_bins=n_bins),
         "isotonic": pav_isotonic(probs, labels),
+        "calibration_curve": calibration_curve(probs, labels),
     }
