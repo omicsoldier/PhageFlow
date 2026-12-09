@@ -48,6 +48,9 @@ from phageflow.rescue.gfa import (
     circular_segments,
     match_contig_to_segment,
     parse_gfa,
+    parse_paths,
+    path_circular,
+    resolve_gfa,
 )
 from phageflow.rescue.packaging import (
     FragmentLink,
@@ -98,7 +101,10 @@ __all__ = [
     "match_contig_to_segment",
     "packaging_classes",
     "parse_gfa",
+    "parse_paths",
+    "path_circular",
     "reconcile_fragments",
+    "resolve_gfa",
     "score_all",
     "score_contig",
     "terminal_repeat",

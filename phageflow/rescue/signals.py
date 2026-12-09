@@ -24,7 +24,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import NamedTuple, Optional
 
-from phageflow.rescue.gfa import circular_segments, match_contig_to_segment, parse_gfa
+from phageflow.rescue.gfa import (
+    circular_segments,
+    match_contig_to_segment,
+    parse_gfa,
+    parse_paths,
+    path_circular,
+)
 from phageflow.rescue.packaging import TerminusStat
 from phageflow.rescue.skew import gc_skew
 from phageflow.rescue.termini import terminal_repeat
@@ -129,10 +135,16 @@ def compute_rescue_signals(
     """
     contigs_fa = Path(contigs_fa)
 
-    # Graph topology: closed components + per-contig match.
+    # Graph topology. Prefer per-contig circularity from the GFA ``P`` (path)
+    # lines — that decides circularity on the actual contig walk and handles
+    # multi-segment contigs (a circular genome with a collapsed terminal repeat).
+    # Fall back to single-segment length matching against closed components when
+    # the graph carries no path lines.
     segments, links = parse_gfa(gfa_path) if gfa_path else ({}, [])
+    paths = parse_paths(gfa_path) if gfa_path else {}
     circ = circular_segments(segments, links) if segments else set()
-    have_graph = bool(segments)
+    circ_paths = path_circular(paths, links) if paths else set()
+    have_graph = bool(segments) or bool(paths)
 
     # Coverage CV per contig (reused from Module 04), keyed by contig id.
     lengths: dict[str, int] = {}
@@ -152,7 +164,9 @@ def compute_rescue_signals(
         sk = gc_skew(seq, n_windows=skew_windows)
 
         graph_circular: Optional[bool] = None
-        if have_graph:
+        if cid in paths:
+            graph_circular = cid in circ_paths           # authoritative: contig path
+        elif have_graph:
             seg_name = match_contig_to_segment(cid, segments)
             graph_circular = (seg_name in circ) if seg_name is not None else None
 

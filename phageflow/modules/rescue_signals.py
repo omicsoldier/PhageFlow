@@ -61,6 +61,7 @@ from phageflow.rescue.packaging import (
     FragmentLink, PackagingCall, TerminusStat, final_packaging_class,
     fragment_links, iter_sam, terminus_and_packaging,
 )
+from phageflow.rescue.gfa import resolve_gfa
 from phageflow.rescue.reconcile import reconcile_fragments, write_reconciliation_tsv
 from phageflow.rescue.score import score_all, write_scores_tsv
 from phageflow.rescue.signals import compute_rescue_signals, write_signals_tsv
@@ -88,8 +89,9 @@ def run(
     contigs = Path(contigs) if contigs else (
         cfg.results("03_assembly") / f"{sample_id}_contigs.fasta"
     )
+    _spades_dir = cfg.results("03_assembly") / f"{sample_id}_spades"
     gfa = Path(gfa) if gfa else (
-        cfg.results("03_assembly") / f"{sample_id}_spades" / "assembly_graph.gfa"
+        resolve_gfa(_spades_dir) or _spades_dir / "assembly_graph.gfa"
     )
     coverage = Path(coverage) if coverage else (
         cfg.results("04_coverage") / sample_id / f"{sample_id}_coverage.tsv"
