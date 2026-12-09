@@ -43,6 +43,7 @@ Roux et al. 2019 (Nat Biotechnol 37:29) — MIUViG minimum-information
 
 from __future__ import annotations
 
+from phageflow.rescue.calibration import calibrated_probability, load_curve
 from phageflow.rescue.gfa import (
     GfaSegment,
     circular_segments,
@@ -100,6 +101,8 @@ __all__ = [
     "iter_sam",
     "match_contig_to_segment",
     "packaging_classes",
+    "calibrated_probability",
+    "load_curve",
     "parse_gfa",
     "parse_paths",
     "path_circular",

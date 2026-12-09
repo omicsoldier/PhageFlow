@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import math
 
+import pytest
+
 from phageflow.bench import (
     TruthGenome,
     apply_isotonic,
@@ -454,3 +456,31 @@ def test_run_benchmark_replicates_pool_and_tag_seed(tmp_path):
     assert lines[0].split("\t")[0] == "seed"             # seed is the first column
     seeds = {ln.split("\t")[0] for ln in lines[1:]}
     assert seeds == {"0", "1", "2"}                      # every replicate recorded
+
+
+# ── Clean per-level calibration curve ─────────────────────────────────────────
+
+from phageflow.bench.metrics import calibration_curve                # noqa: E402
+
+
+def test_calibration_curve_groups_and_monotonises():
+    # 10 frags at raw 0.30 (1 complete), 4 at 0.51 (2 complete), 3 at 0.9 (all).
+    probs = [0.30] * 10 + [0.51] * 4 + [0.90] * 3
+    labels = [1] + [0] * 9 + [1, 1, 0, 0] + [1, 1, 1]
+    curve = calibration_curve(probs, labels)
+    by_raw = {x: (n, npos, cal) for x, n, npos, cal in curve}
+    assert by_raw[0.30] == (10, 1, pytest.approx(0.1))      # 1/10
+    assert by_raw[0.51] == (4, 2, pytest.approx(0.5))       # 2/4
+    assert by_raw[0.90] == (3, 3, pytest.approx(1.0))       # 3/3
+    cals = [cal for _, _, _, cal in curve]
+    assert cals == sorted(cals)                             # monotone
+
+
+def test_calibration_curve_pools_violators():
+    # A higher raw level with a LOWER observed rate must be pooled up (monotone).
+    probs = [0.3, 0.3, 0.6, 0.6]
+    labels = [1, 1, 0, 0]                                   # 0.3->1.0, 0.6->0.0
+    curve = calibration_curve(probs, labels)
+    cals = {x: cal for x, _, _, cal in curve}
+    assert cals[0.3] == cals[0.6]                           # pooled to one value
+    assert cals[0.3] == pytest.approx(0.5)                  # (2+0)/(2+2)

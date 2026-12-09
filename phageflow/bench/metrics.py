@@ -129,6 +129,48 @@ def apply_isotonic(mapping: list[tuple[float, float]], p: float) -> float:
     return mapping[-1][1]
 
 
+def calibration_curve(
+    probs: Sequence[float], labels: Sequence[int],
+) -> list[tuple[float, int, int, float]]:
+    """Clean per-level calibration curve: one anchor per distinct raw score.
+
+    Unlike the per-point :func:`pav_isotonic` output, this groups observations by
+    their (discrete) raw confidence, takes each level's observed completeness
+    fraction, then runs a weighted pool-adjacent-violators pass so the result is
+    monotone non-decreasing. Returns ``(raw_confidence, n, n_positive,
+    calibrated)`` per distinct raw level — directly adoptable as the calibration
+    curve and ready to plot as a reliability curve.
+    """
+    _check(probs, labels)
+    if not probs:
+        return []
+
+    groups: dict[float, list[int]] = {}
+    for p, y in zip(probs, labels):
+        g = groups.setdefault(round(float(p), 6), [0, 0])
+        g[0] += 1
+        g[1] += int(y)
+
+    xs = sorted(groups)
+    # Weighted PAV blocks: [sum_positive, n, value, members...].
+    blocks: list[list] = []
+    for x in xs:
+        n, pos = groups[x]
+        blocks.append([float(pos), float(n), pos / n, [x]])
+        while len(blocks) >= 2 and blocks[-2][2] > blocks[-1][2]:
+            s2, w2, _v2, m2 = blocks.pop()
+            s1, w1, _v1, m1 = blocks.pop()
+            s, w = s1 + s2, w1 + w2
+            blocks.append([s, w, s / w, m1 + m2])
+
+    out: list[tuple[float, int, int, float]] = []
+    for s_pos, w, value, members in blocks:
+        for x in members:
+            n, pos = groups[x]
+            out.append((x, n, pos, round(value, 6)))
+    return out
+
+
 class Confusion(NamedTuple):
     threshold: float
     tp: int

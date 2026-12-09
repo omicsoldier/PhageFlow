@@ -6,6 +6,19 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Isotonic calibration layer — calibrated completeness probability
+  (`rescue/calibration.py`).** The raw noisy-OR confidence *ranks* completeness
+  well (benchmark AUROC ≈ 0.91) but is not a probability: on the 12-genome ×
+  5-seed assembly benchmark (n = 528, 67 complete) the supporting-signal floor
+  reads 0.30 where only ~2 % are truly complete, while ≥ 0.9 is ~100 %. A
+  monotone isotonic curve fit on that benchmark now maps the raw score to a
+  calibrated probability, reported as a new **`calibrated_confidence`** column in
+  the per-contig rescue scores (`write_scores_tsv`) and in the benchmark's
+  `benchmark_scores.tsv` — the raw confidence and the completeness class are left
+  unchanged. `phageflow bench` also writes a clean, directly-adoptable
+  `benchmark_calibration_curve.tsv` (one anchor per distinct raw score, weighted
+  pool-adjacent-violators), and `rescue.calibration.load_curve()` re-adopts it
+  after a larger or real-data run. Added 7 unit tests.
 - **Benchmark calibration set — expanded panel + seed replicates
   (`bench/harness.py`, `phageflow bench --replicates`).** The ground-truth panel
   grows from 5 to **12 genomes** spanning ~5–60 kb across both topologies and all

@@ -129,8 +129,8 @@ def score_all(signals: list[RescueSignal]) -> list[RescueScore]:
 
 
 _TSV_HEADERS = [
-    "contig", "length", "confidence", "completeness_class",
-    "strong_signals", "rationale",
+    "contig", "length", "confidence", "calibrated_confidence",
+    "completeness_class", "strong_signals", "rationale",
 ]
 
 
@@ -139,9 +139,13 @@ def write_scores_tsv(scores: list[RescueScore], path) -> "object":
     from pathlib import Path
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    from phageflow.rescue.calibration import calibrated_probability
     with open(path, "w") as fh:
         fh.write("\t".join(_TSV_HEADERS) + "\n")
         for s in scores:
             d = s._asdict()
+            # Calibrated completeness probability (isotonic map on the raw
+            # confidence); raw confidence and class are left unchanged.
+            d["calibrated_confidence"] = round(calibrated_probability(s.confidence), 4)
             fh.write("\t".join(str(d[h]) for h in _TSV_HEADERS) + "\n")
     return path

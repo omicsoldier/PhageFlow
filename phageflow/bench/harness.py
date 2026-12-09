@@ -32,6 +32,7 @@ from phageflow.bench.mapreads import (
 from phageflow.bench.simreads import simulate_reads, simulator_available
 from phageflow.bench.truth import TruthGenome, simulation_template, synthesize_genome
 from phageflow.modules.coverage import _contig_lengths
+from phageflow.rescue.calibration import calibrated_probability
 from phageflow.rescue.packaging import iter_sam, terminus_and_packaging
 from phageflow.rescue.score import score_all
 from phageflow.rescue.signals import compute_rescue_signals
@@ -201,6 +202,7 @@ def _score_assembly(asm: _Assembly, seed: int) -> tuple[list[dict], list[float],
             "completeness_truth": f"{it.completeness_truth:.4f}",
             "truth_complete": str(int(it.is_complete)),
             "confidence": f"{s.confidence:.4f}",
+            "calibrated_confidence": f"{calibrated_probability(s.confidence):.4f}",
             "completeness_class": s.completeness_class,
             # Which orthogonal signals actually fired — the audit trail that
             # makes the calibration interpretable (e.g. graph_circular vs DTR).
@@ -301,9 +303,9 @@ def _write_report(report: dict, score_rows: list[dict], out_dir: Path) -> None:
 
     _write_tsv(out_dir / "benchmark_scores.tsv", [
         "seed", "contig", "source", "coverage", "length", "completeness_truth",
-        "truth_complete", "confidence", "completeness_class",
-        "terminal_repeat", "graph_circular", "has_terminus", "coverage_cv",
-        "n_signals", "signals",
+        "truth_complete", "confidence", "calibrated_confidence",
+        "completeness_class", "terminal_repeat", "graph_circular",
+        "has_terminus", "coverage_cv", "n_signals", "signals",
     ], score_rows)
 
     _write_tsv(out_dir / "benchmark_calibration.tsv",
@@ -323,3 +325,11 @@ def _write_report(report: dict, score_rows: list[dict], out_dir: Path) -> None:
                ["raw_confidence_le", "calibrated"],
                [{"raw_confidence_le": x, "calibrated": y}
                 for x, y in report["isotonic"]])
+
+    # Clean per-level calibration curve — one anchor per distinct raw score,
+    # directly adoptable (see rescue.calibration) and ready to plot.
+    _write_tsv(out_dir / "benchmark_calibration_curve.tsv",
+               ["raw_confidence", "n", "n_positive", "calibrated"],
+               [{"raw_confidence": x, "n": n, "n_positive": npos,
+                 "calibrated": cal}
+                for x, n, npos, cal in report.get("calibration_curve", [])])
