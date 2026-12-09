@@ -11,10 +11,11 @@ repeats, GC skew) and of *read depth* (coverage uniformity).
 This is the short-read, Gurobi-free counterpart to the graph step of Phables
 (Mallawaarachchi et al. 2023, Bioinformatics 39:btad586), which resolves viral
 genomes from assembly graphs using an integer linear program solved with the
-proprietary Gurobi optimiser. Here, v0 detects the unambiguous closed
-components (self-loops and simple cycles) using only standard-library graph
-traversal; branch-resolving fragment reconciliation (the part that truly needs
-optimisation) is introduced in a later PR, still without Gurobi.
+proprietary Gurobi optimiser. Here we detect the unambiguous closed components
+(self-loops and simple cycles) using only standard-library graph traversal; the
+unambiguous fragment shapes are reconciled in ``reconcile.py`` (networkx, no
+Gurobi), while branch-resolving disambiguation (the part that truly needs
+optimisation) remains future work.
 
 GFA1 link semantics
 -------------------
@@ -219,7 +220,7 @@ def circular_segments(
       * simple multi-segment cycles with no branches,
 
     while excluding branching/tangled components, whose resolution requires the
-    optimisation step deferred to a later PR. Only segments present in
+    optimisation step left to future work. Only segments present in
     ``segments`` are considered; links referencing unknown segments are ignored.
     """
     # Build the link adjacency on segment ends: each end → set of partner ends.

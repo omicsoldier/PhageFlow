@@ -20,10 +20,10 @@ candidate genome groups; a component's shape tells us the arrangement:
 This is the short-read, **Gurobi-free** counterpart to the graph-resolution
 step of Phables (Mallawaarachchi et al. 2023, Bioinformatics 39:btad586), which
 formulates genome recovery as an integer linear program solved with the
-proprietary Gurobi optimiser. v0 resolves the unambiguous shapes (paths and
-cycles) and flags the rest for review; branch disambiguation via the assembly
-graph and read-end orientation is future work. The score is support-based and
-transparent, to be calibrated by the PR4 benchmark.
+proprietary Gurobi optimiser. This module resolves the unambiguous shapes (paths
+and cycles) and flags the rest for review; branch disambiguation via the assembly
+graph and read-end orientation is future work. The reconciliation score is
+support-based and transparent (distinct from the rescue completeness confidence).
 
 networkx is imported lazily so the rest of the rescue subsystem stays importable
 during environment upgrades where networkx is not yet installed.

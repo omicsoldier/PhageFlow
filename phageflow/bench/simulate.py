@@ -14,8 +14,9 @@ chosen packaging signature:
     (the DTR is a *sequence* feature, detected by ``rescue.termini``).
 
 The emitted lines parse with ``rescue.packaging.iter_sam``; no BAM, aligner or
-samtools is needed at test time. Real Illumina read simulation (ART /
-InSilicoSeq) followed by assembly is a victus-side step, added later.
+samtools is needed at test time. This is the dependency-free fragment mode; the
+faithful assembly mode instead simulates real Illumina reads (InSilicoSeq / ART),
+assembles them (``bench.assemble``) and realigns them (``bench.mapreads``).
 
 Only the standard library is used here.
 """

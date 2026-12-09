@@ -23,11 +23,12 @@ Design principles
    Agreement across orthogonal signals is far stronger evidence than any
    single tool's score.
 
-3. **Calibration comes later.** This module (v0, PR1) *measures and
-   reports* the raw signals and a simple agreement count. The calibrated
-   rescue-confidence score and fragment reconciliation are introduced in
-   subsequent PRs; keeping measurement and scoring separate makes each
-   signal independently testable and the final score auditable.
+3. **Measurement separated from scoring.** The signal modules *measure and
+   report* the raw signals and a simple agreement count; the noisy-OR
+   confidence, completeness class and isotonic ``calibrated_confidence``
+   (``score``, ``calibration``) and the fragment reconciliation
+   (``reconcile``) build on top. Keeping measurement and scoring separate
+   makes each signal independently testable and the final score auditable.
 
 References
 ----------
