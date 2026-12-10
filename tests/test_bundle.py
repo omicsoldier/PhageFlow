@@ -124,3 +124,25 @@ def test_bundle_unknown_candidate_falls_back_to_id(tmp_path: Path):
     (tmp_path / "reports" / "candidates_manifest.tsv").unlink()
     dest = bundle.run(cfg, sample_id=sample)[0]
     assert dest.name == f"{cid}__{cid}"
+
+
+def test_bundle_backs_up_assembly_graph(tmp_path: Path):
+    """The retained SPAdes GFA/FASTG is backed up once per sample for Bandage."""
+    cfg, sample, cid = _make_tree(tmp_path)
+    spades = cfg.results("03_assembly") / f"{sample}_spades"
+    spades.mkdir(parents=True)
+    (spades / "assembly_graph_with_scaffolds.gfa").write_text("H\tVN:Z:1.0\n")
+    (spades / "assembly_graph.fastg").write_text(">node\n")
+
+    bundle.run(cfg, sample_id=sample)
+
+    gdir = tmp_path / "final" / sample / "assembly_graph"
+    assert (gdir / "assembly_graph_with_scaffolds.gfa").exists()
+    assert (gdir / "assembly_graph.fastg").exists()
+
+
+def test_bundle_no_assembly_graph_dir_is_silent(tmp_path: Path):
+    """No SPAdes dir → no assembly_graph folder and no crash."""
+    cfg, sample, cid = _make_tree(tmp_path)
+    bundle.run(cfg, sample_id=sample)
+    assert not (tmp_path / "final" / sample / "assembly_graph").exists()

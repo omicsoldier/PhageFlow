@@ -14,6 +14,11 @@ reports sit together ready for hand-off or deposition::
     ├── plots/               circular genome map (PNG + SVG)
     └── reports/             the per-candidate 08–14 summary TSVs
 
+One extra folder is written once per *sample* (the assembly graph is shared by
+all of a sample's candidates), as a backup for visual inspection in Bandage::
+
+    final/{sample}/assembly_graph/   SPAdes GFA / FASTG (open in Bandage)
+
 By default artifacts are *linked* (hard link, falling back to a symlink) so the
 bundle adds no disk footprint; pass ``copy=True`` for a self-contained,
 portable copy. It only ever reads existing outputs and never raises: anything
@@ -35,6 +40,16 @@ from phageflow.utils.tools import find_annotation_proteins, mkdirs
 
 _ANNOTATION = "07_annotation"
 _QUALITY = "06_quality"
+_ASSEMBLY = "03_assembly"
+
+# SPAdes assembly-graph files retained by Module 03's cleanup, backed up once per
+# sample for visual inspection in Bandage (preferred graph first).
+_GRAPH_FILES = (
+    "assembly_graph_with_scaffolds.gfa",
+    "assembly_graph_after_simplification.gfa",
+    "assembly_graph.gfa",
+    "assembly_graph.fastg",
+)
 
 # Per-candidate report summaries to collect, keyed by the module's reports step.
 _SUMMARY_STEPS = {
@@ -82,8 +97,24 @@ def run(
         made.append(dest)
         log_ok(f"  {candidate_id} → {dest}  ({len(bundled)} file(s))")
 
+    _place_assembly_graph(cfg, sample_id, final_root, copy=copy, force=force)
+
     log_info(f"  {len(made)} bundle(s) under {final_root}")
     return made
+
+
+def _place_assembly_graph(cfg, sample_id, final_root, *, copy, force):
+    """Back up the retained SPAdes assembly graph once per sample (Bandage input)."""
+    spades_dir = cfg.results(_ASSEMBLY) / f"{sample_id}_spades"
+    if not spades_dir.is_dir():
+        return
+    dest = final_root / "assembly_graph"
+    mkdirs(dest)
+    placed: list[str] = []
+    for name in _GRAPH_FILES:
+        _place(spades_dir / name, dest / name, placed, copy=copy, force=force)
+    if placed:
+        log_ok(f"  assembly graph → {dest}  ({len(placed)} file(s), open in Bandage)")
 
 
 # ── Internals ──────────────────────────────────────────────────────────────────
