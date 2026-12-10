@@ -6,6 +6,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Per-sample mini-summary at the end of each `phageflow run` sample
+  (`modules/sample_summary.py`).** A single compact Rich panel digests how the
+  sample was processed (host-removal mode) and what was recovered — a per-candidate
+  table (length, completeness, topology, tier, taxonomy, lifestyle) read from the
+  run-level manifest — instead of scrolling back through every module. It is
+  **fragment-aware**: a lone genome reported as several candidates is flagged as
+  such, from Module 13 redundancy clusters *and* from genome-rescue reconciliation
+  groups that link more than one contig ("posibles partes de un mismo genoma"),
+  so "5 candidates" is not mistaken for "5 distinct genomes". Read-only and never
+  fatal. Added 7 unit tests.
 - **Genome-rescue signals now run by default in `phageflow run`
   (`modules/runner.py`).** The orthogonal completeness/packaging evidence
   previously reached only through the separate `phageflow rescue-signals`
@@ -84,6 +94,12 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - Reframe is semantics- and language-only; tests updated to the new
   `genome_class` / `features` contract (test_parsers, test_manifest,
   test_bundle). 268 passed, ruff clean.
+- **Quieter console for multi-candidate samples (`modules/annotate.py`).** The
+  per-candidate descriptive lines of Module 07 (genome stats, genetic code, the
+  `[1/2]`/`[2/2]` plan) are now demoted to VERBOSE in compact mode (several
+  candidates), so the annotation step collapses to one line per candidate at the
+  default verbosity. A single-candidate run keeps the full lines; nothing is lost
+  (detail prints at `-v` and lives in the per-candidate reports).
 
 ### Fixed
 - **Pharokka `--dnaapler` reorientation no longer logs as an error on genome

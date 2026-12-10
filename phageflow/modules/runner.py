@@ -68,6 +68,16 @@ _MODULE_ORDER = [
 ]
 
 
+def _host_label(host_file: Optional[Path], accessions: Optional[list[str]]) -> str:
+    """Short description of the host-removal mode for the per-sample summary."""
+    if accessions:
+        n = len(accessions)
+        return f"bwa-mem2 ({n} accesión{'es' if n != 1 else ''})"
+    if host_file:
+        return "bwa-mem2 (host-FASTA)"
+    return "Kraken2"
+
+
 def run(
     cfg:         Config,
     pairs:       list[tuple[Path, Path]],
@@ -460,6 +470,14 @@ def _run_sample(
         build_bundle(cfg, sample_id=sample_id, candidates=candidates, force=force)
     except Exception as e:
         log_warn(f"  [bundle] {sample_id}: {e} — continuing")
+
+    # ── Per-sample mini-summary (read-only; never fatal) ───────────────────────
+    try:
+        from phageflow.modules.sample_summary import summarize
+        summarize(cfg, sample_id, candidates,
+                  host_label=_host_label(host_file, accessions))
+    except Exception as e:
+        log_warn(f"  [summary] {sample_id}: {e} — continuing")
 
     # Leave global console state as we found it, so the run-level summary and any
     # following sample are not affected by this sample's compact setting.
