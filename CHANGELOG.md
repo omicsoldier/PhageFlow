@@ -6,6 +6,22 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Read-level taxonomic composition surfaced from the Kraken2 host-removal
+  report (`modules/read_composition.py`).** When host removal runs in Kraken2
+  mode, Kraken2 already classifies every input read, but that full profile was
+  only used to drive extraction and a sub-sampled contamination screen. The new
+  **read-only, never-fatal** parser reads the existing
+  `<sample>_k2.report` (no new tool, DB or extra Kraken2 run) and persists a
+  `<sample>_read_composition.tsv` with the super-kingdom breakdown
+  (unclassified / Viruses / Bacteria / Eukaryota / Archaea) and the top species,
+  plus headline QC metrics — chiefly the **viral read fraction** (a pre-assembly
+  indicator of how phage-rich the library is) and the bacterial read fraction.
+  The viral read fraction and bacterial read % are added to
+  `host_removal_summary.tsv`, and a one-line composition summary is printed
+  (demoted to detail in compact mode). This characterises each library
+  independently of assembly outcome, so a single complete genome and a set of
+  incomplete fragments can be read against the composition of their source
+  reads. Added 9 unit tests.
 - **Per-sample mini-summary at the end of each `phageflow run` sample
   (`modules/sample_summary.py`).** A single compact Rich panel digests how the
   sample was processed (host-removal mode) and what was recovered — a per-candidate
