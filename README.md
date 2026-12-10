@@ -308,6 +308,39 @@ and set `databases.kraken2` in config.yaml. Standard-16 (capped at 16 GB) is
 recommended: Kraken2 loads the whole database into RAM, so the full ~80 GB
 Standard will not fit a typical workstation.
 
+### Verify the install (`phageflow doctor`)
+
+After installing the environment and downloading databases, confirm the machine
+is correctly set up with one command:
+
+```bash
+phageflow doctor
+```
+
+It checks, for the **same configuration a real run would see on this machine**
+(resolved via `--config`/`--project` > user config > `$PHAGEFLOW_DB` > bundled
+defaults):
+
+- every external tool the pipeline calls, grouped by module (with version), and
+- every reference database path.
+
+Required tools print `✓` / `✗ required`; optional ones (fastqc, multiqc, mash,
+minimap2, kraken2, taxmyphage, hmmsearch, dnaapler, PhaStyle) print `– optional`
+and never fail the check. The exit status is **non-zero only if a required tool
+is missing**, so `doctor` can gate a run or CI:
+
+```bash
+phageflow doctor && phageflow run --project myproject --accessions GCF_XXXXXXXX.X
+```
+
+Point it at a specific project or config to verify that machine's database
+locations:
+
+```bash
+phageflow doctor --project myproject
+phageflow doctor -c /path/to/config.yaml
+```
+
 ---
 
 ## Quick Start
@@ -316,6 +349,7 @@ Standard will not fit a typical workstation.
 
 ```bash
 phageflow download-databases --all -o ~/phageflow_databases
+phageflow doctor            # confirm tools + databases are all reachable
 ```
 
 ### Run the full pipeline

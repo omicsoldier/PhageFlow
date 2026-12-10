@@ -909,6 +909,176 @@ def cmd_config(output):
 
 
 # ---------------------------------------------------------------------------
+# doctor — verify a clean install on any machine
+# ---------------------------------------------------------------------------
+
+# Per-module external tools. (module label, [(tool, required?)])
+_DOCTOR_TOOLS: list[tuple[str, list[tuple[str, bool]]]] = [
+    ("01 QC",            [("fastp", True), ("fastqc", False), ("multiqc", False)]),
+    ("02 Host removal",  [("bwa-mem2", True), ("samtools", True), ("seqtk", True),
+                          ("kraken2", False), ("datasets", True), ("pigz", False)]),
+    ("03 Assembly",      [("spades.py", True), ("megahit", True), ("cd-hit-est", True)]),
+    ("04 Coverage",      [("coverm", True), ("samtools", False)]),
+    ("05 Viral ID",      [("genomad", True)]),
+    ("06 Quality",       [("checkv", True), ("blastn", True), ("makeblastdb", True),
+                          ("mash", False), ("minimap2", False)]),
+    ("07 Annotation",    [("pharokka.py", True), ("dnaapler", False)]),
+    ("10 Taxonomy",      [("taxmyphage", False)]),
+    ("11 Counter-def.",  [("hmmsearch", False)]),
+]
+
+
+def _doctor_config():
+    """Resolve a Config using the install hierarchy, without needing a project.
+
+    Order: --config/--project is handled by the caller; here we fall back to the
+    user config (~/.config/phageflow/config.yaml) then the bundled default.
+    Returns (cfg, source_label).
+    """
+    from phageflow.utils.config import _find_user_config
+    from importlib.resources import files as _res_files
+
+    user_cfg = _find_user_config()
+    if user_cfg is not None:
+        return load_config(user_cfg, workdir=Path(".").resolve()), str(user_cfg)
+    default = Path(str(_res_files("phageflow.config").joinpath("default_config.yaml")))
+    return (load_config(default, workdir=Path(".").resolve(), is_bundled=True),
+            f"{default} (bundled defaults)")
+
+
+@cli.command("doctor")
+@click.option("-c", "--config", default=None, type=click.Path(),
+              help="Config file to resolve database paths from.")
+@click.option("--project", default=None, type=click.Path(),
+              help="Project directory (uses PROJECT/config/config.yaml).")
+def cmd_doctor(config, project):
+    """Verify tools and databases are installed and reachable.
+
+    \b
+    Checks, for the resolved configuration:
+      • every external tool the pipeline calls (grouped by module), and
+      • every reference database path.
+
+    Databases are resolved exactly as `phageflow run` resolves them
+    (--config / --project > user config > $PHAGEFLOW_DB > bundled defaults),
+    so `doctor` reports what a real run would see on THIS machine. Optional
+    tools/databases that are absent are reported but do not fail the check.
+
+    \b
+    Exit status is non-zero if any REQUIRED tool is missing, so it can gate
+    CI or a setup script:  phageflow doctor && phageflow run ...
+    """
+    from rich.table import Table
+    from rich import box
+    from phageflow.utils.logger import console
+    from phageflow.utils.tools import check_tool, get_tool_version
+
+    # Resolve config (database paths differ per machine).
+    if project:
+        cfg_path = Path(project) / "config" / "config.yaml"
+        cfg = load_config(cfg_path, workdir=Path(project)); src = str(cfg_path)
+    elif config:
+        cfg_path = Path(config)
+        cfg = load_config(cfg_path, workdir=cfg_path.parent.parent); src = str(cfg_path)
+    else:
+        cfg, src = _doctor_config()
+
+    log_step("PhageFlow doctor")
+    log_info(f"  Config source: {src}")
+
+    # ── Tools ────────────────────────────────────────────────────────────────
+    t_tbl = Table(title="External tools", box=box.SIMPLE, title_style="bold cyan")
+    t_tbl.add_column("module", style="cyan")
+    t_tbl.add_column("tool")
+    t_tbl.add_column("status", justify="center")
+    t_tbl.add_column("version", style="dim")
+
+    missing_required: list[str] = []
+    missing_optional: list[str] = []
+    seen: set[str] = set()
+    for module, tools in _DOCTOR_TOOLS:
+        first = True
+        for tool, required in tools:
+            present = check_tool(tool)
+            if not present:
+                (missing_required if required else missing_optional).append(tool)
+            if present and tool not in seen:
+                ver = get_tool_version(tool.replace(".py", ""), "--version")
+            else:
+                ver = ""
+            seen.add(tool)
+            status = "[green]✓[/green]" if present else (
+                "[red]✗ required[/red]" if required else "[yellow]– optional[/yellow]")
+            t_tbl.add_row(module if first else "", tool, status, ver if present else "")
+            first = False
+    console.print(t_tbl)
+
+    # ── PhaStyle pip extra (Module 09) ─────────────────────────────────────────
+    try:
+        import importlib.util as _ilu
+        prokbert_ok = _ilu.find_spec("prokbert") is not None
+    except Exception:
+        prokbert_ok = False
+    if prokbert_ok:
+        log_ok("  Module 09 PhaStyle: prokbert importable")
+    else:
+        log_warn("  Module 09 PhaStyle: prokbert not installed (optional) — "
+                 "pip install --no-deps prokbert==0.0.48 && pip install 'accelerate>=0.26.0'")
+
+    # ── Databases ───────────────────────────────────────────────────────────
+    d_tbl = Table(title="Databases", box=box.SIMPLE, title_style="bold cyan")
+    d_tbl.add_column("database", style="cyan")
+    d_tbl.add_column("required", justify="center")
+    d_tbl.add_column("status", justify="center")
+    d_tbl.add_column("path", style="dim", overflow="fold")
+
+    db_entries = [
+        ("CheckV (06)",        cfg.databases.checkv,        True),
+        ("geNomad (05)",       cfg.databases.genomad,       True),
+        ("Pharokka (07)",      cfg.databases.pharokka,      True),
+        ("Kraken2 (02)",       cfg.databases.kraken2,       False),
+        ("taxmyPHAGE (10)",    cfg.taxonomy.db,             False),
+        ("dbAPIS (11)",        cfg.counterdefense.db,       False),
+        ("PhaStyle (09)",      cfg.lifestyle.phastyle_path, False),
+    ]
+    missing_req_db: list[str] = []
+    missing_opt_db: list[str] = []
+    for name, path, required in db_entries:
+        present = bool(path) and Path(path).exists()
+        if not present:
+            (missing_req_db if required else missing_opt_db).append(name)
+        if present:
+            status = "[green]✓[/green]"
+        elif required:
+            status = "[red]✗ missing[/red]"
+        elif path:
+            status = "[yellow]– missing[/yellow]"   # configured but path absent
+        else:
+            status = "[yellow]– not set[/yellow]"   # not configured at all
+        d_tbl.add_row(name, "yes" if required else "no", status,
+                      str(path) if path else "(unset)")
+    console.print(d_tbl)
+
+    # ── Summary ───────────────────────────────────────────────────────────────
+    log_info("")
+    if missing_required:
+        log_error(f"  Missing REQUIRED tools: {', '.join(sorted(set(missing_required)))}")
+        log_error("  Install them (see README » Installation) or activate the "
+                  "phageflow conda environment.")
+    if missing_req_db:
+        log_warn(f"  Missing REQUIRED databases: {', '.join(missing_req_db)}")
+        log_warn("  Run:  phageflow download-databases --all -o ~/phageflow_databases")
+    if missing_optional or missing_opt_db:
+        extras = sorted(set(missing_optional)) + missing_opt_db
+        log_info(f"  Optional not found (fine to skip): {', '.join(extras)}")
+
+    if not missing_required and not missing_req_db:
+        log_ok("  All required tools and databases are present — ready to run.")
+    if missing_required:
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
 # resistance
 # ---------------------------------------------------------------------------
 @cli.command("resistance")
