@@ -59,7 +59,7 @@ from rich.progress import (
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
-    log_step, log_info, log_ok, log_warn, log_error, console,
+    log_step, log_info, log_detail, log_ok, log_warn, log_error, console,
     is_compact, log_completion,
 )
 from phageflow.utils.tools import (
@@ -142,13 +142,17 @@ def run(
         else f"pyGenomeViz linear ({n_ctg} tracks)"
     )
 
-    log_info(
+    # These per-candidate descriptive lines are hidden at NORMAL in compact mode
+    # (several candidates) to keep the console clean — the detail still prints at
+    # VERBOSE and lives in the per-candidate reports; a single candidate keeps them.
+    _line = log_detail if is_compact() else log_info
+    _line(
         f"  Genome   : {human_size(genome)} | {n_ctg} contig(s) | "
         f"largest={s['largest_bp']:,} bp | mode={mode}"
     )
-    log_info(f"  Genetic code : {genetic_code}")
-    log_info("  [1/2] Pharokka  : PHANOTATE/prodigal-gv + PHROGs MMseqs2 + PyHMMER")
-    log_info(f"  [2/2] Plot      : {plot_strategy} from Pharokka GBK")
+    _line(f"  Genetic code : {genetic_code}")
+    _line("  [1/2] Pharokka  : PHANOTATE/prodigal-gv + PHROGs MMseqs2 + PyHMMER")
+    _line(f"  [2/2] Plot      : {plot_strategy} from Pharokka GBK")
 
     pharokka_dir = cdir / "pharokka"
     plots_dir    = cdir / "plots"
