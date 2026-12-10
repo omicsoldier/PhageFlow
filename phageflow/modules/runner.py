@@ -54,6 +54,7 @@ _MODULE_ORDER = [
     "host-removal",
     "assembly",
     "coverage",
+    "rescue",
     "viral-id",
     "quality",
     "annotate",
@@ -76,6 +77,7 @@ def run(
     from_module: Optional[str]       = None,
     sample_ids:  Optional[list[str]] = None,
     full:        bool                = False,
+    rescue:      bool                = True,
 ) -> dict[str, str]:
     """Execute the full pipeline for every (r1, r2) pair.
 
@@ -152,7 +154,7 @@ def run(
         try:
             _run_sample(
                 cfg, sample_id, r1, r2,
-                force, host_file, accessions, start_idx, full,
+                force, host_file, accessions, start_idx, full, rescue,
             )
             results[sample_id] = "ok"
             log_ok(f"  Sample {sample_id} — pipeline complete")
@@ -193,6 +195,7 @@ def _run_sample(
     accessions:  Optional[list[str]],
     start_idx:   int,
     full:        bool = False,
+    rescue:      bool = True,
 ) -> None:
     """Execute all pipeline modules for a single sample."""
 
@@ -282,6 +285,23 @@ def _run_sample(
                 contigs=contigs,
                 force=force,
             )
+
+    # ── RS Genome-rescue signals ──────────────────────────────────────────────
+    # Orthogonal completeness / packaging evidence (DTR·ITR termini, GC-skew,
+    # assembly-graph circularity, coverage CV, packaging terminus, PE linkage),
+    # combined via a calibrated noisy-OR and reconciled into fragment groups.
+    # Non-fatal and self-skipping: when contigs or the SPAdes graph are absent
+    # (e.g. --from-module beyond assembly) it degrades gracefully. Disable with
+    # ``run --no-rescue``.
+    if rescue and not _skip("rescue"):
+        if Path(contigs).exists():
+            from phageflow.modules.rescue_signals import run as rescue_run
+            with _track("rescue", fatal=False):
+                rescue_run(cfg, sample_id=sample_id, force=force)
+        else:
+            log_info(f"  [rescue] contigs absent for {sample_id} — skipping rescue signals")
+            _status.mark(cfg.reports_dir, sample_id, "rescue", "skipped",
+                         notes="contigs not found")
 
     # ── 04 Viral ID ───────────────────────────────────────────────────────────
     if not _skip("viral-id"):

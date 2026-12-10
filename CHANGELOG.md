@@ -6,6 +6,21 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Genome-rescue signals now run by default in `phageflow run`
+  (`modules/runner.py`).** The orthogonal completeness/packaging evidence
+  previously reached only through the separate `phageflow rescue-signals`
+  command (DTR/ITR termini, GC-skew, assembly-graph circularity, coverage CV,
+  packaging terminus, PE fragment linkage → calibrated noisy-OR confidence +
+  fragment reconciliation) is now a first-class pipeline step (`rescue`),
+  executed after coverage (module 04) on every run. It reuses the contigs and
+  the retained SPAdes `.gfa` from assembly and the coverage TSV/BAM from module
+  04, writing its per-contig signals, calibrated scores, fragment links,
+  reconciliation groups and packaging classes under
+  `reports/rescue_signals/<sample>/`. The step is **non-fatal** and
+  self-skipping (degrades gracefully when the graph, coverage or BAM are absent,
+  e.g. on `--from-module` past assembly), is selectable for resume via
+  `--from-module rescue`, and can be turned off with a new `run --no-rescue`
+  flag. Added 1 runner stub + existing CLI-choice parity test now covers it.
 - **Benchmark figures — publication-ready calibration plots
   (`bench/figures.py`, `phageflow bench --figures`).** `render_figures()` reads
   the benchmark's `benchmark_scores.tsv` and `benchmark_calibration_curve.tsv`

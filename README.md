@@ -25,6 +25,7 @@
 | 02 | Host removal | `host-removal` | bwa-mem2 / Kraken2 |
 | 03 | Assembly | `assembly` | SPAdes · MEGAHIT · cd-hit-est |
 | 04 | Coverage profiling | `coverage` | CoverM |
+| RS | Genome-rescue signals | `rescue` *(default; `rescue-signals` standalone)* | native (DTR/ITR · GC-skew · graph · CV · packaging · PE linkage) |
 | 05 | Viral identification | `viral-id` | geNomad |
 | 06 | Quality & selection | `quality` | CheckV |
 | 07 | Annotation | `annotate` | Pharokka (PHROGs) |
@@ -116,6 +117,7 @@ full methodology and parameters behind each.
     ▼  ── ASSEMBLY ─────────────────────────────────────────────────────
     │    03   assembly      de novo contigs            SPAdes · MEGAHIT · cd-hit
     │    04   coverage      per-contig depth metrics   CoverM
+    │    RS   rescue        completeness/packaging     DTR·ITR·skew·graph·CV·τ·PE
     │
     ▼  ── VIRAL GENOME RECOVERY ────────────────────────────────────────
     │    05   viral-id      classify viral contigs     geNomad
@@ -1211,8 +1213,9 @@ Options (run only):
   --accessions       NCBI genome accession(s) for host removal (comma-separated)
   --host-file        Local host FASTA or folder of FASTAs
   --from-module      Resume from module: qc|host-removal|assembly|coverage|
-                     viral-id|quality|annotate|resistance|lifestyle|taxonomy|
-                     counterdefense|rbp|compare|therapeutic
+                     rescue|viral-id|quality|annotate|resistance|lifestyle|
+                     taxonomy|counterdefense|rbp|compare|therapeutic
+  --rescue/--no-rescue  Run the genome-rescue signals step (default: on)
 ```
 
 ---
@@ -1292,9 +1295,13 @@ ambiguously "complete". The approach integrates several **orthogonal** signals
 that fail for different reasons, so their agreement is far stronger evidence
 than any one tool's score.
 
-The first stage, available now via `phageflow rescue-signals`, is the native
-**measurement layer**: for every contig it reports four signals, with no new
-dependency and no dedicated environment (pure Python — no Gurobi, unlike
+This subsystem **runs by default** as the `rescue` step of `phageflow run`
+(right after coverage, module 04), and is also exposed standalone as
+`phageflow rescue-signals`. In a full run it reuses the contigs + SPAdes graph
+from assembly and the coverage TSV/BAM from module 04, is non-fatal and
+self-skipping, and can be turned off with `run --no-rescue`. The native
+**measurement layer**: for every contig it reports the signals below, with no
+new dependency and no dedicated environment (pure Python — no Gurobi, unlike
 graph-based tools such as Phables):
 
 | Signal | Source | Evidence of |
@@ -1369,9 +1376,10 @@ phageflow rescue-signals --project my_run --sample-id uce01
 
 The module is **read-only** with respect to the pipeline: it consumes the
 assembly (03) and coverage (04) outputs and never alters the contig set, so it
-is safe to run at any time. v0 measures and reports the raw signals plus a
-simple agreement count; the calibrated rescue-confidence score and fragment
-reconciliation are the next stages (see roadmap).
+is safe to run at any time (and runs automatically on every `phageflow run`).
+The raw signals, the calibrated rescue-confidence score, fragment reconciliation
+and the packaging classification described above are all produced in a single
+pass.
 
 **Benchmark / calibration (`phageflow bench`).** A harness calibrates and
 validates the rescue score against ground truth: it synthesises genomes with
