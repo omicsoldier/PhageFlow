@@ -1432,6 +1432,12 @@ change) once real samples are in hand.
 
 Planned, not yet implemented — each awaits explicit go-ahead:
 
+- [x] **Rescue signals integrated into the default `run`** — the whole
+  subsystem now executes automatically as the `rescue` step after coverage on
+  every `phageflow run` (writing `reports/rescue_signals/<sample>/`), with a
+  `--no-rescue` escape hatch; `rescue-signals` remains as a standalone entry
+  point. *Next:* surface `calibrated_confidence` directly in the Module 14
+  therapeutic scorecard.
 - [x] **Rescue signals v0** — native, orthogonal DTR/ITR + GC-skew +
   assembly-graph circularity + coverage-CV measurement (`rescue-signals`).
 - [x] **Read-level packaging signal** — persist the Module 04 alignment (BAM)

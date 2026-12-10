@@ -1,8 +1,14 @@
 """Tests for Pharokka invocation resilience in Module 07 (annotate)."""
 from pathlib import Path
+from types import SimpleNamespace
 
 from phageflow.modules import annotate
 from phageflow.utils.config import Config
+
+
+def _done(returncode: int = 0) -> SimpleNamespace:
+    """Minimal stand-in for subprocess.CompletedProcess."""
+    return SimpleNamespace(returncode=returncode)
 
 
 def _cfg(tmp_path: Path) -> Config:
@@ -24,11 +30,10 @@ def test_pharokka_retries_without_dnaapler_on_failure(tmp_path, monkeypatch):
 
     calls = []
 
-    def fake_run_silent(cmd, log_file=None):
+    def fake_run_silent(cmd, log_file=None, check=True, **_):
         calls.append(list(cmd))
-        if "--dnaapler" in cmd:
-            raise RuntimeError("dnaapler phage ... (return code 1)")
-        # success without reorientation
+        # dnaapler probe exits non-zero (no terminase); plain run succeeds.
+        return _done(1 if "--dnaapler" in cmd else 0)
 
     monkeypatch.setattr(annotate, "run_silent", fake_run_silent)
 
@@ -48,8 +53,12 @@ def test_pharokka_single_success_no_retry(tmp_path, monkeypatch):
     rpt = tmp_path / "rpt"; rpt.mkdir()
 
     calls = []
-    monkeypatch.setattr(annotate, "run_silent",
-                        lambda cmd, log_file=None: calls.append(list(cmd)))
+
+    def fake_run_silent(cmd, log_file=None, check=True, **_):
+        calls.append(list(cmd))
+        return _done(0)
+
+    monkeypatch.setattr(annotate, "run_silent", fake_run_silent)
 
     annotate._run_pharokka(_cfg(tmp_path), "s_001", genome, pharokka_dir,
                            pharokka_dir / "s_001.gbk", 1, rpt, force=False)
@@ -66,8 +75,12 @@ def test_pharokka_meta_mode_no_dnaapler(tmp_path, monkeypatch):
     rpt = tmp_path / "rpt"; rpt.mkdir()
 
     calls = []
-    monkeypatch.setattr(annotate, "run_silent",
-                        lambda cmd, log_file=None: calls.append(list(cmd)))
+
+    def fake_run_silent(cmd, log_file=None, check=True, **_):
+        calls.append(list(cmd))
+        return _done(0)
+
+    monkeypatch.setattr(annotate, "run_silent", fake_run_silent)
 
     annotate._run_pharokka(_cfg(tmp_path), "s_001", genome, pharokka_dir,
                            pharokka_dir / "s_001.gbk", 2, rpt, force=False)
