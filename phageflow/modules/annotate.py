@@ -332,22 +332,25 @@ def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
     # Single contig: --dnaapler reorients the genome to a canonical origin
     # (terminase large subunit). On genome fragments that lack that anchor,
     # `dnaapler phage` exits non-zero and aborts Pharokka entirely — producing
-    # 0 CDS and cascading to empty Modules 09/11. Reorientation is cosmetic, so
-    # retry once without it rather than lose the whole annotation for a fragment.
+    # 0 CDS and cascading to empty Modules 09/11. Reorientation is purely
+    # cosmetic, so we *probe* with it (check=False, so the expected non-zero
+    # exit does not raise or print an alarming WARN — the detail is in the log)
+    # and quietly fall back to a plain run when it is not applicable. This is a
+    # routine, fully-handled condition for fragments, hence INFO not WARN.
     log_info("  [Pharokka] mode=single | gene caller=PHANOTATE | MMseqs2 + PyHMMER")
-    try:
-        run_silent(base_cmd + ["--dnaapler"], log_file=log_file)
+    probe = run_silent(base_cmd + ["--dnaapler"], log_file=log_file, check=False)
+    if getattr(probe, "returncode", 0) == 0:
         log_ok("  [Pharokka] OK")
         return
-    except Exception as e:
-        log_warn(f"  [Pharokka] reorientation (--dnaapler) failed ({e}) — "
-                 "retrying without it (likely a genome fragment with no terminase)")
 
-    try:
-        run_silent(base_cmd, log_file=log_file)
+    log_info("  [Pharokka] reorientation (--dnaapler) not applicable "
+             "(no terminase anchor — likely a fragment); annotating without it")
+    result = run_silent(base_cmd, log_file=log_file, check=False)
+    if getattr(result, "returncode", 0) == 0:
         log_ok("  [Pharokka] OK (reorientation skipped)")
-    except Exception as e:
-        log_warn(f"  [Pharokka] warning: {e}")
+    else:
+        log_warn(f"  [Pharokka] non-zero exit "
+                 f"({getattr(result, 'returncode', '?')}) — see {log_file}")
 
 
 # ── Step 2: Plot ──────────────────────────────────────────────────────────────

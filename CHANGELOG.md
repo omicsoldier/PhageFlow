@@ -58,6 +58,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   Added 2 unit tests.
 
 ### Fixed
+- **Pharokka `--dnaapler` reorientation no longer logs as an error on genome
+  fragments (`modules/annotate.py`).** On a single-contig fragment with no
+  terminase anchor, `dnaapler phage` exits non-zero and aborts Pharokka; the
+  pipeline already retried without reorientation, but surfaced the fully-handled
+  condition as two alarming `WARN` lines (including a full command dump). The
+  single-contig path now *probes* `--dnaapler` with `check=False` (so the
+  expected non-zero exit neither raises nor prints a generic `WARN`; the detail
+  stays in the Pharokka log) and, when it is not applicable, emits a single
+  calm `INFO` note before annotating without reorientation. Functional behaviour
+  is unchanged — the genome is still annotated; only the log noise is removed.
+  Tests updated to drive the probe via return codes.
 - **Graph-circularity signal resurrected (`rescue/gfa.py`, `rescue/signals.py`,
   `modules/rescue_signals.py`, `modules/assembly.py`).** The `graph_circular`
   rescue signal never fired — in the benchmark *or the production pipeline* —
