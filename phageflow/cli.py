@@ -769,7 +769,7 @@ def _dispatch_candidate(module_name, config, workdir, output_dir, reports_dir,
     "--from-module",
     default=None,
     type=click.Choice(
-        ["qc", "host-removal", "assembly", "coverage", "viral-id",
+        ["qc", "host-removal", "assembly", "coverage", "rescue", "viral-id",
          "quality", "annotate", "resistance", "lifestyle", "taxonomy",
          "counterdefense", "rbp", "compare", "therapeutic"],
         case_sensitive=False,
@@ -782,9 +782,16 @@ def _dispatch_candidate(module_name, config, workdir, output_dir, reports_dir,
          "(the old behaviour). By default, when a sample has several candidates, "
          "output is compact: one line per candidate.",
 )
+@click.option(
+    "--rescue/--no-rescue", "rescue", default=True,
+    help="Run the genome-rescue signals step (DTR/ITR, GC-skew, assembly-graph "
+         "circularity, coverage CV, packaging, PE linkage; calibrated noisy-OR "
+         "confidence + fragment reconciliation) after coverage. On by default; "
+         "use --no-rescue to skip it.",
+)
 def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
             raw_dir, r1_list, r2_list, host_file, accessions, sample_id, from_module,
-            full):
+            full, rescue):
     """Run the full pipeline for all samples.
 
     \b
@@ -875,6 +882,7 @@ def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
         from_module=from_module,
         sample_ids=sample_ids,
         full=full,
+        rescue=rescue,
     )
     # Non-zero exit when any sample failed, so schedulers (SLURM, CI, make)
     # can detect partial failures.

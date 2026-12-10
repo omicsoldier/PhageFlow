@@ -50,6 +50,7 @@ def _install_stubs(monkeypatch, tmp_path: Path, fail_on: str | None = None):
         "host-removal", lambda s, kw: (touch(tmp_path / f"{s}_h1"), touch(tmp_path / f"{s}_h2"), tmp_path / "none")))
     _stub(monkeypatch, "assembly", make("assembly", lambda s, kw: touch(tmp_path / f"{s}_contigs.fasta")))
     _stub(monkeypatch, "coverage", make("coverage", lambda s, kw: None))
+    _stub(monkeypatch, "rescue_signals", make("rescue", lambda s, kw: tmp_path / f"{s}_rescue.tsv"))
     _stub(monkeypatch, "viral_id", make("viral-id", lambda s, kw: (touch(tmp_path / f"{s}_virus.fna"), None)))
     _stub(monkeypatch, "quality", make("quality", ann_ready))
     _stub(monkeypatch, "annotate", make("annotate", lambda s, kw: None))
