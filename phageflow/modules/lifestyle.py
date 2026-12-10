@@ -1,10 +1,11 @@
 """PhageFlow Module 09 — Lifestyle prediction (lytic vs temperate).
 
 Goal: predict whether each annotation-ready phage candidate is **virulent
-(lytic)** or **temperate (lysogenic)**. This is a primary candidate-selection
-and biosafety criterion for phage therapy: temperate phages can integrate into
-the host chromosome and mobilise bacterial genes (including AMR / virulence) via
-transduction, so they are generally excluded from therapeutic use.
+(lytic)** or **temperate (lysogenic)**. Lifestyle is a core genomic feature of
+a phage: temperate phages carry the machinery to integrate into the host
+chromosome and can mobilise bacterial genes (including AMR / virulence) via
+transduction. It is reported as a descriptive feature of the recovered genome,
+not as a pass/fail selection gate.
 
 The prediction is run on genomes already confirmed as viral and quality-tiered
 by Modules 05–06, which is important: lifestyle classifiers assume a phage
@@ -29,10 +30,10 @@ A candidate is called TEMPERATE when PhaStyle calls it temperate with high
 confidence or an integrase is annotated; LYTIC when PhaStyle calls it virulent
 with high confidence and no integrase; otherwise UNCERTAIN.
 ``temperate_flag = YES`` whenever any temperate evidence is present — a
-conservative biosafety stance.
+conservative call that favours flagging lysogeny signals.
 
-IMPORTANT: these are *predictions*. Lifestyle must be confirmed experimentally
-(e.g. induction assays) before therapeutic use.
+IMPORTANT: these are *predictions*. A lifestyle call can be confirmed
+experimentally (e.g. induction assays) where the downstream use requires it.
 """
 from __future__ import annotations
 
@@ -455,7 +456,7 @@ def _print_panel(candidate_id, rpt_dir, row, active_warnings) -> None:
         "",
         f"  [dim]{row['rationale']}[/dim]",
         "",
-        "[dim]Prediction only — confirm lysogeny experimentally before therapeutic use.[/dim]",
+        "[dim]Prediction only — a lysogeny call can be confirmed experimentally if needed.[/dim]",
         "",
         "[bold]Output[/bold]",
         f"  Summary : {rpt_dir / (candidate_id + '_lifestyle_summary.tsv')}",

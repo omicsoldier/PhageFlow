@@ -4,13 +4,12 @@ Bacteria carry an expanding arsenal of anti-phage immune systems (restriction-
 modification, CRISPR-Cas, BREX, CBASS, Pycsar, Thoeris, Gabija, …). Phages, in
 turn, encode **anti-defense** proteins that neutralise these systems, and the
 set a phage carries is a direct predictor of which hosts it can productively
-infect — information of first-order importance for therapy and host-range
-reasoning.
+infect — information of first-order importance for host-range
+characterisation.
 
-Where the ``resistance`` module (07) screens for traits that would make a phage
-*unsafe* (AMR, virulence, toxins) and reports host-targeting defense systems,
-this module screens for the phage's *offensive* capability against host
-immunity. It searches the candidate's predicted proteins against the
+Where the ``resistance`` module (08) screens the phage's gene *content* (AMR,
+virulence, toxins) and reports host-targeting defense systems, this module
+screens for the phage's *offensive* capability against host immunity. It searches the candidate's predicted proteins against the
 **dbAPIS** collection of anti-prokaryotic immune-system protein families
 (Yan et al. 2024, *Nucleic Acids Res* 52:D419 — https://bcb.unl.edu/dbAPIS)
 with HMMER, and reports, per candidate, which anti-defense families are present

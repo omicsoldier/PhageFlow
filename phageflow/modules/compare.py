@@ -1,10 +1,11 @@
 """Module 13 — inter-candidate comparative genomics.
 
 PhageFlow's distinguishing use-case is recovering **several phage genomes from a
-single sample**. Once characterised, the practical question for phage therapy is
-no longer "what is each genome" but "**how do they relate to each other**" — are
-two candidates near-identical (redundant in a cocktail) or genuinely distinct
-(complementary)? This module answers that by computing a VIRIDIC-style
+single sample**. Once characterised, the practical question is no longer "what
+is each genome" but "**how do they relate to each other**" — are two candidates
+near-identical (redundant, likely the same genome recovered twice or as
+fragments) or genuinely distinct? This module answers that by computing a
+VIRIDIC-style
 intergenomic-similarity matrix *between the sample's own candidates* and
 clustering them at the ICTV species (95%) and genus (70%) demarcation thresholds
 (Moraru et al. 2020, *Viruses* 12:1268).
