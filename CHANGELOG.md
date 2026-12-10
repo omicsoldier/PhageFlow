@@ -6,6 +6,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **`phageflow doctor` — one-command install/config verification for any
+  machine (`cli.py`).** Checks every external tool the pipeline calls (grouped
+  by module, with version) and every reference database path, resolved exactly
+  as a real run would on that machine (`--config`/`--project` > user config >
+  `$PHAGEFLOW_DB` > bundled defaults). Required tools are distinguished from
+  optional ones (fastqc, multiqc, mash, minimap2, kraken2, taxmyphage,
+  hmmsearch, dnaapler, PhaStyle/prokbert); missing optional tools and databases
+  are reported but never fail the check. Exit status is non-zero only when a
+  **required** tool is missing, so `doctor` can gate a run or CI
+  (`phageflow doctor && phageflow run ...`). README gains a "Verify the install"
+  section. Added 3 unit tests.
 - **Per-sample mini-summary at the end of each `phageflow run` sample
   (`modules/sample_summary.py`).** A single compact Rich panel digests how the
   sample was processed (host-removal mode) and what was recovered — a per-candidate

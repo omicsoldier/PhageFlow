@@ -229,3 +229,38 @@ def test_download_databases_dbapis_rejects_html(tmp_path, monkeypatch):
         import yaml
         data = yaml.safe_load(cfg.read_text()) or {}
         assert "counterdefense" not in data, "a broken dbAPIS DB must not be configured"
+
+
+# ── doctor ─────────────────────────────────────────────────────────────────
+
+def _patch_doctor_env(monkeypatch, tmp_path, check_fn):
+    """Isolate `doctor`: no user config (→ bundled) and a stubbed tool check."""
+    from phageflow import cli as climod
+    from phageflow.utils import tools as toolsmod
+    monkeypatch.setattr(climod.Path, "home", staticmethod(lambda: tmp_path))
+    monkeypatch.setattr(toolsmod, "check_tool", check_fn)
+    monkeypatch.setattr(toolsmod, "get_tool_version", lambda *a, **k: "1.0")
+
+
+def test_doctor_all_tools_present(monkeypatch, tmp_path):
+    # Exit status is gated on tools only; missing DBs warn but never fail.
+    _patch_doctor_env(monkeypatch, tmp_path, lambda name: True)
+    res = CliRunner().invoke(cli, ["doctor"])
+    assert res.exit_code == 0, res.output
+    assert "Missing REQUIRED tools" not in res.output
+
+
+def test_doctor_missing_required_tool_exits_nonzero(monkeypatch, tmp_path):
+    # fastp is required by Module 01; everything else present.
+    _patch_doctor_env(monkeypatch, tmp_path, lambda name: name != "fastp")
+    res = CliRunner().invoke(cli, ["doctor"])
+    assert res.exit_code == 1
+    assert "fastp" in res.output
+    assert "Missing REQUIRED tools" in res.output
+
+
+def test_doctor_missing_optional_tool_is_ok(monkeypatch, tmp_path):
+    # fastqc is optional; its absence must not fail the check.
+    _patch_doctor_env(monkeypatch, tmp_path, lambda name: name != "fastqc")
+    res = CliRunner().invoke(cli, ["doctor"])
+    assert res.exit_code == 0, res.output
