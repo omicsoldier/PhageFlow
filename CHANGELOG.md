@@ -95,6 +95,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   Added 2 unit tests.
 
 ### Changed
+- **Completed the bioinformatic reframe across the remaining modules
+  (`modules/lifestyle.py`, `rbp.py`, `compare.py`, `counterdefense.py`,
+  `resistance.py`, `runner.py`).** The Module 14/08 reframe left therapeutic /
+  biosafety framing in modules it did not touch; this aligns their docstrings
+  and console labels with the bioinformatic framing. Lifestyle is described as a
+  genome *feature*, not a biosafety selection gate; the resistance completion
+  panel label "Biosafety flag" becomes "AMR/VF present" (matching the renamed
+  `amr_vf_present` field); depolymerases/RBPs and anti-CRISPR are framed as
+  functional / host-range characterisation rather than therapeutic traits; and a
+  stale "resistance module (07)" cross-reference is corrected to module 08.
+  Language/docstring only — no behaviour change; 289 passed, ruff clean.
 - **Module 14 reframed from a therapeutic scorecard to bioinformatic genome
   synthesis (`modules/therapeutic.py`, `cli.py`, `modules/runner.py`,
   `modules/manifest.py`, `modules/bundle.py`).** The module no longer issues a

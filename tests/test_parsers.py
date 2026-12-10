@@ -524,7 +524,7 @@ def test_coverage_parse_with_prebuilt_lengths(tmp_path: Path):
     assert abs(m["breadth"] - 0.8) < 1e-9
 
 
-# ── therapeutic suitability scorecard ──────────────────────────────────────
+# ── genome synthesis (recovery class + feature report) ─────────────────────
 
 def test_therapeutic_parse_header(tmp_path: Path):
     from phageflow.modules import therapeutic

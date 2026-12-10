@@ -1,15 +1,15 @@
 """Module 12 — receptor-binding proteins (RBPs) and depolymerases.
 
 The proteins at the tip of the phage tail decide **which host it adsorbs to and
-how it breaches the cell surface**, so they are central to host-range and
-therapeutic reasoning:
+how it breaches the cell surface**, so they are central to host-range
+characterisation:
 
 * **Receptor-binding proteins (RBPs)** — tail fibres, tailspikes, and baseplate
   components — recognise the primary host receptor and set strain-level
   specificity (Boeckaerts et al. 2021, *Sci Rep* 11:1467).
 * **Depolymerases** — frequently tailspike enzymes carrying a polysaccharide
-  lyase/hydrolase domain — degrade capsules, exopolysaccharide and biofilm. They
-  are a sought-after therapeutic trait against encapsulated pathogens such as
+  lyase/hydrolase domain — degrade capsules, exopolysaccharide and biofilm, a
+  notable functional trait in phages infecting encapsulated pathogens such as
   *Klebsiella pneumoniae* (Latka et al. 2017; Pires et al. 2016).
 
 This module reuses the Pharokka PHROG annotations PhageFlow already
@@ -20,8 +20,8 @@ can be supplied via ``rbp.hmm_db`` to add sequence-profile RBP evidence through
 ``hmmsearch``; it is skipped silently when absent.
 
 Outputs per candidate: the RBP and depolymerase CDS with the evidence for each,
-counts, and a ``has_depolymerase`` flag that the therapeutic scorecard surfaces
-as a positive note.
+counts, and a ``has_depolymerase`` flag that the genome-synthesis feature
+report (Module 14) surfaces as a descriptive note.
 """
 from __future__ import annotations
 
@@ -321,7 +321,7 @@ def _print_panel(candidate_id: str, rpt_dir: Path, row: dict, hits: list[dict]) 
         lines.append(f"    [dim]… {len(hits) - 6} more[/dim]")
     lines += [
         "",
-        "[dim]Depolymerases degrade capsule/biofilm (therapeutic trait); RBPs set "
+        "[dim]Depolymerases degrade capsule/biofilm (functional trait); RBPs set "
         "host specificity. Confirm by host-range / activity assays.[/dim]",
         "",
         "[bold]Output[/bold]",

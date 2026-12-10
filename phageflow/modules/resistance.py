@@ -43,8 +43,8 @@ pass/fail safety gate.
 Anti-CRISPR proteins
 --------------------
 Anti-CRISPR (Acr) proteins inhibit CRISPR-Cas immune systems in bacterial
-hosts. They are relevant for phage therapy (phage resistance to host immunity)
-and for understanding phage-host dynamics.
+hosts. They are relevant for host-range characterisation (the phage's ability to
+overcome host immunity) and for understanding phage-host dynamics.
 Bondy-Denomy et al. 2013 (Nature 493:429); Pawluk et al. 2016 (Cell 167:1829).
 
 Defense / anti-defense systems
@@ -589,7 +589,7 @@ def _print_completion_panel(
         return lines
 
     lines = [
-        f"  [cyan]Biosafety flag    :[/cyan] {flag}",
+        f"  [cyan]AMR/VF present    :[/cyan] {flag}",
         f"  [cyan]AMR genes (CARD)  :[/cyan] {len(amr_hits)}"
         + (f"  [dim](high={sum(1 for h in amr_hits if h.get('confidence')=='high')})[/dim]" if amr_hits else ""),
         *_hit_lines(amr_hits, "short_name"),

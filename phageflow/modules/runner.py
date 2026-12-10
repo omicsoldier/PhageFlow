@@ -446,7 +446,7 @@ def _run_sample(
             except Exception as e:
                 log_warn(f"  [compare] {sample_id}: {e} — continuing")
 
-    # ── 14 Therapeutic suitability scorecard (per candidate; final synthesis) ──
+    # ── 14 Genome synthesis (per candidate; recovery class + feature report) ──
     if not _skip("therapeutic"):
         from phageflow.modules.therapeutic import run as ther_run
         _module_header("Module 14 — genome synthesis")
