@@ -17,6 +17,22 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   **required** tool is missing, so `doctor` can gate a run or CI
   (`phageflow doctor && phageflow run ...`). README gains a "Verify the install"
   section. Added 3 unit tests.
+- **Read-level taxonomic composition surfaced from the Kraken2 host-removal
+  report (`modules/read_composition.py`).** When host removal runs in Kraken2
+  mode, Kraken2 already classifies every input read, but that full profile was
+  only used to drive extraction and a sub-sampled contamination screen. The new
+  **read-only, never-fatal** parser reads the existing
+  `<sample>_k2.report` (no new tool, DB or extra Kraken2 run) and persists a
+  `<sample>_read_composition.tsv` with the super-kingdom breakdown
+  (unclassified / Viruses / Bacteria / Eukaryota / Archaea) and the top species,
+  plus headline QC metrics — chiefly the **viral read fraction** (a pre-assembly
+  indicator of how phage-rich the library is) and the bacterial read fraction.
+  The viral read fraction and bacterial read % are added to
+  `host_removal_summary.tsv`, and a one-line composition summary is printed
+  (demoted to detail in compact mode). This characterises each library
+  independently of assembly outcome, so a single complete genome and a set of
+  incomplete fragments can be read against the composition of their source
+  reads. Added 9 unit tests.
 - **Per-sample mini-summary at the end of each `phageflow run` sample
   (`modules/sample_summary.py`).** A single compact Rich panel digests how the
   sample was processed (host-removal mode) and what was recovered — a per-candidate
@@ -79,6 +95,32 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   Added 2 unit tests.
 
 ### Changed
+- **Module 14 reframed from a therapeutic scorecard to bioinformatic genome
+  synthesis (`modules/therapeutic.py`, `cli.py`, `modules/runner.py`,
+  `modules/manifest.py`, `modules/bundle.py`).** The module no longer issues a
+  PASS / REVIEW / FAIL therapeutic verdict. It now aggregates the upstream
+  evidence (CheckV completeness + topology, lifestyle, gene content, taxonomy)
+  into a **genome-recovery class** — `complete` (≥ `min_completeness` and a
+  closed topology: circular / DTR / ITR), `draft` (≥ `min_completeness` but
+  open), `partial` (< `min_completeness`), or `unknown` (no completeness
+  estimate) — plus a descriptive `features` string. Lifestyle, AMR, virulence
+  and defence content are reported as **features, never as pass/fail gates**,
+  so a single sample may resolve as one complete genome or as several partial
+  fragments without being judged "unsuitable". The manifest column
+  `therapeutic_verdict` is renamed `genome_class`; the bundle report line
+  "Therapeutic verdict" becomes "Genome class". Internal identifiers (step
+  directory `14_therapeutic`, CLI command `therapeutic`, config key) are kept
+  for back-compat. The legacy `temperate_fails` / `amr_fails` /
+  `virulence_fails` config toggles are retained but unused.
+- **Module 08 reframed from a biosafety gate to a functional gene screen
+  (`modules/resistance.py`).** The resistance summary reports gene *content*
+  (AMR / virulence / toxin–antitoxin presence) as a neutral `amr_vf_present`
+  flag instead of a `biosafety_flag`; wording no longer frames any gene as
+  disqualifying "before therapeutic use" but as a note in genome
+  characterisation.
+- Reframe is semantics- and language-only; tests updated to the new
+  `genome_class` / `features` contract (test_parsers, test_manifest,
+  test_bundle). 268 passed, ruff clean.
 - **Quieter console for multi-candidate samples (`modules/annotate.py`).** The
   per-candidate descriptive lines of Module 07 (genome stats, genetic code, the
   `[1/2]`/`[2/2]` plan) are now demoted to VERBOSE in compact mode (several

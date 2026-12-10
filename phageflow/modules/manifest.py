@@ -5,7 +5,7 @@ and taxonomy-free so it never becomes misleading and survives
 ``--from-module`` resumes. This module gathers the *rich* per-candidate
 information that lives spread across several reports — geNomad family (Module
 05/06), the authoritative taxmyPHAGE genus/species (Module 10), lifestyle
-(Module 09) and the therapeutic verdict (Module 14) — into a single
+(Module 09) and the genome-synthesis class (Module 14) — into a single
 ``reports/candidates_manifest.tsv`` and derives a human-readable
 ``display_name`` suitable as a provisional label for genome deposition.
 
@@ -33,7 +33,7 @@ _HEADERS = [
     "length_bp", "completeness_pct", "topology", "checkv_quality", "tier",
     "genomad_family",
     "taxmyphage_family", "taxmyphage_genus", "taxmyphage_species", "taxonomy_status",
-    "lifestyle", "therapeutic_verdict",
+    "lifestyle", "genome_class",
 ]
 
 
@@ -93,7 +93,7 @@ def build(cfg: Config, sample_id: str, candidates: list[Path]) -> Path | None:
             "taxmyphage_species": tax_species,
             "taxonomy_status":    (tax.get("status") or "").strip(),
             "lifestyle":          (life.get("final_call") or "").strip(),
-            "therapeutic_verdict": (ther.get("verdict") or "").strip(),
+            "genome_class":       (ther.get("genome_class") or "").strip(),
         }
         upsert_aggregate(manifest_path, _HEADERS, row)
 

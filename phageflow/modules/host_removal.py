@@ -64,6 +64,7 @@ from phageflow.utils.tools import (
     require_tools, run_silent, run_pipeline, q, human_size, mkdirs,
     safe_extract_zip,
 )
+from phageflow.modules.read_composition import write_composition
 
 STEP          = "02_host_removal"
 TOOLS_BWA     = ["bwa-mem2", "samtools"]
@@ -157,6 +158,7 @@ def run(
         n_steps = 3 if cfg.host_removal.kraken2_postfilter else 2
 
     stats: dict = {}
+    composition = None
 
     with Progress(
         SpinnerColumn(spinner_name="dots2"),
@@ -206,6 +208,11 @@ def run(
             progress.advance(task)
             log_ok("  [1/2] Kraken2  — complete")
 
+            # Surface the full read-level taxonomic profile Kraken2 already
+            # produced (read-only, never fatal): persists a composition table
+            # and records the viral read fraction as a pre-assembly QC metric.
+            composition = write_composition(report, rpt_dir, sample_id)
+
             if cfg.host_removal.kraken2_postfilter:
                 r1_k2 = tmp_dir / f"{sample_id}_k2_R1.fastq.gz"
                 r2_k2 = tmp_dir / f"{sample_id}_k2_R2.fastq.gz"
@@ -241,6 +248,9 @@ def run(
         pass
 
     mode = "bwa-mem2" if use_bwa else "kraken2"
+    if composition is not None:
+        stats["viral_read_fraction"] = f"{composition.viral_read_fraction:.4f}"
+        stats["bacterial_read_pct"] = f"{composition.bacterial_pct:.2f}"
     _validate_output(r1_out, r2_out, singleton_out, stats, active_warnings)
     _save_tsv({**stats, "sample": sample_id, "mode": mode},
               rpt_dir / "host_removal_summary.tsv")

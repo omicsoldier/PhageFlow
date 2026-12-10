@@ -152,15 +152,17 @@ rbp:
   evalue: 1.0e-5          # hmmsearch reporting E-value threshold (HMM step only)
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Module 14 — therapeutic suitability scorecard (synthesis; no new tools)
+# Module 14 — genome synthesis (bioinformatic aggregation; no new tools)
 # ─────────────────────────────────────────────────────────────────────────────
 therapeutic:
-  enabled: true           # combine lifestyle + resistance + quality + taxonomy
-                          # into one PASS / REVIEW / FAIL verdict per candidate
-  min_completeness: 90.0  # CheckV completeness (%) required for a PASS verdict
-  temperate_fails: true   # temperate / lysogenic genome → FAIL (not therapeutic)
-  amr_fails: true         # any antimicrobial-resistance gene → FAIL
-  virulence_fails: true   # any virulence factor → FAIL
+  enabled: true           # aggregate completeness + lifestyle + gene content +
+                          # taxonomy into a genome-recovery class + feature report
+  min_completeness: 90.0  # CheckV completeness (%) for the complete/draft vs partial split
+  # Legacy exclusion toggles — kept for back-compat only; no longer used
+  # (lifestyle / AMR / virulence are reported as features, never as pass/fail).
+  temperate_fails: true
+  amr_fails: true
+  virulence_fails: true
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Module 13 — inter-candidate comparative genomics (redundancy / cocktail design)
