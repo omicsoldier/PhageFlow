@@ -6,6 +6,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Package import smoke test (`tests/test_package_imports.py`).** Discovers
+  every submodule under `phageflow/` with `pkgutil.walk_packages` and imports
+  it, so a module that fails to import on a clean checkout — or a new module not
+  wired into the conda recipe's `test.imports` — is caught automatically. Also
+  completed `conda-recipe/meta.yaml` `test.imports` to cover every current
+  module (incl. `bundle`, `rescue_signals`, `read_composition`,
+  `sample_summary`) and the `rescue` / `bench` subpackages. Repository hygiene:
+  verified no build/cache artifacts are tracked (`.gitignore` already covers
+  them), versions are in sync across `__init__.py` / `pyproject.toml` /
+  `conda-recipe`, and no dead code (vulture-clean at ≥80% confidence).
 - **Read-level taxonomic composition surfaced from the Kraken2 host-removal
   report (`modules/read_composition.py`).** When host removal runs in Kraken2
   mode, Kraken2 already classifies every input read, but that full profile was

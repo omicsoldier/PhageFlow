@@ -72,10 +72,13 @@ test:
   imports:
     - phageflow
     - phageflow.cli
+    # ── modules (keep in sync with phageflow/modules/) ───────────────────────
     - phageflow.modules.qc
     - phageflow.modules.host_removal
+    - phageflow.modules.read_composition
     - phageflow.modules.assembly
     - phageflow.modules.coverage
+    - phageflow.modules.rescue_signals
     - phageflow.modules.viral_id
     - phageflow.modules.quality
     - phageflow.modules.annotate
@@ -87,7 +90,13 @@ test:
     - phageflow.modules.therapeutic
     - phageflow.modules.compare
     - phageflow.modules.manifest
+    - phageflow.modules.bundle
+    - phageflow.modules.sample_summary
     - phageflow.modules.runner
+    # ── subpackages ──────────────────────────────────────────────────────────
+    - phageflow.rescue
+    - phageflow.bench
+    - phageflow.utils.config
   commands:
     - phageflow --version
     - phageflow --help
