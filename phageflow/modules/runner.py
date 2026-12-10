@@ -18,7 +18,7 @@ Pipeline order
   11  counterdefense  : anti-defense arsenal prediction (dbAPIS) per candidate
   12  rbp             : receptor-binding proteins + depolymerases per candidate
   13  compare         : inter-candidate comparative genomics (run-level)
-  14  therapeutic     : therapeutic suitability scorecard (final synthesis)
+  14  therapeutic     : genome synthesis — recovery class + feature report
 
 Resume support
 --------------
@@ -439,7 +439,7 @@ def _run_sample(
     # ── 14 Therapeutic suitability scorecard (per candidate; final synthesis) ──
     if not _skip("therapeutic"):
         from phageflow.modules.therapeutic import run as ther_run
-        _module_header("Module 14 — therapeutic suitability")
+        _module_header("Module 14 — genome synthesis")
         with _track("therapeutic", fatal=False):
             for genome in candidates:
                 try:

@@ -36,8 +36,9 @@ AMR in phages
 Phages can carry and mobilise AMR genes via generalised transduction
 (Colomer-Lluch et al. 2011, Antimicrob Agents Chemother 55:4247;
  Enright et al. 2002, Proc Natl Acad Sci 99:7687).
-AMR detection in phage genomes is a biosafety screening step — the presence
-of an AMR gene is a red flag for therapeutic use.
+Detecting AMR and virulence genes characterises the genome's functional gene
+content; the counts are reported descriptively (a genome feature), not as a
+pass/fail safety gate.
 
 Anti-CRISPR proteins
 --------------------
@@ -212,8 +213,7 @@ def run(
         amr_hits, vf_hits, acr_hits, defense_hits, ta_hits,
     )
 
-    biosafety = "YES" if (amr_hits or vf_hits) else "NO"
-    compact_summary = (f"biosafety={biosafety}  AMR={len(amr_hits)} "
+    compact_summary = (f"AMR={len(amr_hits)} "
                        f"VF={len(vf_hits)} ACR={len(acr_hits)} "
                        f"def={len(defense_hits)} TA={len(ta_hits)}")
     log_completion(
@@ -431,7 +431,7 @@ def _log_findings(
         return
     n = len(hits)
     if flag:
-        msg = f"{n} {label} hit(s) detected — review before therapeutic use"
+        msg = f"{n} {label} hit(s) detected — note in genome characterisation"
         if not quiet:
             log_warn(f"  ⚠ {msg}")
         active_warnings.append(msg)
@@ -504,7 +504,7 @@ _SUMMARY_HEADERS = [
     "n_amr", "n_amr_high_conf",
     "n_virulence", "n_virulence_high_conf",
     "n_acr", "n_defense", "n_toxin_antitoxin",
-    "biosafety_flag",
+    "amr_vf_present",
 ]
 
 
@@ -529,7 +529,7 @@ def _summary_row(
         "n_acr":                 str(len(acr_hits)),
         "n_defense":             str(len(defense_hits)),
         "n_toxin_antitoxin":     str(len(ta_hits)),
-        "biosafety_flag":        "YES" if (amr_hits or vf_hits) else "NO",
+        "amr_vf_present":        "YES" if (amr_hits or vf_hits) else "NO",
     }
 
 

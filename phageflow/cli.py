@@ -378,7 +378,7 @@ def cli(quiet, verbose):
       taxonomy        ICTV genus/species classification (taxmyPHAGE)
       counterdefense  Anti-defense arsenal prediction (dbAPIS)
       rbp             Receptor-binding proteins & depolymerases
-      therapeutic     Therapeutic suitability scorecard (synthesis)
+      therapeutic     Genome synthesis — recovery class + feature report
       compare         Inter-candidate comparative genomics (cocktail design)
 
     \b
@@ -972,7 +972,7 @@ def cmd_manifest(config, workdir, output_dir, reports_dir, threads, force, proje
     \b
     Handy when testing modules individually: run it any time after Module 06 to
     refresh the run-level manifest with whatever taxonomy / lifestyle /
-    therapeutic results exist so far. Read-only over the module reports.
+    genome-synthesis results exist so far. Read-only over the module reports.
     """
     cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
     from phageflow.modules.manifest import build as build_manifest
@@ -1074,11 +1074,13 @@ def cmd_rbp(config, workdir, output_dir, reports_dir, threads, force, project,
 @candidate_genome_options
 def cmd_therapeutic(config, workdir, output_dir, reports_dir, threads, force, project,
                     sample_id, genome):
-    """Therapeutic suitability scorecard (lifestyle + resistance + quality + taxonomy).
+    """Genome synthesis (recovery class + feature report).
 
     Reads the lifestyle, resistance, taxonomy aggregates and the candidate's
-    CheckV completeness and emits a single PASS / REVIEW / FAIL verdict with the
-    reasons. Run the upstream modules first.
+    CheckV completeness/topology and emits a bioinformatic genome-recovery class
+    (complete / draft / partial / unknown) plus a descriptive feature summary
+    (lifestyle, AMR/virulence/defense gene counts, depolymerases, taxonomy). Run
+    the upstream modules first.
     """
     _dispatch_candidate("therapeutic", config, workdir, output_dir, reports_dir,
                         threads, project, sample_id, genome, force)

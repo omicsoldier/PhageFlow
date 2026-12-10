@@ -107,8 +107,8 @@ def test_manifest_build_joins_quality_and_taxonomy(tmp_path: Path):
     )
     _write_tsv(
         cfg.reports("14_therapeutic") / sid / cid / f"{cid}_therapeutic_summary.tsv",
-        ["sample_id", "candidate_id", "verdict"],
-        [sid, cid, "REVIEW"],
+        ["sample_id", "candidate_id", "genome_class"],
+        [sid, cid, "draft"],
     )
     _write_tsv(
         cfg.reports("13_compare") / sid / "compare_clusters.tsv",
@@ -134,7 +134,7 @@ def test_manifest_build_joins_quality_and_taxonomy(tmp_path: Path):
     assert r["genomad_family"] == "Ackermannviridae"
     assert r["taxmyphage_genus"] == "Taipeivirus"
     assert r["length_bp"] == "157511"
-    assert r["therapeutic_verdict"] == "REVIEW"
+    assert r["genome_class"] == "draft"
     # Module 13 cluster assignment is folded in (multi-phage disambiguation).
     assert r["species_cluster"] == "1"
     assert r["is_representative"] == "YES"

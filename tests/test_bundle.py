@@ -40,8 +40,8 @@ def _make_tree(base: Path, sample="uce01", cid="uce01_001"):
     # manifest with a display_name
     reports.mkdir(parents=True, exist_ok=True)
     (reports / "candidates_manifest.tsv").write_text(
-        "candidate_id\tdisplay_name\ttherapeutic_verdict\tlifestyle\n"
-        f"{cid}\tTaipeivirus sp. {cid}\tPASS\tLytic\n")
+        "candidate_id\tdisplay_name\tgenome_class\tlifestyle\n"
+        f"{cid}\tTaipeivirus sp. {cid}\tcomplete\tLytic\n")
 
     cfg = Config(workdir=base)
     cfg.set_output_dir(results)
@@ -71,7 +71,7 @@ def test_bundle_collects_and_names_by_display_name(tmp_path: Path):
     # generated files
     assert "Taipeivirus sp." in (dest / "REPORT.md").read_text()
     data = json.loads((dest / "candidate.json").read_text())
-    assert data["candidate"]["therapeutic_verdict"] == "PASS"
+    assert data["candidate"]["genome_class"] == "complete"
     assert any("sequence" in p for p in data["files"])
 
 

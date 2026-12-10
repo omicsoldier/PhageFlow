@@ -565,50 +565,55 @@ def _score(**kw):
     return therapeutic._score(cfg, "S1", "cand", life, res, tax, qual, cdef, rbp)
 
 
-def test_therapeutic_verdict_pass():
-    assert _score()["verdict"] == "PASS"
+def test_synthesis_class_complete_when_closed():
+    # completeness ≥ threshold AND a closed topology → complete genome.
+    r = _score(qual={"completeness": 99.0, "topology": "DTR"})
+    assert r["genome_class"] == "complete"
 
 
-def test_therapeutic_verdict_fail_on_temperate():
-    r = _score(life={"final_call": "temperate", "temperate_flag": "YES"})
-    assert r["verdict"] == "FAIL"
-    assert "temperate" in r["reasons"]
+def test_synthesis_class_draft_when_open():
+    # completeness ≥ threshold but no closed topology → draft.
+    r = _score(qual={"completeness": 99.0})
+    assert r["genome_class"] == "draft"
 
 
-def test_therapeutic_verdict_fail_on_amr():
-    r = _score(res={"n_amr": "2", "n_virulence": "0", "n_toxin_antitoxin": "0",
-                    "n_acr": "0", "n_defense": "0"})
-    assert r["verdict"] == "FAIL" and "AMR" in r["reasons"]
-
-
-def test_therapeutic_verdict_review_on_incomplete_genome():
+def test_synthesis_class_partial_when_incomplete():
     r = _score(qual={"completeness": 70.0})
-    assert r["verdict"] == "REVIEW" and "completeness" in r["reasons"]
+    assert r["genome_class"] == "partial"
 
 
-def test_therapeutic_missing_upstream_is_review_not_crash():
-    # No lifestyle/resistance/taxonomy rows and no completeness → cautions only.
+def test_synthesis_class_unknown_without_completeness():
+    r = _score(qual={})
+    assert r["genome_class"] == "unknown"
+
+
+def test_synthesis_amr_is_a_feature_not_a_gate():
+    # AMR no longer disqualifies: the class follows completeness, and the count
+    # is reported descriptively.
+    r = _score(res={"n_amr": "2", "n_virulence": "0", "n_toxin_antitoxin": "0",
+                    "n_acr": "0", "n_defense": "0"},
+               qual={"completeness": 99.0, "topology": "circular"})
+    assert r["genome_class"] == "complete"
+    assert r["n_amr"] == "2" and "AMR: 2" in r["features"]
+
+
+def test_synthesis_temperate_is_a_feature_not_a_gate():
+    r = _score(life={"final_call": "temperate", "temperate_flag": "YES"},
+               qual={"completeness": 99.0, "topology": "DTR"})
+    assert r["genome_class"] == "complete"
+    assert r["lifestyle"] == "temperate" and "lifestyle: temperate" in r["features"]
+
+
+def test_synthesis_missing_upstream_is_unknown_not_crash():
     r = _score(life={}, res={}, tax={}, qual={})
-    assert r["verdict"] == "REVIEW"
-    assert r["lifestyle_gate"] == "unknown"
+    assert r["genome_class"] == "unknown"
+    assert r["lifestyle"] == "unknown"
 
 
-def test_therapeutic_temperate_not_disqualifying_when_configured():
-    from phageflow.utils.config import Config
-    cfg = Config()
-    cfg.therapeutic.temperate_fails = False
-    r = _score(cfg=cfg, life={"final_call": "temperate", "temperate_flag": "YES"})
-    # Temperate no longer a hard fail → downgraded to REVIEW
-    assert r["verdict"] == "REVIEW"
-
-
-def test_therapeutic_counterdefense_note_is_informative_not_gating():
-    # A clean PASS candidate with anti-defense hits stays PASS, but the arsenal
-    # is surfaced in the reasons as a positive note.
+def test_synthesis_counterdefense_is_a_feature():
     r = _score(cdef={"n_anti_defense": "3", "systems_targeted": "CRISPR-Cas; RM"})
-    assert r["verdict"] == "PASS"
     assert r["n_counterdefense"] == "3"
-    assert "anti-defense" in r["reasons"] and "host range" in r["reasons"]
+    assert "anti-defense: 3" in r["features"]
 
 
 # ── counter-defense (dbAPIS) ───────────────────────────────────────────────
@@ -744,11 +749,10 @@ def test_rbp_skips_without_annotation(tmp_path: Path):
     assert r["status"] == "no_annotation" and r["n_rbp"] == "0"
 
 
-def test_therapeutic_depolymerase_note_is_positive():
+def test_synthesis_depolymerase_is_a_feature():
     r = _score(rbp={"n_rbp": "4", "n_depolymerase": "2"})
-    assert r["verdict"] == "PASS"
     assert r["n_depolymerase"] == "2" and r["n_rbp"] == "4"
-    assert "depolymerase" in r["reasons"] and "anti-capsule" in r["reasons"]
+    assert "depolymerase: 2" in r["features"]
 
 
 # ── comparative genomics ────────────────────────────────────────────────────
@@ -934,38 +938,32 @@ def test_summary_is_final_true_when_no_status_column(tmp_path: Path):
 
 # ── Therapeutic: a failed/missing taxonomy must not read as a placement ────────
 
-def test_therapeutic_taxonomy_failure_is_unknown_not_pass():
+def test_synthesis_taxonomy_failure_claims_no_placement():
     from phageflow.modules import therapeutic
 
     class _TC:
         enabled = True
         min_completeness = 90.0
-        temperate_fails = True
-        amr_fails = True
-        virulence_fails = True
 
     class _Cfg:
         therapeutic = _TC()
 
-    # taxmyPHAGE crashed: status=error, genus column blank. Must be "unknown",
-    # never "pass", and must not claim the phage is placed.
+    # taxmyPHAGE crashed: status=error, genus blank. Must not claim a genus,
+    # and a retryable failure is not reported as "unclassified".
     tax = {"status": "error", "genus": "", "species": "", "family": ""}
     row = therapeutic._score(_Cfg(), "uce01", "uce01_001",
                              life={"final_call": "lytic"}, res={}, tax=tax,
                              qual={"completeness": 95.0})
-    assert row["taxonomy_gate"] == "unknown"
     assert row["genus"] == ""
+    assert "genus:" not in row["features"]
 
 
-def test_therapeutic_taxonomy_placeholder_genus_not_a_placement():
+def test_synthesis_taxonomy_placeholder_genus_not_a_placement():
     from phageflow.modules import therapeutic
 
     class _TC:
         enabled = True
         min_completeness = 90.0
-        temperate_fails = True
-        amr_fails = True
-        virulence_fails = True
 
     class _Cfg:
         therapeutic = _TC()
@@ -976,7 +974,7 @@ def test_therapeutic_taxonomy_placeholder_genus_not_a_placement():
                              life={"final_call": "lytic"}, res={}, tax=tax,
                              qual={"completeness": 95.0})
     assert row["genus"] == ""
-    assert row["taxonomy_gate"] == "review"
+    assert "unclassified" in row["features"]
 
 
 # ── methodological fixes: geNomad family fallback + Inoviridae chronic ───────
@@ -1053,24 +1051,22 @@ def test_lifestyle_consensus_other_family_does_not_override():
     assert call == "lytic" and flag is False
 
 
-def test_therapeutic_chronic_lifestyle_fails():
+def test_synthesis_chronic_lifestyle_is_a_feature():
     from phageflow.modules import therapeutic
 
     class _TC:
         enabled = True
         min_completeness = 90.0
-        temperate_fails = True
-        amr_fails = True
-        virulence_fails = True
 
     class _Cfg:
         therapeutic = _TC()
 
+    # Chronic lifestyle is reported as a feature; the genome class follows
+    # completeness/topology (here: complete, since DTR-closed and ≥ threshold).
     row = therapeutic._score(
         _Cfg(), "s1", "s1_candidate_001",
         life={"final_call": "chronic", "temperate_flag": "NO"},
         res={"n_amr": "0", "n_virulence": "0"}, tax={"status": "ok", "genus": "X"},
-        qual={"completeness": 98.0})
-    assert row["lifestyle_gate"] == "fail"
-    assert row["verdict"] == "FAIL"
-    assert "chronic" in row["reasons"].lower()
+        qual={"completeness": 98.0, "topology": "DTR"})
+    assert row["genome_class"] == "complete"
+    assert row["lifestyle"] == "chronic" and "lifestyle: chronic" in row["features"]

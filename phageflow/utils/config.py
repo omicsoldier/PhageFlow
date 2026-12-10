@@ -137,12 +137,14 @@ class CompareConfig:
 
 @dataclass
 class TherapeuticConfig:
-    # Module 14 — therapeutic suitability scorecard (pure synthesis, no new tools)
+    # Module 14 — genome synthesis (pure bioinformatic aggregation, no new tools)
     enabled:          bool  = True
-    min_completeness: float = 90.0   # CheckV completeness (%) required for a PASS
-    temperate_fails:  bool  = True   # temperate / lysogenic genome → unsuitable
-    amr_fails:        bool  = True   # any AMR gene → unsuitable
-    virulence_fails:  bool  = True   # any virulence factor → unsuitable
+    min_completeness: float = 90.0   # CheckV completeness (%) for the complete/draft vs partial split
+    # Legacy therapeutic exclusion toggles — kept for config/back-compat only;
+    # the module no longer gates on lifestyle/AMR/virulence (reported as features).
+    temperate_fails:  bool  = True
+    amr_fails:        bool  = True
+    virulence_fails:  bool  = True
 
 
 @dataclass

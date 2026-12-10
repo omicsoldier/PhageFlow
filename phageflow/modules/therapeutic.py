@@ -1,33 +1,27 @@
-"""Module 14 — therapeutic suitability scorecard.
+"""Module 14 — genome synthesis.
 
-Synthesises the signals PhageFlow already computes (lifestyle, resistance,
-quality, taxonomy) into a single, auditable per-candidate verdict on whether a
-recovered genome is a plausible phage-therapy candidate. It adds **no new
-external tools or databases** — it only reads the run-level aggregate tables and
-the candidate FASTA header, so it is fast and always available.
+Consolidates the bioinformatic signals PhageFlow already computes (assembly
+completeness/topology, lifestyle, functional/AMR gene content, taxonomy,
+counter-defense and RBP/depolymerase content) into a single, auditable
+per-candidate **synthesis** of what was recovered and how it is characterised.
+It adds **no new external tools or databases** — it only reads the run-level
+aggregate tables and the candidate FASTA header, so it is fast and always
+available.
 
-Rationale
----------
-Genome-based screening of therapeutic candidates follows a well-established
-set of exclusion criteria (e.g. Philipson et al. 2018; Hatfull et al. 2022;
-recent selection reviews): a candidate should be **strictly lytic** (no
-lysogeny), carry **no antimicrobial-resistance genes** and **no virulence
-factors / toxins**, and ideally be a **complete, taxonomically placeable**
-genome. Each of these is already measured by an upstream module; this module
-makes the combined decision explicit and traceable rather than leaving it to
-manual cross-referencing of four separate TSVs.
+This is a *bioinformatic* summary, not a therapeutic or clinical judgement. Its
+headline is a **genome-recovery class**:
 
-The verdict is one of:
+  complete — completeness ≥ threshold *and* a closed topology (circular / DTR /
+             ITR, or CheckV "Complete"): essentially a whole genome.
+  draft    — completeness ≥ threshold but not closed (linear / unknown ends).
+  partial  — completeness below the threshold: a genome fragment.
+  unknown  — completeness could not be estimated.
 
-  PASS    — strictly lytic, no AMR, no virulence, genome complete enough.
-  REVIEW  — no hard safety failure, but one or more cautions (uncertain
-            lifestyle, incomplete genome, unclassified taxonomy, toxin-antitoxin
-            or defense/anti-defense systems worth inspecting).
-  FAIL    — a hard exclusion criterion is violated (temperate/lysogenic,
-            chronic/filamentous lifecycle, or AMR/virulence genes present).
-
-This is decision support, not a clinical decision. Lysogeny and host range must
-still be confirmed experimentally before any therapeutic use.
+Everything else — lifestyle (lytic/temperate/chronic), AMR / virulence /
+toxin-antitoxin / defense gene counts, anti-defense arsenal, depolymerases and
+taxonomy — is reported **descriptively** as genome features, not as pass/fail
+criteria. Lifestyle and host range still require experimental confirmation for
+any downstream use.
 """
 from __future__ import annotations
 
@@ -46,9 +40,16 @@ from phageflow.utils.tsv import RETRYABLE_STATUSES, upsert_aggregate, write_row_
 
 STEP = "14_therapeutic"
 
-_VERDICT_PASS   = "PASS"
-_VERDICT_REVIEW = "REVIEW"
-_VERDICT_FAIL   = "FAIL"
+_CLASS_COMPLETE = "complete"
+_CLASS_DRAFT    = "draft"
+_CLASS_PARTIAL  = "partial"
+_CLASS_UNKNOWN  = "unknown"
+
+# Topologies that indicate an essentially closed / whole genome.
+_CLOSED_TOPOLOGIES = {
+    "circular", "dtr", "itr",
+    "direct terminal repeat", "inverted terminal repeat",
+}
 
 
 # ── Public entry point ────────────────────────────────────────────────────────
@@ -59,7 +60,7 @@ def run(
     genome:    Path,
     force:     bool = False,
 ) -> Path:
-    """Score a single annotation-ready candidate for therapeutic suitability.
+    """Synthesise one annotation-ready candidate into a genome-recovery class.
 
     Parameters
     ----------
@@ -78,16 +79,16 @@ def run(
     summary_tsv = rpt_dir / f"{candidate_id}_therapeutic_summary.tsv"
 
     if not is_compact():
-        log_step(f"Module 14 — therapeutic suitability  [{candidate_id}]")
+        log_step(f"Module 14 — genome synthesis  [{candidate_id}]")
 
     tc = getattr(cfg, "therapeutic", None)
     if tc is not None and not getattr(tc, "enabled", True):
-        log_info("  therapeutic scorecard disabled in config — skipping")
+        log_info("  genome synthesis disabled in config — skipping")
         return summary_tsv
 
-    # No "already scored" shortcut: the scorecard is a cheap synthesis of the
-    # upstream aggregates, and caching it left a stale verdict whenever an
-    # upstream module (lifestyle, resistance, taxonomy …) was re-run.
+    # No "already scored" shortcut: the synthesis is a cheap aggregation of the
+    # upstream tables, and caching it left a stale class whenever an upstream
+    # module (lifestyle, resistance, taxonomy …) was re-run.
     del force
 
     if not genome.exists():
@@ -112,151 +113,86 @@ def run(
     write_row_tsv(summary_tsv, _HEADERS, row)
     upsert_aggregate(cfg.reports(STEP) / "therapeutic_aggregate.tsv", _HEADERS, row)
 
-    compact_summary = f"{row['verdict']}  ({row['reasons']})" if row.get('reasons') \
-        else str(row['verdict'])
+    compact_summary = f"{row['genome_class']}  ({row['features']})" \
+        if row.get("features") else str(row["genome_class"])
     log_completion(candidate_id, compact_summary,
                    lambda: _print_panel(candidate_id, rpt_dir, row),
-                   warn=(row['verdict'] != _VERDICT_PASS))
+                   warn=(row["genome_class"] in (_CLASS_PARTIAL, _CLASS_UNKNOWN)))
     return summary_tsv
 
 
-# ── Scoring ─────────────────────────────────────────────────────────────────
+# ── Synthesis ─────────────────────────────────────────────────────────────────
 
 def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None, rbp=None) -> dict:
+    """Classify genome recovery and collect descriptive features (no pass/fail)."""
     cdef = cdef or {}
     rbp = rbp or {}
     tc = getattr(cfg, "therapeutic", None)
-    min_comp        = float(getattr(tc, "min_completeness", 90.0))
-    temperate_fails = bool(getattr(tc, "temperate_fails", True))
-    amr_fails       = bool(getattr(tc, "amr_fails", True))
-    virulence_fails = bool(getattr(tc, "virulence_fails", True))
+    min_comp = float(getattr(tc, "min_completeness", 90.0))
 
-    fails:    list[str] = []
-    cautions: list[str] = []
+    # ── Descriptive features (bioinformatic; never gating) ───────────────────
+    final_call = (life.get("final_call") or "").strip().lower() or "unknown"
+    n_amr     = _int(res.get("n_amr"))
+    n_vir     = _int(res.get("n_virulence"))
+    n_ta      = _int(res.get("n_toxin_antitoxin"))
+    n_acr     = _int(res.get("n_acr"))
+    n_defense = _int(res.get("n_defense"))
+    n_cdef    = _int(cdef.get("n_anti_defense"))
+    cdef_sys  = (cdef.get("systems_targeted") or "").strip()
+    n_rbp     = _int(rbp.get("n_rbp"))
+    n_depoly  = _int(rbp.get("n_depolymerase"))
 
-    # ── Lifestyle (strictly lytic) ───────────────────────────────────────────
-    final_call     = (life.get("final_call") or "").strip().lower()
-    temperate_flag = (life.get("temperate_flag") or "").strip().upper()
-    if not life:
-        lifestyle_gate = "unknown"
-        cautions.append("lifestyle not predicted")
-    elif temperate_flag == "YES" or final_call == "temperate":
-        lifestyle_gate = "fail"
-        if temperate_fails:
-            fails.append("temperate/lysogenic (integrase or temperate prediction)")
-        else:
-            cautions.append("temperate/lysogenic but not treated as disqualifying")
-    elif final_call == "chronic":
-        # Inoviridae / filamentous phages extrude progeny without lysing the
-        # host, so they cannot clear an infection — a hard exclusion for lytic
-        # therapy, independent of the temperate toggle.
-        lifestyle_gate = "fail"
-        fails.append("chronic lifecycle (Inoviridae / filamentous — no host lysis)")
-    elif final_call == "lytic":
-        lifestyle_gate = "pass"
-    else:
-        lifestyle_gate = "review"
-        cautions.append(f"uncertain lifestyle ({final_call or 'unknown'})")
-
-    # ── Resistance (no AMR / virulence) ──────────────────────────────────────
-    n_amr       = _int(res.get("n_amr"))
-    n_vir       = _int(res.get("n_virulence"))
-    n_ta        = _int(res.get("n_toxin_antitoxin"))
-    n_acr       = _int(res.get("n_acr"))
-    n_defense   = _int(res.get("n_defense"))
-    if not res:
-        amr_gate = vir_gate = "unknown"
-        cautions.append("resistance not screened")
-    else:
-        if n_amr > 0:
-            amr_gate = "fail"
-            (fails if amr_fails else cautions).append(f"{n_amr} AMR gene(s)")
-        else:
-            amr_gate = "pass"
-        if n_vir > 0:
-            vir_gate = "fail"
-            (fails if virulence_fails else cautions).append(f"{n_vir} virulence factor(s)")
-        else:
-            vir_gate = "pass"
-        if n_ta > 0:
-            cautions.append(f"{n_ta} toxin-antitoxin system(s) — inspect")
-
-    # ── Quality (completeness) ───────────────────────────────────────────────
     completeness = qual.get("completeness")
-    if completeness is None:
-        comp_gate = "unknown"
-        cautions.append("genome completeness unknown")
-    elif completeness >= min_comp:
-        comp_gate = "pass"
-    else:
-        comp_gate = "review"
-        cautions.append(f"completeness {completeness:.0f}% < {min_comp:.0f}%")
+    topology     = (qual.get("topology") or "").strip()
+    checkv       = (qual.get("checkv") or "").strip()
 
-    # ── Taxonomy (placeable) ─────────────────────────────────────────────────
-    # Aggregates written before Module 10 normalised taxmyPHAGE placeholders may
-    # still carry "New_genus"/"Unknown" as a genus — that is not a placement.
-    genus  = clean_rank(tax.get("genus"))
+    genus      = clean_rank(tax.get("genus"))
     tax_status = (tax.get("status") or "").strip()
-    if not tax or tax_status in RETRYABLE_STATUSES:
-        # Not run / tool missing / taxmyPHAGE failed — no evidence of novelty.
-        tax_gate = "unknown"
-        if tax:
-            cautions.append(f"taxonomy not available ({tax_status})")
-    elif genus:
-        tax_gate = "pass"
+
+    # ── Genome-recovery class (completeness + closure) ───────────────────────
+    closed = (topology.lower() in _CLOSED_TOPOLOGIES) or (checkv.lower() == "complete")
+    if completeness is None:
+        genome_class = _CLASS_UNKNOWN
+    elif completeness >= min_comp:
+        genome_class = _CLASS_COMPLETE if closed else _CLASS_DRAFT
     else:
-        tax_gate = "review"
-        cautions.append("taxonomically unclassified (possible novel phage)")
+        genome_class = _CLASS_PARTIAL
 
-    # ── Counter-defense arsenal (informative, not a gate) ────────────────────
-    n_cdef   = _int(cdef.get("n_anti_defense"))
-    cdef_sys = (cdef.get("systems_targeted") or "").strip()
-    notes: list[str] = []
-    if n_cdef > 0:
-        notes.append(
-            f"{n_cdef} anti-defense protein(s)"
-            + (f" vs {cdef_sys}" if cdef_sys else "")
-            + " — may broaden host range"
-        )
-
-    # ── RBP / depolymerase (informative; depolymerase is a positive trait) ───
-    n_rbp    = _int(rbp.get("n_rbp"))
-    n_depoly = _int(rbp.get("n_depolymerase"))
-    if n_depoly > 0:
-        notes.append(f"{n_depoly} depolymerase CDS — anti-capsule/biofilm activity")
-
-    # ── Verdict ──────────────────────────────────────────────────────────────
-    if fails:
-        verdict = _VERDICT_FAIL
-    elif cautions:
-        verdict = _VERDICT_REVIEW
-    else:
-        verdict = _VERDICT_PASS
-
-    reasons = "; ".join(fails + cautions + notes) if (fails or cautions or notes) \
-        else "strictly lytic, no AMR/virulence, genome complete"
+    # ── Feature summary string ───────────────────────────────────────────────
+    feats: list[str] = [f"lifestyle: {final_call}"]
+    if genus:
+        feats.append(f"genus: {genus}")
+    elif tax and tax_status not in RETRYABLE_STATUSES:
+        feats.append("unclassified (possible novel phage)")
+    feats.append(f"AMR: {n_amr}")
+    feats.append(f"virulence: {n_vir}")
+    if n_ta:
+        feats.append(f"toxin-antitoxin: {n_ta}")
+    if n_defense:
+        feats.append(f"defense: {n_defense}")
+    if n_cdef:
+        feats.append(f"anti-defense: {n_cdef}" + (f" vs {cdef_sys}" if cdef_sys else ""))
+    if n_depoly:
+        feats.append(f"depolymerase: {n_depoly}")
+    features = "; ".join(feats)
 
     return {
-        "sample_id":        sample_id,
-        "candidate_id":     candidate_id,
-        "verdict":          verdict,
-        "lifestyle":        final_call or "NA",
-        "lifestyle_gate":   lifestyle_gate,
-        "amr_gate":         amr_gate,
-        "virulence_gate":   vir_gate,
-        "completeness_gate": comp_gate,
-        "taxonomy_gate":    tax_gate,
-        "n_amr":            str(n_amr),
-        "n_virulence":      str(n_vir),
+        "sample_id":         sample_id,
+        "candidate_id":      candidate_id,
+        "genome_class":      genome_class,
+        "lifestyle":         final_call,
+        "completeness":      "" if completeness is None else f"{completeness:.1f}",
+        "topology":          topology,
+        "genus":             genus,
+        "n_amr":             str(n_amr),
+        "n_virulence":       str(n_vir),
         "n_toxin_antitoxin": str(n_ta),
-        "n_acr":            str(n_acr),
-        "n_defense":        str(n_defense),
-        "n_counterdefense": str(n_cdef),
-        "n_rbp":            str(n_rbp),
-        "n_depolymerase":   str(n_depoly),
-        "completeness":     "" if completeness is None else f"{completeness:.1f}",
-        "genus":            genus,
-        "reasons":          reasons,
+        "n_acr":             str(n_acr),
+        "n_defense":         str(n_defense),
+        "n_counterdefense":  str(n_cdef),
+        "n_rbp":             str(n_rbp),
+        "n_depolymerase":    str(n_depoly),
+        "features":          features,
     }
 
 
@@ -307,47 +243,42 @@ def _int(value) -> int:
 # ── Output ─────────────────────────────────────────────────────────────────────
 
 _HEADERS = [
-    "sample_id", "candidate_id", "verdict",
-    "lifestyle", "lifestyle_gate", "amr_gate", "virulence_gate",
-    "completeness_gate", "taxonomy_gate",
+    "sample_id", "candidate_id", "genome_class",
+    "lifestyle", "completeness", "topology", "genus",
     "n_amr", "n_virulence", "n_toxin_antitoxin", "n_acr", "n_defense",
     "n_counterdefense", "n_rbp", "n_depolymerase",
-    "completeness", "genus", "reasons",
+    "features",
 ]
+
+_CLASS_COLOR = {
+    _CLASS_COMPLETE: "bold green",
+    _CLASS_DRAFT:    "bold cyan",
+    _CLASS_PARTIAL:  "bold yellow",
+    _CLASS_UNKNOWN:  "dim white",
+}
 
 
 def _print_panel(candidate_id: str, rpt_dir: Path, row: dict) -> None:
-    color = {
-        _VERDICT_PASS:   "bold green",
-        _VERDICT_REVIEW: "bold yellow",
-        _VERDICT_FAIL:   "bold red",
-    }.get(row["verdict"], "bold white")
+    color = _CLASS_COLOR.get(row["genome_class"], "bold white")
 
-    def _mark(gate: str) -> str:
-        return {
-            "pass":    "[green]PASS[/green]",
-            "fail":    "[red]FAIL[/red]",
-            "review":  "[yellow]REVIEW[/yellow]",
-            "unknown": "[dim]n/a[/dim]",
-        }.get(gate, gate)
-
+    comp = f"{row['completeness']}%" if row["completeness"] else "n/a"
     lines = [
-        "[bold]Therapeutic suitability[/bold]",
-        f"  [cyan]Verdict      :[/cyan] [{color}]{row['verdict']}[/{color}]",
+        "[bold]Genome synthesis[/bold]",
+        f"  [cyan]Recovery class :[/cyan] [{color}]{row['genome_class']}[/{color}]",
+        f"  [cyan]Completeness   :[/cyan] {comp}"
+        + (f"   topology: {row['topology']}" if row["topology"] else ""),
+        f"  [cyan]Taxonomy       :[/cyan] {row['genus'] or 'unclassified'}",
+        f"  [cyan]Lifestyle      :[/cyan] {row['lifestyle']}",
         "",
-        "[bold]Gates[/bold]",
-        f"  [cyan]Lytic        :[/cyan] {_mark(row['lifestyle_gate'])}  ({row['lifestyle']})",
-        f"  [cyan]No AMR       :[/cyan] {_mark(row['amr_gate'])}  ({row['n_amr']} gene(s))",
-        f"  [cyan]No virulence :[/cyan] {_mark(row['virulence_gate'])}  ({row['n_virulence']} factor(s))",
-        f"  [cyan]Completeness :[/cyan] {_mark(row['completeness_gate'])}"
-        + (f"  ({row['completeness']}%)" if row['completeness'] else ""),
-        f"  [cyan]Taxonomy     :[/cyan] {_mark(row['taxonomy_gate'])}"
-        + (f"  ({row['genus']})" if row['genus'] else ""),
+        "[bold]Gene content[/bold]",
+        f"  [cyan]AMR / virulence:[/cyan] {row['n_amr']} / {row['n_virulence']}",
+        f"  [cyan]Defense / anti :[/cyan] {row['n_defense']} / {row['n_counterdefense']}",
+        f"  [cyan]Depolymerases  :[/cyan] {row['n_depolymerase']}",
         "",
-        f"  [dim]{row['reasons']}[/dim]",
+        f"  [dim]{row['features']}[/dim]",
         "",
-        "[dim]Decision support only — confirm lysogeny and host range "
-        "experimentally before therapeutic use.[/dim]",
+        "[dim]Bioinformatic synthesis of genome recovery and content; "
+        "lifestyle and host range need experimental confirmation.[/dim]",
         "",
         "[bold]Output[/bold]",
         f"  Summary : {rpt_dir / (candidate_id + '_therapeutic_summary.tsv')}",
