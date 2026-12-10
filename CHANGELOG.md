@@ -68,6 +68,32 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   Added 2 unit tests.
 
 ### Changed
+- **Module 14 reframed from a therapeutic scorecard to bioinformatic genome
+  synthesis (`modules/therapeutic.py`, `cli.py`, `modules/runner.py`,
+  `modules/manifest.py`, `modules/bundle.py`).** The module no longer issues a
+  PASS / REVIEW / FAIL therapeutic verdict. It now aggregates the upstream
+  evidence (CheckV completeness + topology, lifestyle, gene content, taxonomy)
+  into a **genome-recovery class** — `complete` (≥ `min_completeness` and a
+  closed topology: circular / DTR / ITR), `draft` (≥ `min_completeness` but
+  open), `partial` (< `min_completeness`), or `unknown` (no completeness
+  estimate) — plus a descriptive `features` string. Lifestyle, AMR, virulence
+  and defence content are reported as **features, never as pass/fail gates**,
+  so a single sample may resolve as one complete genome or as several partial
+  fragments without being judged "unsuitable". The manifest column
+  `therapeutic_verdict` is renamed `genome_class`; the bundle report line
+  "Therapeutic verdict" becomes "Genome class". Internal identifiers (step
+  directory `14_therapeutic`, CLI command `therapeutic`, config key) are kept
+  for back-compat. The legacy `temperate_fails` / `amr_fails` /
+  `virulence_fails` config toggles are retained but unused.
+- **Module 08 reframed from a biosafety gate to a functional gene screen
+  (`modules/resistance.py`).** The resistance summary reports gene *content*
+  (AMR / virulence / toxin–antitoxin presence) as a neutral `amr_vf_present`
+  flag instead of a `biosafety_flag`; wording no longer frames any gene as
+  disqualifying "before therapeutic use" but as a note in genome
+  characterisation.
+- Reframe is semantics- and language-only; tests updated to the new
+  `genome_class` / `features` contract (test_parsers, test_manifest,
+  test_bundle). 268 passed, ruff clean.
 - **Quieter console for multi-candidate samples (`modules/annotate.py`).** The
   per-candidate descriptive lines of Module 07 (genome stats, genetic code, the
   `[1/2]`/`[2/2]` plan) are now demoted to VERBOSE in compact mode (several

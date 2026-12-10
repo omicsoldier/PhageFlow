@@ -233,7 +233,7 @@ def _report_md(candidate_id: str, row: dict, placed: list[str]) -> str:
         f"({g('taxonomy_status')})",
         f"- **geNomad family**: {g('genomad_family')}",
         f"- **Lifestyle**: {g('lifestyle')}",
-        f"- **Therapeutic verdict**: {g('therapeutic_verdict')}",
+        f"- **Genome class**: {g('genome_class')}",
         "",
         "> `display_name` is a provisional label — confirm before deposition.",
         "",
