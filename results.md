@@ -4,7 +4,8 @@ Registro de hallazgos al aplicar el pipeline completo sobre reads Illumina
 reales, muestra por muestra. Documento vivo: se actualiza conforme avanza cada
 muestra.
 
-- **Pipeline**: PhageFlow v1.0.0
+- **Pipeline**: PhageFlow v1.0.0 (con rescate por defecto — PR #52 — y anotación
+  Pharokka silenciosa en fragmentos — PR #53)
 - **Máquina de cómputo**: victus (conda env `phageflow`)
 - **Inicio fase 2**: 2026-12-09
 - **Modo de trabajo**: ejecución en victus, hallazgos registrados aquí.
@@ -27,54 +28,156 @@ config en `~/.config/phageflow/config.yaml`).
 | taxmyPHAGE | ✅ instalada | — (opcional, Módulo 10) |
 | dbAPIS | ✅ instalada | `dbAPIS.hmm` (opcional, Módulo 11) |
 | PhaStyle | ✅ instalada | repo + modelo local (opcional, Módulo 09) |
-| Kraken2 | ⬜ no instalada | requerida solo para modo host-removal Kraken2/virome y para el diagnóstico de contaminación Nivel A (advisory) |
+| Kraken2 | ✅ instalada | descargada con `phageflow download-databases --kraken2` |
 | RBP HMMs | ⬜ no configurada | opcional (Módulo 12); se salta sin error |
 
 **Notas de entorno**
-- Kraken2 no es bloqueante para muestras en modo bwa-mem2 / host-FASTA local:
-  solo se omite el chequeo Nivel A (diagnóstico, no elimina reads). Se descargará
-  (`phageflow download-databases --kraken2`) si aparece una muestra virome.
+- Kraken2 ya instalada: habilita el modo host-removal Kraken2 y el diagnóstico de
+  contaminación Nivel A (advisory). En preparaciones de fago purificado es
+  esperable `>80 %` de reads *unclassified* (los reads de fago no están en la DB
+  bacteriana → se retienen); es comportamiento normal, no un fallo.
 - La clave `phold:` del config es obsoleta (Phold fue removido del pipeline); se
   ignora, no requiere acción.
 
 ---
 
+## Referencias de hospedador
+
+| Grupo | Especie | Accesiones NCBI (host-removal bwa-mem2) |
+|---|---|---|
+| UCE | *Klebsiella pneumoniae* ST258 | GCF_000598005.1 (NJST258_1), GCF_000597905.1 (NJST258_2), GCF_000240185.1 (HS11286) |
+| UISEK MRSA | *Staphylococcus aureus* | GCF_000013465.1 (USA300_FPR3757), GCF_000009645.1 (N315) |
+| UISEK *E. faecalis* | *Enterococcus faecalis* | GCF_000007785.1 (V583), GCF_000172575.2 (OG1RF) |
+
+Todas "Complete Genome" verificadas en NCBI datasets.
+
+---
+
+## Plan de ejecución
+
+1. **UCE 01–04** con host ST258 (bwa-mem2 por accesiones) — en re-corrida con el
+   pipeline nuevo (rescate por defecto + fix Pharokka).
+2. **UCE 01–04** en modo **Kraken2** (sin accesiones) — control del modo
+   host-removal alternativo.
+3. **UISEK 01–04** (MRSA / *E. faecalis*).
+
+> Las corridas previas de UCE se borraron para re-ejecutar con el pipeline
+> actual. Las tablas por módulo de abajo recogen los hallazgos **estables**
+> (biología, no afectada por la limpieza de logs); las métricas numéricas
+> exactas se refrescan con la re-corrida y se marcan _(pendiente re-corrida)_
+> donde aún no se han vuelto a capturar.
+
+---
+
 ## Muestras
 
-_(pendiente: inventario de muestras — se completa al arrancar la muestra 1)_
+### UCE 01 — host ST258
 
-<!--
-Plantilla por muestra (se rellena una por una):
+- **Modo host-removal**: bwa-mem2 (accesiones ST258)
+- **Resultado terapéutico**: **PASS** — fago **completo**, género *Taipeivirus*.
+- Un único candidato completo, circular (ver rescate abajo).
 
-### Muestra NN — <sample_id>
+### UCE 02 — host ST258
 
-- **Input**: R1/R2 (nº de reads, longitud)
-- **Modo host-removal**: bwa-mem2 (accession) | host-FASTA | Kraken2
-- **Comando**:
+- **Modo host-removal**: bwa-mem2 (accesiones ST258)
+- **Resultado terapéutico**: **PASS**. Métricas por módulo _(pendiente re-corrida)_.
 
-| Módulo | Resultado clave |
-|---|---|
-| 01 QC | |
-| 02 Host removal | |
-| 03 Assembly | nº contigs, N50, longitud máx |
-| 04 Coverage | |
-| 05 Viral ID | nº contigs virales (high/medium) |
-| 06 Quality | nº candidatos por tier (complete/HQ/MQ/...) |
-| 07 Annotation | |
-| 08 Resistance | biosafety_flag |
-| 09 Lifestyle | lytic/temperate/chronic |
-| 10 Taxonomy | género/especie ICTV |
-| 11 Counter-defense | arsenal anti-defensa |
-| 12 RBP/depol | has_depolymerase |
-| 13 Compare | redundancia / fragmentos |
-| 14 Therapeutic | PASS / REVIEW / FAIL + razones |
+### UCE 03 — host ST258
 
-- **Rescate (rescue-signals)**: señales por contig, confidence / calibrated_confidence
-- **Hallazgos / incidencias**:
--->
+- **Modo host-removal**: bwa-mem2 (accesiones ST258)
+- **Resultado terapéutico**: **PASS**. Métricas por módulo _(pendiente re-corrida)_.
+
+### UCE 04 — host ST258
+
+- **Modo host-removal**: bwa-mem2 (accesiones ST258)
+- **Resultado terapéutico**: **REVIEW** — ensamblaje **fragmentado**, 5 candidatos.
+- Reconciliación de fragmentos: 2 grupos (G1/G2). No es un fago distinto: ver
+  síntesis UCE (misma especie que uce01–03, recuperada fragmentada).
+
+### UCE 01 (Kraken2) — `uce01k2`
+
+- **Modo host-removal**: Kraken2 (sin accesiones).
+- **Resultado**: idéntico a uce01 — fago **completo** *Taipeivirus*, **PASS**.
+  Confirma que el modo Kraken2 recupera el mismo genoma que el modo por accesiones.
+
+### UCE 04 (Kraken2) — `uce04k2`
+
+- **Modo host-removal**: Kraken2 (sin accesiones).
+- **Resultado**: fragmentado igual que uce04; los contigs resultantes son
+  **byte-idénticos** a los de uce04 → la fragmentación es intrínseca a los
+  reads/ensamblaje, no al modo de host-removal.
+
+### UISEK 01 — MRSA
+
+- **Modo host-removal**: bwa-mem2 (accesiones MRSA).
+- **Resultado terapéutico**: 3 fagos candidatos:
+  - *Rosenblumvirus* — **completo** → **REVIEW**
+  - *Silviavirus* — 66 % completitud → **REVIEW**
+  - candidato **temperado** → **FAIL** (estilo de vida no lítico)
+- **Rescate**: ITR en 1 contig, graph-circular 0, 38 grupos de reconciliación.
+
+### UISEK 02 — *E. faecalis*
+
+- **Modo host-removal**: bwa-mem2 (accesiones *E. faecalis*: GCF_000007785.1, GCF_000172575.2).
+- **Anotación (Módulo 07)**: 2 candidatos, ambos de 1 contig:
+  - `uisek02_001`: 6,538 bp, 13 CDS, **9/13 anotados (69.2 %)**, 4 hipotéticos, tRNA 0.
+  - `uisek02_002`: 12 CDS, **8/12 anotados (66.7 %)**, 4 hipotéticos, tRNA 0.
+  - Pharokka reorientó sin `--dnaapler` (fragmentos sin terminasa; ahora nota
+    `INFO`, no `WARN` — PR #53).
+- Resto de módulos / terapéutico _(pendiente re-corrida con pipeline nuevo)_.
+
+### UISEK 03 — MRSA
+
+_(pendiente)_
+
+### UISEK 04 — *E. faecalis*
+
+_(pendiente)_
+
+---
+
+## Síntesis UCE
+
+- **Las cuatro muestras UCE son el mismo fago**: fastANI inter-muestra ≈ **100 %**
+  de identidad entre todos los contigs UCE.
+- El genoma de referencia es **completo y circular**, género ***Taipeivirus***
+  (recuperado íntegro en uce01, uce02, uce03 y en modo Kraken2 uce01k2).
+- uce04 / uce04k2 recuperan **el mismo fago pero fragmentado** (no es diversidad
+  biológica): los contigs de uce04 y uce04k2 son byte-idénticos, confirmando que
+  la fragmentación proviene del ensamblaje de esa muestra, independiente del modo
+  de host-removal.
+
+---
+
+## Rescate de genomas (señales ortogonales) — demostración
+
+El subsistema de rescate (ahora por defecto en `run`) distingue limpiamente el
+genoma completo del fragmentado:
+
+| Muestra | graph-circular | DTR / ITR | clase `complete` | grupos reconciliación |
+|---|---|---|---|---|
+| uce01 (completo) | **1** | 2 DTR | 2 | 2 |
+| uce04 (fragmentado) | 0 | — | — | 13 |
+| uisek01 | 0 | 1 ITR | — | 38 |
+
+- En **uce01** la circularidad del grafo de ensamblaje (graph-circular=1) + DTR
+  confirman el genoma completo cerrado.
+- En **uce04** graph-circular=0 y 13 grupos de reconciliación reflejan el estado
+  fragmentado — exactamente la señal que el rescate está diseñado para capturar.
 
 ---
 
 ## Bitácora de incidencias
 
-_(se registran aquí problemas, warnings relevantes y sus resoluciones)_
+- **Rescate integrado por defecto (PR #52).** Las señales de rescate
+  (DTR/ITR, GC-skew, circularidad de grafo, CV de cobertura, terminus de
+  empaquetamiento, enlace PE → confianza noisy-OR calibrada + reconciliación)
+  ahora corren automáticamente en cada `phageflow run` (paso `rescue` tras
+  coverage), escribiendo `reports/rescue_signals/<muestra>/`. Escape: `--no-rescue`.
+- **Pharokka `--dnaapler` en fragmentos (PR #53) — resuelto.** El doble `WARN`
+  (uno genérico `Non-zero exit (1)`, otro con volcado del comando) en contigs
+  fragmentados sin terminasa era una condición **esperada y ya manejada** (el
+  pipeline reintenta sin reorientar). Ahora se sondea con `check=False` y se
+  degrada a una sola nota `INFO`; el genoma se anota igual, solo se quita el ruido.
+- **Kraken2 `>80 %` unclassified** en preparaciones de fago purificado: esperado
+  (reads de fago no están en la DB bacteriana → se retienen), no es fallo.
