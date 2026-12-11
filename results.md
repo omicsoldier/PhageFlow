@@ -61,8 +61,8 @@ Todas "Complete Genome" verificadas en NCBI datasets.
    host-removal alternativo.
 3. **UISEK 01–04** (MRSA / *E. faecalis*).
 
-> Estado: UCE 01–04 (bwa-mem2 + Kraken2) y UISEK 01–03 capturadas con métricas
-> reales; UISEK 04 pendiente.
+> Estado: UCE 01–04 (bwa-mem2 + Kraken2) y UISEK 01–04 capturadas con métricas
+> reales. Serie fase 2 completa.
 
 ---
 
@@ -291,7 +291,47 @@ host-removal** sobre la misma muestra para compararlos directamente.
 
 ### UISEK 04 — *E. faecalis*
 
-_(pendiente)_
+- **Modo host-removal**: bwa-mem2 (accesiones *E. faecalis*: GCF_000007785.1
+  V583, GCF_000172575.2 OG1RF). Limpio: QC 1,570,796 → 1,167,778 reads (pass
+  74.3%, apenas bajo el umbral 75% → se marca para revisar; Q20 99.1%, Q30
+  98.7%, GC 50.0%); host-removal 1,155,141 reads = **98.92% fago / 1.08% host**
+  (Nivel A 0.3% — OK). Muestra WGS real (1.17 M reads, 1,025 contigs NR).
+- **3 fagos distintos (4 candidatos).** El Módulo 13 agrupa en **3 grupos
+  species-level** (similitud máxima entre grupos distintos **0.2%**): `uisek04_002`
+  ≡ `uisek04_003` son el **mismo Inovirus** (**ANI 100%**, 1 redundante):
+  - `uisek04_001` — novel/unclassified, 41.0 kb, clase **completo** (100%, DTR);
+    **temperado** (PhaStyle 0.88, integrasa YES); 36/76 CDS (47%); 2 defensa, 3
+    anti-defensa, 1 RBP.
+  - **Inovirus** (`uisek04_002` ≡ `uisek04_003`) — *Inoviridae* novel, 6.5 kb,
+    clase **completo** (100%, DTR); **crónico** (PhaStyle marca lítico 0.83/0.90
+    pero integrasa NO + familia *Inoviridae* → crónico); 9–10/13 CDS; 0 defensa /
+    anti-defensa / RBP. Par idéntico (reconstrucción por los dos ensambladores).
+  - `uisek04_004` — novel/unclassified, 67.7 kb, clase **high-quality** (100%);
+    temperado (0.87, integrasa YES); 39/104 CDS (37%); 3 defensa, 1 anti-defensa,
+    1 RBP.
+- **Código genético 15 (CrAss-like)** detectado y propagado a Pharokka.
+- **0 AMR / 0 virulencia** en los 4 candidatos.
+- **Taxonomía**: todos novel_genus; 002/003 a familia *Inoviridae* por geNomad
+  (taxmyPHAGE no resolvió). Familia dominante en viral-ID: *Straboviridae*.
+- **Rescate**: 747 moléculas de 1,025 contigs (5 completas, 3 circulares); 17
+  DTR, 3 ITR, 7 graph-circular; 68 grupos de reconciliación.
+- **Dereplicación — nota metodológica (limitación detectada):** el Módulo 06
+  colapsó 1 par redundante por ANI (5 → 4), **pero el par de Inovirus idénticos
+  002/003 (6.5 kb, ANI 100%) NO lo fusionó ahí** — solo lo detectó el Módulo 13
+  (blastn). Causa raíz: con pyskani disponible, el Módulo 06 enruta **todos** los
+  genomas por skani, y skani submuestrea marcadores en genomas pequeños (<~10–20
+  kb), de modo que para el Inovirus no reporta fracción alineada suficiente y el
+  par no se agrupa. El camino para genomas pequeños (minimap2/blastn, que sí
+  maneja esto) queda puenteado cuando skani corre. Pendiente de corrección (ver
+  Bitácora).
+- **Observación de ensamblaje**: grande y fragmentado (1,025 contigs, 7.9 Mb;
+  mediana 2.5×, 788 contigs <5×) → mezcla de varios fagos a baja cobertura,
+  coherente con 3 genomas completos recuperados sobre un fondo ruidoso.
+- **Recomendación**: para un cóctel, usar 001, el Inovirus (002/003 como uno) y
+  004; confirmar el fenotipo de los temperados (001/004, con integrasa) y del
+  crónico (Inovirus) antes de cualquier uso. (El Inovirus de 6.5 kb es análogo al
+  de uisek02 — ambos *E. faecalis*; confirmar si es el mismo con ANI entre
+  muestras.)
 
 ---
 
@@ -309,6 +349,26 @@ _(pendiente)_
   Kraken2 dan el mismo resultado (≈492 vs 501 contigs, misma reconciliación G1/G2)
   y la composición Kraken2 descarta contaminación (0 % bacteriana). Cierre
   recomendado: **long-read / híbrido**.
+
+---
+
+## Síntesis UISEK
+
+A diferencia de UCE (una sola especie de fago por muestra), las muestras UISEK
+son **lisados multi-fago**: cada una recupera varios genomas distintos.
+
+| Muestra | Host | Genomas distintos | Destacados |
+|---|---|---|---|
+| UISEK 01 | MRSA | 3 (3 géneros) | *Rosenblumvirus* completo; *Silviavirus* (*Herelleviridae*) parcial; novel temperado |
+| UISEK 02 | *E. faecalis* | 1 | **Inovirus** 6.5 kb crónico (2 candidatos → 1 por dereplicación ANI) |
+| UISEK 03 | MRSA | ~5 (6 candidatos) | 4 novel + 1 *Herelleviridae* fragmentado (004+006); +RBP por PhageRBPdetect |
+| UISEK 04 | *E. faecalis* | 3 (4 candidatos) | novel 41 kb temperado; **Inovirus** 6.5 kb crónico (002≡003); novel 67.7 kb |
+
+- **Recurrencia del Inovirus de *E. faecalis*** (6.5 kb, crónico) en uisek02 y
+  uisek04 → confirmar con ANI entre muestras si es la misma especie.
+- **Todos los candidatos UISEK: 0 AMR / 0 virulencia.**
+- **Fenotipo a confirmar experimentalmente**: varios temperados (con integrasa) y
+  los Inovirus crónicos — relevante antes de cualquier uso posterior.
 
 ---
 
@@ -344,3 +404,17 @@ genoma completo del fragmentado:
   degrada a una sola nota `INFO`; el genoma se anota igual, solo se quita el ruido.
 - **Kraken2 `>80 %` unclassified** en preparaciones de fago purificado: esperado
   (reads de fago no están en la DB bacteriana → se retienen), no es fallo.
+- **PhageRBPdetect activado (PR #74).** `download-databases --phagerbpdetect`
+  instala los perfiles HMM (reutiliza hmmsearch, sin env nuevo). Validado en
+  uisek03: +RBP en 3/6 candidatos (001 4→6, 002 0→1, 003 1→2).
+- **Dereplicación de genomas pequeños por ANI — limitación abierta (uisek04).**
+  El Módulo 06 no fusionó el par de Inovirus idénticos uisek04_002/003 (6.5 kb,
+  ANI 100% según el Módulo 13). Causa: con pyskani presente, `_dereplicate`
+  enruta **todos** los genomas por skani y omite el camino de genomas pequeños
+  (minimap2/blastn); skani submuestrea marcadores a <~10–20 kb, así que su
+  fracción alineada para el Inovirus cae bajo el umbral (85%) y el par no agrupa.
+  El Módulo 13 (blastn) sí los reconoció, así que el resultado final es correcto,
+  pero idealmente el colapso debería ocurrir en el Módulo 06. **Corrección
+  propuesta**: enrutar siempre los genomas `< _SMALL_GENOME_THRESH` por
+  minimap2/blastn-circular aunque skani esté disponible (skani solo para los
+  grandes), combinando ambos clusters. Pendiente de confirmación + implementación.
