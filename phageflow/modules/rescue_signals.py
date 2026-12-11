@@ -33,9 +33,12 @@ Inputs (resolved from standard paths when not given explicitly)
 
 Output
   work/rescue_signals/{sample}/{sample}_rescue_signals.tsv    (per-contig signals)
-  work/rescue_signals/{sample}/{sample}_rescue_scored.tsv     (per-contig score)
+  work/rescue_signals/{sample}/{sample}_rescue_scored.tsv     (per-contig score +
+                                                               calibrated prob. +
+                                                               conformal set)
   work/rescue_signals/{sample}/{sample}_fragment_links.tsv    (PE linkage)
   work/rescue_signals/{sample}/{sample}_reconciliation.tsv    (genome groups)
+  work/rescue_signals/{sample}/{sample}_resolution.tsv        (resolved molecules)
   work/rescue_signals/{sample}/{sample}_packaging.tsv         (packaging class)
   reports/rescue_signals/{sample}/rescue_signals_summary.tsv
 

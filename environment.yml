@@ -81,6 +81,11 @@ dependencies:
   # ── Module 11 — Counter-defense (anti-defense) arsenal ───────────────────────
   - hmmer>=3.3            # hmmsearch vs dbAPIS; needs dbAPIS DB (bcb.unl.edu/dbAPIS)
 
+  # ── Module 13 — optional alignment-free ANI (skani via Pyskani) ──────────────
+  # Optional: adds a skani ANI matrix alongside the blastn VIRIDIC-style matrix.
+  # Absent → comparison falls back to blastn only. Install via the `ani` extra:
+  #   pip install -e ".[dev,ani]"   (or: pip install pyskani)
+
   # ── PhageFlow ─────────────────────────────────────────────────────────────────
   - pip:
     - -e ".[dev]"
