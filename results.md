@@ -71,11 +71,45 @@ Todas "Complete Genome" verificadas en NCBI datasets.
 
 ## Muestras
 
-### UCE 01 — host ST258
+### UCE 01 — host ST258  ·  comparación bwa-mem2 vs Kraken2
 
-- **Modo host-removal**: bwa-mem2 (accesiones ST258)
-- **Resultado terapéutico**: **PASS** — fago **completo**, género *Taipeivirus*.
-- Un único candidato completo, circular (ver rescate abajo).
+Re-corrida fresca con el pipeline actual, ejecutando los **dos modos de
+host-removal** sobre la misma muestra para compararlos directamente.
+
+- **Clase de recuperación**: genoma **completo** (100% completitud, topología
+  DTR), género *Taipeivirus* (*Ackermannviridae*), estilo de vida lítico. Un
+  único candidato: `uce01_001`, 157,511 bp.
+
+| Métrica | bwa-mem2 (3 accesiones ST258) | Kraken2 (`k2_db`) |
+|---|---|---|
+| Reads tras host-removal | 297,175 · phage 98.96% · host 1.04% | 300,286 · phage 100% · host 0% |
+| Host removido | 3,111 reads (+423 singletons) | 0 reads |
+| Composición de reads (PR #58) | — | viral 0.00% · bacteriana 0.00% · unclassified 99.96% |
+| Nivel A (contaminación) | 0.0% bacteriana — OK | n/a (no mapea a host) |
+| Contigs ensamblados | 10 (7 baja cob.; mediana 4×) | 30 (27 baja cob.; mediana 2×) |
+| Contigs virales (Mód 05) | 2 (20.0%) | 2 (6.7%) |
+| Candidato final | uce01_001 · 157,511 bp · 100% | uce01_001 · 157,511 bp · 100% |
+| Profundidad / breadth / CV | 265× / 100% / 0.13 | 267× / 100% / 0.13 |
+| Contenido génico | 241 CDS · 83 anot · 7 def · 1 anti-def · 9 RBP | idéntico |
+| graph-circular (rescate) | 1 | 2 |
+
+**Hallazgos:**
+
+- **El genoma recuperado es idéntico por ambas rutas** → resultado robusto al
+  modo de host-removal (misma longitud, completitud, cobertura, topología,
+  taxonomía y contenido génico).
+- **La remoción de host sí difiere**: bwa-mem2 elimina 1.04% de host mapeando a
+  las referencias ST258 y confirma limpieza (Nivel A = 0.0%). **Kraken2 no removió
+  nada** porque *K. pneumoniae* **no está en el `k2_db` local** — el pipeline lo
+  advirtió (`>80% unclassified`) y el perfil de composición (PR #58) lo dejó
+  explícito (99.96% unclassified, 0% bacteriana / viral).
+- **Consecuencia**: los reads de host no removidos en modo Kraken2 generaron 3×
+  más contigs (30 vs 10) y más artefactos de baja cobertura, pero el filtrado
+  posterior (geNomad + dereplicación CheckV) los descartó; el candidato final no
+  se contaminó.
+- **Modo recomendado para UCE**: **bwa-mem2 por accesiones** (host ausente del
+  `k2_db`). Kraken2 aquí es un no-op para host-removal y solo añade ruido de
+  ensamblaje, pero confirma vía composición el vacío de la DB.
 
 ### UCE 02 — host ST258
 
@@ -93,12 +127,6 @@ Todas "Complete Genome" verificadas en NCBI datasets.
 - **Resultado terapéutico**: **REVIEW** — ensamblaje **fragmentado**, 5 candidatos.
 - Reconciliación de fragmentos: 2 grupos (G1/G2). No es un fago distinto: ver
   síntesis UCE (misma especie que uce01–03, recuperada fragmentada).
-
-### UCE 01 (Kraken2) — `uce01k2`
-
-- **Modo host-removal**: Kraken2 (sin accesiones).
-- **Resultado**: idéntico a uce01 — fago **completo** *Taipeivirus*, **PASS**.
-  Confirma que el modo Kraken2 recupera el mismo genoma que el modo por accesiones.
 
 ### UCE 04 (Kraken2) — `uce04k2`
 
