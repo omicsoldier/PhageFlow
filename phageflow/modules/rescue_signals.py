@@ -63,6 +63,9 @@ from phageflow.rescue.packaging import (
 )
 from phageflow.rescue.gfa import resolve_gfa
 from phageflow.rescue.reconcile import reconcile_fragments, write_reconciliation_tsv
+from phageflow.rescue.resolve import (
+    resolve_genomes, summarise as summarise_resolution, write_resolution_tsv,
+)
 from phageflow.rescue.score import score_all, write_scores_tsv
 from phageflow.rescue.signals import compute_rescue_signals, write_signals_tsv
 from phageflow.utils.config import Config
@@ -108,6 +111,7 @@ def run(
     links_tsv = out_dir / f"{sample_id}_fragment_links.tsv"
     recon_tsv = out_dir / f"{sample_id}_reconciliation.tsv"
     packaging_tsv = out_dir / f"{sample_id}_packaging.tsv"
+    resolution_tsv = out_dir / f"{sample_id}_resolution.tsv"
 
     bam_usable = bam.exists() and check_tool("samtools")
 
@@ -174,17 +178,29 @@ def run(
         # Integration: per-contig confidence + reconciliation of linked fragments.
         scores = score_all(rows)
         groups = reconcile_fragments(links, lengths=lengths, min_support=2)
+        # Synthesis: resolve per-contig evidence + linkage into molecules,
+        # so "N contigs" is reported as the genomes they actually represent.
+        circular_contigs = {r.contig for r in rows if r.graph_circular is True}
+        molecules = resolve_genomes(scores, groups, circular_contigs, lengths)
+        resolution = summarise_resolution(molecules)
         progress.advance(task)
 
         write_signals_tsv(rows, signals_tsv)
         write_scores_tsv(scores, scored_tsv)
         _write_links_tsv(links, links_tsv)
         write_reconciliation_tsv(groups, recon_tsv)
+        write_resolution_tsv(molecules, resolution_tsv)
         # Descriptive packaging table — final class folds in the sequence DTR.
         terminal_repeat_by_contig = {r.contig: r.terminal_repeat_kind for r in rows}
         _write_packaging_tsv(packaging, terminal_repeat_by_contig, packaging_tsv)
         stats = _summarize(rows, scores, links, groups, packaging,
                            terminal_repeat_by_contig)
+        stats["n_molecules"] = str(resolution.n_molecules)
+        stats["n_mol_circular"] = str(resolution.n_circular)
+        stats["n_mol_complete"] = str(resolution.n_complete)
+        stats["n_mol_multi_fragment"] = str(resolution.n_multi_fragment)
+        stats["n_mol_fragment"] = str(resolution.n_fragment)
+        stats["resolution_headline"] = resolution.headline
         _save_summary_tsv({**stats, "sample": sample_id},
                           rpt_dir / "rescue_signals_summary.tsv")
         progress.advance(task)
@@ -295,6 +311,9 @@ def _print_completion_panel(sample_id, out_dir, rpt_dir, stats,
         f"[dim]fragment[/dim] {stats['n_fragment']}",
         f"  [cyan]Fragment reconciliation :[/cyan] {recon_line} (paired-end linked)",
         "",
+        "[bold]Genome resolution (molecules recovered)[/bold]",
+        f"  [cyan]{stats.get('resolution_headline', '')}[/cyan]",
+        "",
         "[bold]Packaging strategy (descriptive — not scored)[/bold]",
         f"  [cyan]Class :[/cyan] {pack_line}",
         "",
@@ -303,6 +322,7 @@ def _print_completion_panel(sample_id, out_dir, rpt_dir, stats,
         f"  Scored      : {out_dir / (sample_id + '_rescue_scored.tsv')}",
         f"  Links       : {out_dir / (sample_id + '_fragment_links.tsv')}",
         f"  Reconcile   : {out_dir / (sample_id + '_reconciliation.tsv')}",
+        f"  Resolution  : {out_dir / (sample_id + '_resolution.tsv')}",
         f"  Packaging   : {out_dir / (sample_id + '_packaging.tsv')}",
         f"  Summary     : {rpt_dir / 'rescue_signals_summary.tsv'}",
     ]
@@ -363,6 +383,8 @@ _TSV_HEADERS = [
     "n_fragment_links", "n_recon_groups",
     "n_complete", "n_high_quality", "n_partial", "n_fragment",
     "n_pack_dtr", "n_pack_cos", "n_pack_pac", "n_pack_undetermined",
+    "n_molecules", "n_mol_circular", "n_mol_complete",
+    "n_mol_multi_fragment", "n_mol_fragment",
 ]
 
 

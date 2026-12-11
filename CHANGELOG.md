@@ -6,6 +6,39 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Four bioinformatic methodological novelties (one feature set).** Each is
+  pure-Python (standard library; Pyskani optional), tested, and builds on the
+  existing rescue/compare infrastructure without new required dependencies:
+  1. **Genome resolution synthesis (`rescue/resolve.py`).** Combines
+     assembly-graph circularity (`gfa`), paired-end fragment reconciliation
+     (`reconcile`) and per-contig rescue scores into explicit *molecules*, so a
+     sample's *N contigs* are reported as the genomes they actually represent —
+     one circular/complete genome, a multi-fragment molecule of linked contigs,
+     or unresolved fragments — each contig assigned to exactly one molecule
+     (no double counting). Wired into the rescue step as
+     `<sample>_resolution.tsv` plus a headline in the completion panel and
+     summary TSV. Gurobi-free counterpart to the Phables resolution step
+     (Mallawaarachchi et al. 2023, Bioinformatics 39:btad586).
+  2. **Ensemble calibrated completeness (`rescue/ensemble.py`).** Fuses two
+     *independent* completeness estimators — CheckV (alignment-based) and the
+     rescue calibrated probability (reference-free) — in log-odds space
+     (logarithmic opinion pool), tempered by geNomad's virus score, reporting
+     an agreement flag. Available as a library function (CheckV 2021; geNomad
+     2024).
+  3. **Split-conformal completeness prediction (`rescue/conformal.py`).** Adds a
+     distribution-free guarantee on top of the calibrated probability: a
+     class-conditional (Mondrian) conformal prediction set over
+     {complete, incomplete} with ≈1−α coverage per class — a singleton for a
+     confident call, both labels for an abstention, neither for an outlier. A
+     `conformal_set` column is now written in the rescue scored TSV (Vovk et al.
+     2005; Angelopoulos & Bates 2023).
+  4. **Alignment-free ANI channel for Module 13 (`modules/ani.py`).** Optional
+     skani ANI via the pure-Python Pyskani binding, written as
+     `compare_ani_matrix.tsv` alongside the blastn VIRIDIC-style matrix; skipped
+     cleanly when Pyskani is absent (new optional `ani` extra). skani: Shaw & Yu
+     2023, Nat Methods 20:1661; Pyskani: Larralde 2025, NAR Genom Bioinform
+     7:lqaf095.
+  Added 32 unit tests (ensemble, conformal, resolve, ani).
 - **Package import smoke test (`tests/test_package_imports.py`).** Discovers
   every submodule under `phageflow/` with `pkgutil.walk_packages` and imports
   it, so a module that fails to import on a clean checkout — or a new module not
