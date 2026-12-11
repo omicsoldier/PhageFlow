@@ -119,46 +119,112 @@ host-removal** sobre la misma muestra para compararlos directamente.
 
 ### UCE 02 — host ST258
 
-- **Modo host-removal**: bwa-mem2 (accesiones ST258)
-- **Resultado terapéutico**: **PASS**. Métricas por módulo _(pendiente re-corrida)_.
+- **Modo host-removal**: bwa-mem2 (accesiones ST258). Host conocido → no se corre
+  Kraken2 (política acordada).
+- **Clase de recuperación**: genoma **completo** (100% completitud, topología DTR),
+  género *Taipeivirus* (*Ackermannviridae*), lítico. Candidato único `uce02_001`,
+  157,511 bp.
+- **Métricas**: QC 317,216 → 260,442 reads (82.1%); host-removal 98.93% fago /
+  1.07% host (Nivel A 0.0%); ensamblaje 9 contigs (N50 157,417 bp); `uce02_001` a
+  232×, breadth 100%, CV 0.14; 241 CDS (83 anotados), 7 sistemas de defensa, 1
+  anti-defensa, 9 RBP, 0 depolimerasa, 0 AMR / virulencia.
+- **Rescate**: graph-circular 1, 2 DTR, 1 grupo de reconciliación.
+- **Idéntico a uce01** en longitud, contenido génico y taxonomía → mismo fago.
 
 ### UCE 03 — host ST258
 
-- **Modo host-removal**: bwa-mem2 (accesiones ST258)
-- **Resultado terapéutico**: **PASS**. Métricas por módulo _(pendiente re-corrida)_.
+- **Modo host-removal**: bwa-mem2 (accesiones ST258). Host conocido → sin Kraken2.
+- **Clase de recuperación**: genoma **completo** (100% completitud, topología DTR),
+  género *Taipeivirus*, lítico. Candidato único `uce03_001`, 157,511 bp.
+- **Métricas**: QC 258,058 → 230,406 reads (89.3%); host-removal 98.98% fago /
+  1.02% host (Nivel A 0.0%); ensamblaje 7 contigs (N50 157,395 bp); `uce03_001` a
+  204×, breadth 100%, CV 0.14; 241 CDS (84 anotados), 7 sistemas de defensa, 1
+  anti-defensa, 10 RBP, 0 depolimerasa, 0 AMR / virulencia.
+- **Rescate**: graph-circular 1, 1 DTR, 1 grupo de reconciliación.
+- **Idéntico a uce01/02** (mismo fago); diferencias mínimas de gene-calling
+  (84 vs 83 CDS anotados; 10 vs 9 RBP) por rotación del ensamblaje.
 
-### UCE 04 — host ST258
+### UCE 04 — host ST258 (fragmentada)
 
-- **Modo host-removal**: bwa-mem2 (accesiones ST258)
-- **Resultado terapéutico**: **REVIEW** — ensamblaje **fragmentado**, 5 candidatos.
-- Reconciliación de fragmentos: 2 grupos (G1/G2). No es un fago distinto: ver
-  síntesis UCE (misma especie que uce01–03, recuperada fragmentada).
+- **Modo host-removal**: bwa-mem2 (accesiones ST258). Host-removal **limpio**
+  (QC 349,310 → 313,444; host-removal 313,444 → 309,632 = 98.78% fago / 1.22%
+  host, Nivel A 0.0%) → la fragmentación **no es por host**.
+- **Clase de recuperación**: **fragmentada** — ensamblaje de **492 contigs**
+  (N50 6,329 bp; total 1.05 Mb ≈ 6.7× un genoma de 158 kb), 5 candidatos (todos
+  `large-nd`, completitud 13–39%), lytic, familia *Ackermannviridae*.
+- **Reconciliación de fragmentos (Módulo 13)**: 2 genomas reconstruidos —
+  **G1** = 3 fragmentos → completitud combinada **95.8%** @ ~249×
+  (uce04_001/002/003); **G2** = 2 fragmentos → 26.9% @ ~23× (uce04_004/005).
+- **Rescate**: graph-circular 0, 0 DTR, 13 grupos de reconciliación — la señal
+  esperada de un ensamblaje fragmentado.
+- **Es el mismo fago que uce01–03**, roto en fragmentos por repeticiones que los
+  reads cortos no cruzan. Cierre recomendado: secuenciación long-read / híbrida.
 
-### UCE 04 (Kraken2) — `uce04k2`
+### UCE 04 (Kraken2) — diagnóstico de composición
 
-- **Modo host-removal**: Kraken2 (sin accesiones).
-- **Resultado**: fragmentado igual que uce04; los contigs resultantes son
-  **byte-idénticos** a los de uce04 → la fragmentación es intrínseca a los
-  reads/ensamblaje, no al modo de host-removal.
+- **Modo host-removal**: Kraken2 (Standard-16, sin accesiones).
+- **Composición de reads**: `Viruses 0.00% · Bacteria 0.00% · unclassified 99.97%`
+  (12 taxIDs virales / 54 reads virales). **Sin señal de contaminación bacteriana.**
+- **Ensamblaje igualmente fragmentado**: 501 contigs, 1.08 Mb — prácticamente
+  idéntico al modo bwa-mem2 (492 contigs, 1.05 Mb), con la **misma reconciliación**
+  de fragmentos (G1 = 3 fragmentos → 95.7% @ ~251×; G2 = 2 fragmentos → 26.9% @ ~23×).
+- **Conclusión del diagnóstico**: la fragmentación es **independiente del modo de
+  host-removal** y **no se debe a contaminación** (ni host ST258 ni otra bacteria —
+  un contaminante bacteriano abundante habría aparecido en Standard-16). Es
+  **intrínseca a los reads/ensamblaje**: repeticiones que los reads cortos no cruzan,
+  con cientos de contigs virales de baja cobertura (posible microdiversidad
+  intra-muestra del fago). **Cierre recomendado: long-read / híbrido**, no un cambio
+  de host-removal ni de DB.
+- **Confirmación operativa de la DB**: Kraken2 asignó 12 taxIDs virales → el dominio
+  viral está presente en la Standard-16 (no aparece en el `inspect` resumido por ser
+  <0.6% del total).
 
 ### UISEK 01 — MRSA
 
-- **Modo host-removal**: bwa-mem2 (accesiones MRSA).
-- **Resultado terapéutico**: 3 fagos candidatos:
-  - *Rosenblumvirus* — **completo** → **REVIEW**
-  - *Silviavirus* — 66 % completitud → **REVIEW**
-  - candidato **temperado** → **FAIL** (estilo de vida no lítico)
+- **Modo host-removal**: bwa-mem2 (accesiones MRSA: GCF_000013465.1,
+  GCF_000009645.1). Limpio: QC 1,566,728 → 1,407,080; host-removal 97.90% fago /
+  2.10% host (Nivel A 0.0%). Muestra WGS real (1.4 M reads, 605 contigs).
+- **3 fagos distintos** (3 géneros; Módulo 13: 3 grupos species-level, 0 redundantes):
+  - `uisek01_001` — **Rosenblumvirus**, 17.3 kb, clase **completo** (100%, ITR);
+    lítico *incierto* (PhaStyle 0.69, bajo el umbral 0.7); 11/20 CDS; 0 AMR/vir/def.
+  - `uisek01_002` — **Silviavirus** (*Herelleviridae*), 90.0 kb, clase **parcial**
+    (66%); lítico (0.89); 51/143 CDS; 3 defensa, 1 anti-defensa, 4 RBP.
+  - `uisek01_003` — novel/unclassified, 20.1 kb, clase **parcial** (53%);
+    **temperado** (PhaStyle 0.88); 19/27 CDS; 1 anti-defensa.
+- **Código genético 15 (CrAss-like)** detectado y propagado a Pharokka — el
+  pipeline se adapta a la recodificación TAG→Gln.
+- 0 AMR / virulencia en los 3 candidatos.
 - **Rescate**: ITR en 1 contig, graph-circular 0, 38 grupos de reconciliación.
 
 ### UISEK 02 — *E. faecalis*
 
-- **Modo host-removal**: bwa-mem2 (accesiones *E. faecalis*: GCF_000007785.1, GCF_000172575.2).
-- **Anotación (Módulo 07)**: 2 candidatos, ambos de 1 contig:
-  - `uisek02_001`: 6,538 bp, 13 CDS, **9/13 anotados (69.2 %)**, 4 hipotéticos, tRNA 0.
-  - `uisek02_002`: 12 CDS, **8/12 anotados (66.7 %)**, 4 hipotéticos, tRNA 0.
-  - Pharokka reorientó sin `--dnaapler` (fragmentos sin terminasa; ahora nota
-    `INFO`, no `WARN` — PR #53).
-- Resto de módulos / terapéutico _(pendiente re-corrida con pipeline nuevo)_.
+- **Modo host-removal**: bwa-mem2 (accesiones *E. faecalis*: GCF_000007785.1 V583,
+  GCF_000172575.2 OG1RF). Limpio: QC 1,922,380 → 1,318,630 reads (pass 68.6%,
+  bajo el umbral 75% → se marca para revisar calidad de entrada; Q20 99.2%,
+  Q30 98.8%, GC 50.2%); host-removal 1,311,695 reads = **99.47% fago / 0.53% host**
+  (Nivel A 0.2% bacteriana — OK).
+- **Clase de recuperación**: genoma **completo** — un **Inovirus filamentoso**
+  (*Inoviridae*, género novel), ~6.5 kb, 100% completitud, topología DTR, estilo
+  de vida **crónico** (coherente con la biología de *Inoviridae*: extrusión
+  filamentosa sin lisis; PhaStyle marca lítico 0.86–0.88 pero integrasa = NO y el
+  módulo lo clasifica crónico).
+- **Candidatos**: 2 candidatos `annotation_ready` que el Módulo 13 agrupa en **1
+  grupo species-level (1 redundante)** → **1 Inovirus distinto** recuperado:
+  - `uisek02_001`: 6.5 kb, 13 CDS, 9 anotados (69.2%), 4 hipotéticos; PhaStyle
+    lítico 0.8776, integrasa NO → crónico.
+  - `uisek02_002`: 6.5 kb, 12 CDS, 8 anotados (66.7%), 4 hipotéticos; PhaStyle
+    lítico 0.8645, integrasa NO → crónico (≥95% similitud intergenómica con 001).
+- **Ensamblaje**: 263 contigs (N50 166,846 bp; mayor 516,795 bp; total 7.55 Mb —
+  casi todo contig no-viral descartado por geNomad); mediana de cobertura 18×,
+  2 contigs ultra-alta cobertura (posibles concatémeros), CheckV retuvo 3 virales.
+- **Taxonomía**: familia *Inoviridae* por geNomad (taxmyPHAGE no resolvió género/
+  especie → novel_genus).
+- 0 AMR / virulencia / anti-defensa / RBP / depolimerasa en ambos candidatos.
+- **Rescate**: 26 moléculas de 263 contigs (5 completas, 3 circulares); 16 DTR,
+  1 ITR; 4 grupos de reconciliación.
+- **Recomendación**: confirmar por microscopía/host-range el fenotipo crónico
+  filamentoso; el par redundante (001/002) representa un único Inovirus — usar
+  uno solo (p. ej. el más anotado, `uisek02_001`) para análisis posteriores.
 
 ### UISEK 03 — MRSA
 
@@ -172,14 +238,18 @@ _(pendiente)_
 
 ## Síntesis UCE
 
-- **Las cuatro muestras UCE son el mismo fago**: fastANI inter-muestra ≈ **100 %**
-  de identidad entre todos los contigs UCE.
-- El genoma de referencia es **completo y circular**, género ***Taipeivirus***
-  (recuperado íntegro en uce01, uce02, uce03 y en modo Kraken2 uce01k2).
-- uce04 / uce04k2 recuperan **el mismo fago pero fragmentado** (no es diversidad
-  biológica): los contigs de uce04 y uce04k2 son byte-idénticos, confirmando que
-  la fragmentación proviene del ensamblaje de esa muestra, independiente del modo
-  de host-removal.
+- **Las cuatro muestras UCE son el mismo fago**: mismo genoma de ~157.5 kb, género
+  ***Taipeivirus*** (*Ackermannviridae*), lítico, con contenido génico equivalente
+  entre uce01–03 (diferencias mínimas de gene-calling por rotación del ensamblaje).
+- **Recuperación completa en uce01, uce02 y uce03** (100 % completitud, topología
+  DTR, genoma cerrado — graph-circular=1 en las tres).
+- **uce04 recupera el mismo fago pero fragmentado** (no es diversidad biológica):
+  la reconciliación de fragmentos (Módulo 13) reconstruye G1 = 95.7–95.8 % de un
+  genoma de ~158 kb a partir de 3 fragmentos. La fragmentación es **intrínseca al
+  ensamblaje de esa muestra e independiente del modo de host-removal**: bwa-mem2 y
+  Kraken2 dan el mismo resultado (≈492 vs 501 contigs, misma reconciliación G1/G2)
+  y la composición Kraken2 descarta contaminación (0 % bacteriana). Cierre
+  recomendado: **long-read / híbrido**.
 
 ---
 
