@@ -28,7 +28,7 @@ config en `~/.config/phageflow/config.yaml`).
 | taxmyPHAGE | ✅ instalada | — (opcional, Módulo 10) |
 | dbAPIS | ✅ instalada | `dbAPIS.hmm` (opcional, Módulo 11) |
 | PhaStyle | ✅ instalada | repo + modelo local (opcional, Módulo 09) |
-| Kraken2 | ✅ instalada | descargada con `phageflow download-databases --kraken2` |
+| Kraken2 | ✅ instalada | **Standard-16** (capada 16 GB, release 20261022; archaea+bacteria+viral+plasmid+human, +Bracken) en `~/phageflow_databases/k2_db` |
 | RBP HMMs | ⬜ no configurada | opcional (Módulo 12); se salta sin error |
 
 **Notas de entorno**
@@ -98,18 +98,24 @@ host-removal** sobre la misma muestra para compararlos directamente.
 - **El genoma recuperado es idéntico por ambas rutas** → resultado robusto al
   modo de host-removal (misma longitud, completitud, cobertura, topología,
   taxonomía y contenido génico).
-- **La remoción de host sí difiere**: bwa-mem2 elimina 1.04% de host mapeando a
-  las referencias ST258 y confirma limpieza (Nivel A = 0.0%). **Kraken2 no removió
-  nada** porque *K. pneumoniae* **no está en el `k2_db` local** — el pipeline lo
-  advirtió (`>80% unclassified`) y el perfil de composición (PR #58) lo dejó
-  explícito (99.96% unclassified, 0% bacteriana / viral).
+- **La remoción de host sí difiere, por sensibilidad del método (no por la DB)**:
+  bwa-mem2 elimina 1.04% de host mapeando a las referencias ST258 y confirma
+  limpieza (Nivel A = 0.0%). **Kraken2 removió ~0%**: la librería es ~99% fago
+  novel (*Taipeivirus*, ausente de RefSeq viral) que correctamente queda
+  *unclassified* (99.96%), y el ≤1% de host residual no se clasifica con confianza
+  contra la DB general. El `k2_db` es una **Standard-16** (capada a 16 GB) que
+  **sí contiene bacterias** (93% del DB, incl. *K. pneumoniae*) — la clasificación
+  por k-mers es simplemente menos sensible para remover host que el mapeo de
+  bwa-mem2 a las cepas exactas.
 - **Consecuencia**: los reads de host no removidos en modo Kraken2 generaron 3×
   más contigs (30 vs 10) y más artefactos de baja cobertura, pero el filtrado
   posterior (geNomad + dereplicación CheckV) los descartó; el candidato final no
   se contaminó.
-- **Modo recomendado para UCE**: **bwa-mem2 por accesiones** (host ausente del
-  `k2_db`). Kraken2 aquí es un no-op para host-removal y solo añade ruido de
-  ensamblaje, pero confirma vía composición el vacío de la DB.
+- **Modo recomendado para UCE**: **bwa-mem2 por accesiones** (host conocido →
+  mapeo a cepa, más sensible). Kraken2 aquí es prácticamente un no-op para
+  host-removal y solo añade ruido de ensamblaje; se reserva para muestras
+  metagenómicas / de host desconocido, donde su DB general (Standard-16) y el
+  perfil de composición sí aportan.
 
 ### UCE 02 — host ST258
 
