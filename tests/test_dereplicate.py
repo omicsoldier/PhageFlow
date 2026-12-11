@@ -13,7 +13,11 @@ individually below the coverage cutoff. Summing across blocks fixes it.
 from __future__ import annotations
 
 import phageflow.modules.quality as quality
-from phageflow.modules.quality import _ani_af_clusters, _cluster_paf_rows
+from phageflow.modules.quality import (
+    _ani_af_clusters,
+    _cluster_paf_rows,
+    _merge_clusterings,
+)
 
 
 def _groups_as_sets(groups):
@@ -134,3 +138,40 @@ def test_cluster_skani_none_when_no_scores(monkeypatch):
     monkeypatch.setattr(quality, "pyskani_available", lambda: True)
     monkeypatch.setattr(quality, "compute_ani_af", lambda seqs: None)
     assert quality._cluster_skani(["a", "b"], {"a": "AC", "b": "AC"}) is None
+
+
+# ── _merge_clusterings (skani + small-genome minimap2 reinforcement) ────────────
+#
+# Regression (uisek04): with Pyskani present, Module 06 ran skani over all
+# candidates and skani left the identical 6.5 kb Inovirus pair uisek04_002 /
+# uisek04_003 split (skani under-samples markers at that genome size). A minimap2
+# pass over the small-genome subset catches it; merging the two clusterings
+# collapses the pair while leaving the large-genome groups untouched.
+
+def test_merge_clusterings_joins_pair_skani_left_split():
+    singles = ["big_a", "inovirus_1", "inovirus_2"]
+    skani = [["big_a"], ["inovirus_1"], ["inovirus_2"]]   # skani split the pair
+    minimap2 = [["inovirus_1", "inovirus_2"]]             # alignment caught it
+    merged = _merge_clusterings(singles, skani, minimap2)
+    assert _groups_as_sets(merged) == [["big_a"], ["inovirus_1", "inovirus_2"]]
+
+
+def test_merge_clusterings_is_monotonic_keeps_skani_groups():
+    # A group skani already made must survive the merge (never split).
+    singles = ["a", "b", "c"]
+    skani = [["a", "b"], ["c"]]
+    minimap2 = [["c"]]            # small subset adds nothing new
+    merged = _merge_clusterings(singles, skani, minimap2)
+    assert _groups_as_sets(merged) == [["c"], ["a", "b"]]
+
+
+def test_merge_clusterings_transitive_union():
+    singles = ["a", "b", "c"]
+    merged = _merge_clusterings(singles, [["a", "b"]], [["b", "c"]])
+    assert _groups_as_sets(merged) == [["a", "b", "c"]]
+
+
+def test_merge_clusterings_ignores_unknown_ids():
+    singles = ["a", "b"]
+    merged = _merge_clusterings(singles, [["a", "b", "ghost"]])
+    assert _groups_as_sets(merged) == [["a", "b"]]

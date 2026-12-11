@@ -5,6 +5,18 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **Small identical genomes no longer slip through Module 06 dereplication
+  (`modules/quality.py`).** With Pyskani present, `_dereplicate` ran skani over
+  all candidates; skani under-samples markers on very short genomes, so an
+  identical ~6.5 kb Inovirus pair (uisek04_002 / uisek04_003, ANI 100%) was left
+  split and only caught downstream at Module 13. The skani pass is now reinforced
+  with a minimap2 alignment pass over the small-genome subset (`< 20 kb`), and
+  the two clusterings are merged via a new pure `_merge_clusterings` helper. The
+  merge is monotonic (it only joins clusters, never splits them), so it collapses
+  the small-genome redundancy skani misses without regressing skani's
+  large-genome result. Added 4 merge-clustering tests.
+
 ### Added
 - **PhageRBPdetect RBP HMMs installable in one command (`cli.py`).**
   `phageflow download-databases --phagerbpdetect` (and `--all`) now fetches the
