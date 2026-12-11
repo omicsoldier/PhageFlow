@@ -148,6 +148,14 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   Added 2 unit tests.
 
 ### Changed
+- **Repository hygiene / docs accuracy pass.** Audited the tree after the
+  novelty merges: no dead code (vulture-clean at ≥80% confidence; the remaining
+  low-confidence hits are pytest fixtures and dataclass fields), no stray
+  `print`/`breakpoint`/`pdb`/TODO, no tracked build or cache artifacts, versions
+  in sync, CI green. Fixed two accuracy gaps the wiring left: the
+  `rescue_signals` module docstring now lists the `_resolution.tsv` output and
+  the calibrated-probability/conformal columns of the scored TSV, and
+  `environment.yml` documents the optional `ani` extra (skani/Pyskani).
 - **Completed the bioinformatic reframe across the remaining modules
   (`modules/lifestyle.py`, `rbp.py`, `compare.py`, `counterdefense.py`,
   `resistance.py`, `runner.py`).** The Module 14/08 reframe left therapeutic /
