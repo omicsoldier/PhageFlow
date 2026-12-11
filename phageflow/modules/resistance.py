@@ -225,8 +225,6 @@ def run(
         warn=bool(amr_hits or vf_hits),
     )
 
-    if not is_compact():
-        log_step(f"Module 08 completed ✓  [{candidate_id}]")
     return summary_tsv
 
 

@@ -210,7 +210,6 @@ def run(
 
     _print_completion_panel(sample_id, out_dir, rpt_dir, stats,
                             gfa.exists(), coverage.exists(), bam_usable)
-    log_step(f"Module RS completed ✓  [{sample_id}]")
     return signals_tsv
 
 

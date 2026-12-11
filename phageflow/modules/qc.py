@@ -245,7 +245,6 @@ def run(
     _check_warnings(metrics, active_warnings)
     _save_tsv(sample_id, metrics, rpt_dir / "qc_summary.tsv")
     _print_completion_panel(sample_id, r1_out, r2_out, rpt_dir, metrics, active_warnings)
-    log_step(f"Module 01 completed ✓  [{sample_id}]")
     return r1_out, r2_out
 
 def _run_fastp(

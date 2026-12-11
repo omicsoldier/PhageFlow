@@ -35,7 +35,7 @@ from pathlib import Path
 from rich.table import Table
 from rich import box
 
-from phageflow.utils.logger import console, log_detail, log_info, is_compact
+from phageflow.utils.logger import console, is_compact
 
 __all__ = ["ReadComposition", "parse_report", "write_composition"]
 
@@ -177,12 +177,6 @@ def write_composition(
     except OSError:
         pass
 
-    line = log_detail if is_compact() else log_info
-    line(
-        f"  Read composition: viral {comp.viral_pct:.1f}% · "
-        f"bacterial {comp.bacterial_pct:.1f}% · "
-        f"unclassified {comp.unclassified_pct:.1f}%"
-    )
     if not is_compact():
         _render(comp)
     return comp

@@ -189,7 +189,6 @@ def run(
     _print_completion_panel(
         sample_id, coverage_tsv, rpt_dir, stats, active_warnings,
     )
-    log_step(f"Module 04 completed ✓  [{sample_id}]")
     return coverage_tsv
 
 

@@ -216,15 +216,6 @@ def run(
         warn=(_total == 0),
     )
 
-    if not is_compact():
-        log_step(f"Module 07 completed ✓  [{candidate_id}]")
-        log_ok(f"  GBK             : {gbk}")
-        log_ok(f"  CDS report      : {report_path}")
-        log_ok(
-            f"  GFF             : "
-            f"{pharokka_dir / (candidate_id + '.gff')}"
-        )
-
     return gbk
 
 # ── Genetic code parser ──────────────────────────────────────────────────────

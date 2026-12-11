@@ -204,8 +204,6 @@ def run(
                    lambda: _print_panel(candidate_id, rpt_dir, row, active_warnings),
                    warn=(status != "ok"))
 
-    if not is_compact():
-        log_step(f"Module 09 completed ✓  [{candidate_id}]")
     return summary_tsv
 
 
