@@ -9,6 +9,7 @@ from phageflow.modules import ani
 from phageflow.modules.ani import (
     _read_contigs,
     compute_ani,
+    compute_ani_af,
     pyskani_available,
     write_ani_matrix,
 )
@@ -59,3 +60,27 @@ def test_write_ani_matrix_symmetric_with_diagonal(tmp_path):
 
 def test_pyskani_available_is_bool():
     assert isinstance(pyskani_available(), bool)
+
+
+def test_compute_ani_af_none_when_fewer_than_two():
+    assert compute_ani_af({"a": "ACGTACGT"}) is None
+
+
+def test_compute_ani_af_none_without_pyskani(monkeypatch):
+    monkeypatch.setattr(ani, "pyskani_available", lambda: False)
+    assert compute_ani_af({"a": "ACGTACGT", "b": "ACGTACGT"}) is None
+
+
+def test_hit_fraction_reads_known_attr_spellings():
+    class _Hit:
+        query_fraction = 0.9
+        reference_fraction = 0.8
+
+    assert ani._hit_fraction(_Hit()) == 0.9
+
+
+def test_hit_fraction_none_when_absent():
+    class _Hit:
+        identity = 0.99
+
+    assert ani._hit_fraction(_Hit()) is None
