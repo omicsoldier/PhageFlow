@@ -1178,6 +1178,7 @@ def _write_outputs(
 _RENAME_HEADERS = [
     "seq_name", "candidate_id", "tier",
     "topology", "genetic_code", "naming_level", "genomad_family",
+    "virus_score",
     "checkv_quality", "completeness", "completeness_method",
     "contig_length", "viral_genes", "host_genes",
     "kmer_freq", "genome_copies", "termini_type", "checkv_warnings",

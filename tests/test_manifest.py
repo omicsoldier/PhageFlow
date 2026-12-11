@@ -142,6 +142,67 @@ def test_manifest_build_joins_quality_and_taxonomy(tmp_path: Path):
     # Content fingerprint is a stable 12-hex identity, independent of _NNN order.
     assert len(r["genome_sha1"]) == 12
     assert all(c in "0123456789abcdef" for c in r["genome_sha1"])
+    # Ensemble completeness with only CheckV present: one source, "single".
+    assert r["ensemble_agreement"] == "single"
+    assert float(r["ensemble_completeness"]) > 0.9
+
+
+def test_manifest_ensemble_fuses_checkv_rescue_and_genomad(tmp_path: Path):
+    cfg = Config()
+    cfg.workdir = tmp_path
+    cfg._output_dir  = tmp_path / "results"
+    cfg._reports_dir = tmp_path / "reports"
+    sid, cid = "S1", "S1_candidate_001"
+
+    genome = tmp_path / f"{cid}.fasta"
+    genome.write_text(">x\nACGT\n")
+
+    # rename_map carries the representative contig (seq_name), CheckV
+    # completeness and the geNomad virus score.
+    _write_tsv(
+        cfg.reports("06_quality") / sid / "rename_map.tsv",
+        ["seq_name", "candidate_id", "tier", "topology", "genomad_family",
+         "virus_score", "checkv_quality", "completeness", "contig_length"],
+        ["NODE_1", cid, "complete", "DTR", "Ackermannviridae",
+         "0.98", "Complete", "95.0", "157511"],
+    )
+    # rescue scored TSV, keyed by the same contig name.
+    _write_tsv(
+        cfg.results("rescue_signals") / sid / f"{sid}_rescue_scored.tsv",
+        ["contig", "length", "confidence", "calibrated_confidence",
+         "conformal_set", "completeness_class", "strong_signals", "rationale"],
+        ["NODE_1", "157511", "0.95", "0.97", "complete", "complete", "1", "DTR"],
+    )
+
+    path = manifest.build(cfg, sample_id=sid, candidates=[genome])
+    import csv
+    with open(path, newline="") as f:
+        r = list(csv.DictReader(f, delimiter="\t"))[0]
+    # Two agreeing high estimators (CheckV 0.95, rescue 0.97) → high & "agree".
+    assert r["ensemble_agreement"] == "agree"
+    assert float(r["ensemble_completeness"]) > 0.95
+
+
+def test_manifest_ensemble_blank_without_completeness_evidence(tmp_path: Path):
+    cfg = Config()
+    cfg.workdir = tmp_path
+    cfg._output_dir  = tmp_path / "results"
+    cfg._reports_dir = tmp_path / "reports"
+    sid, cid = "S1", "S1_candidate_001"
+    genome = tmp_path / f"{cid}.fasta"
+    genome.write_text(">x\nACGT\n")
+    # rename_map with no completeness and no rescue TSV → ensemble blank.
+    _write_tsv(
+        cfg.reports("06_quality") / sid / "rename_map.tsv",
+        ["seq_name", "candidate_id", "tier", "completeness"],
+        ["NODE_1", cid, "complete", ""],
+    )
+    path = manifest.build(cfg, sample_id=sid, candidates=[genome])
+    import csv
+    with open(path, newline="") as f:
+        r = list(csv.DictReader(f, delimiter="\t"))[0]
+    assert r["ensemble_completeness"] == ""
+    assert r["ensemble_agreement"] == ""
 
 
 def test_genome_sha1_is_order_independent(tmp_path: Path):
