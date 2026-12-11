@@ -571,6 +571,22 @@ def _dereplicate(
             "  [derep] ANI dereplication via skani/Pyskani "
             f"(MIUViG: ANI≥{_ANI_DEREP_THRESH:.0f}%, AF≥{_AF_DEREP_THRESH:.0f}%)"
         )
+        # skani under-samples markers on very short genomes, so an identical
+        # small-genome pair (e.g. a ~6.5 kb Inovirus reconstructed by both
+        # assemblers) can be left split by the skani pass. Reinforce with a
+        # minimap2 alignment pass over the small-genome subset and merge the two
+        # clusterings. The merge is monotonic — it can only join clusters, never
+        # split them — so it never regresses skani's large-genome result.
+        small = [s for s in singles
+                 if contigs[s]["contig_length"] < _SMALL_GENOME_THRESH]
+        if len(small) >= 2 and shutil.which("minimap2"):
+            log_info(
+                f"  [derep] + small-genome minimap2 pass ({len(small)} genome(s) "
+                f"<{_SMALL_GENOME_THRESH // 1000} kb; skani under-samples markers "
+                "at this size)"
+            )
+            clusters = _merge_clusterings(
+                singles, clusters, _cluster_minimap2(small, seqs, threads))
     else:
         # Fallback: split by genome size. mash is unreliable on small genomes
         # (<20 kb) because the k-mer sketch undersamples; minimap2/blastn align
@@ -699,6 +715,24 @@ class _UnionFind:
         for x in self.parent:
             g[self.find(x)].append(x)
         return list(g.values())
+
+def _merge_clusterings(ids: list, *clusterings: list[list]) -> list[list]:
+    """Union several clusterings of the same ids into one (single-linkage).
+
+    Each clustering is a list of clusters (lists of ids). Two ids land in the
+    same merged cluster when any input clustering grouped them. Pure function and
+    monotonic: the merge only ever joins clusters, so combining skani's result
+    with a small-genome minimap2 pass can collapse more redundancy but never
+    less. Ids absent from ``ids`` are ignored.
+    """
+    uf = _UnionFind(ids)
+    idset = set(ids)
+    for clusters in clusterings:
+        for cluster in clusters:
+            members = [m for m in cluster if m in idset]
+            for m in members[1:]:
+                uf.union(members[0], m)
+    return uf.groups()
 
 def _cluster_mash(singles: list, seqs: dict, threads: int) -> list[list]:
     """Cluster sequences using mash at MASH_DIST_THRESH."""
