@@ -34,6 +34,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   reports PhageRBPdetect status.
 
 ### Changed
+- **Quieter console in modules 04/06/07 on many-candidate samples
+  (`modules/coverage.py`, `modules/quality.py`, `modules/annotate.py`).** Viromes
+  produce thousands of contigs and dozens of candidates, which flooded the
+  console: Module 04 printed one line per ultra-high-coverage contig, Module 06
+  two lines per candidate (depth/CV + "uniform coverage OK"), and Module 07 ~8
+  tool-status lines per candidate ([Pharokka] mode/OK/CDS, circular map, PNG, CDS
+  report). These per-item lines now go through `log_detail` (shown only at
+  VERBOSE / `-v`) — at NORMAL the summary panels and WARN lines still appear, and
+  Module 07 shows just its live per-candidate progress bar plus one summary line.
+  The summary counts, warnings and all TSV/report outputs are unchanged. A
+  single-candidate run keeps its full per-step lines.
 - **Removed the unused legacy therapeutic exclusion toggles
   (`utils/config.py`, `config/default_config.yaml`).** `temperate_fails`,
   `amr_fails` and `virulence_fails` were read into `TherapeuticConfig` but never
