@@ -169,7 +169,6 @@ def run(
     _save_tsv({**stats, "sample": sample_id}, rpt_dir / "viral_id_summary.tsv")
     _print_completion_panel(sample_id, virus_fna, metadata_tsv,
                             rpt_dir, stats, active_warnings)
-    log_step(f"Module 05 completed ✓  [{sample_id}]")
     return virus_fna, metadata_tsv
 
 # ── geNomad runner ────────────────────────────────────────────────────────────

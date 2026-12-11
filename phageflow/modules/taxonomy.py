@@ -115,8 +115,6 @@ def run(
     log_completion(candidate_id, compact_summary,
                    lambda: _print_panel(candidate_id, rpt_dir, row, active_warnings))
 
-    if not is_compact():
-        log_step(f"Module 10 completed ✓  [{candidate_id}]")
     return summary_tsv
 
 

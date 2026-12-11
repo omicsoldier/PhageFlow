@@ -257,7 +257,6 @@ def run(
     _check_warnings(stats, mode, active_warnings)
     _print_completion_panel(sample_id, r1_out, r2_out, singleton_out,
                             rpt_dir, stats, mode, active_warnings)
-    log_step(f"Module 02 completed ✓  [{sample_id}]")
     return r1_out, r2_out, singleton_out
 
 # ── samtools version check ────────────────────────────────────────────────────

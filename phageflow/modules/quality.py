@@ -279,7 +279,6 @@ def run(
     _print_completion_panel(
         sample_id, ann_phages, drafts_dir, rpt_dir, stats, active_warnings,
     )
-    log_step(f"Module 06 completed ✓  [{sample_id}]")
     return ann_phages, drafts_dir
 
 # ── CheckV ────────────────────────────────────────────────────────────────────

@@ -286,7 +286,6 @@ def run(
         )
         progress.advance(task)
 
-    log_step(f"Module 03 completed ✓  [{sample_id}]")
     return contigs_out
 
 # ── SPAdes ────────────────────────────────────────────────────────────────────
