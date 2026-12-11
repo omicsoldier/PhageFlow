@@ -166,7 +166,7 @@ def run(
     log_ok(f"  {len(cand_ids)} candidates → {n_species} distinct (species-level) "
            f"group(s); {n_redundant} redundant")
     _print_panel(sample_id, rpt_dir, cand_ids, n_species, n_redundant,
-                 sp_clusters, species_t)
+                 sp_clusters, species_t, sim)
     if frag_groups:
         _print_fragments_panel(sample_id, frag_tsv, frag_groups)
     return clusters_tsv
@@ -692,8 +692,12 @@ def _update_summary(path: Path, sample_id, n_cand, n_species, n_redundant) -> No
     }, key_fields=("sample_id",))
 
 
+def _pair_sim(sim: dict, a: str, b: str) -> float:
+    return float(sim.get(frozenset({a, b}), 0.0))
+
+
 def _print_panel(sample_id, rpt_dir, cands, n_species, n_redundant,
-                 sp_clusters, species_t) -> None:
+                 sp_clusters, species_t, sim) -> None:
     members: dict[int, list[str]] = {}
     for c in cands:
         members.setdefault(sp_clusters[c], []).append(c)
@@ -707,8 +711,30 @@ def _print_panel(sample_id, rpt_dir, cands, n_species, n_redundant,
         "",
         "[bold]Species-level groups[/bold] (cocktail should use one per group)",
     ]
+    # Quantify "same vs different": annotate each redundant group with the
+    # intergenomic similarity among its members (the evidence that they are the
+    # SAME genome), reading the values already computed into `sim`.
     for cl in sorted(members):
-        lines.append(f"  [cyan]group {cl}:[/cyan] {', '.join(sorted(members[cl]))}")
+        mem = sorted(members[cl])
+        tag = ""
+        if len(mem) > 1:
+            ps = [_pair_sim(sim, a, b)
+                  for i, a in enumerate(mem) for b in mem[i + 1:]]
+            if ps:
+                lo, hi = min(ps), max(ps)
+                rng = f"{lo:.1f}%" if (hi - lo) < 0.05 else f"{lo:.1f}–{hi:.1f}%"
+                tag = f"  [green]≡ same genome ({rng} ≥{species_t:.0f}%)[/green]"
+        lines.append(f"  [cyan]group {cl}:[/cyan] {', '.join(mem)}{tag}")
+    # How distinct are the groups? One line with the strongest cross-group
+    # similarity shows the separation is real (the "DIFFERENT phage" evidence).
+    if n_species > 1:
+        cross = [_pair_sim(sim, a, b)
+                 for i, a in enumerate(cands) for b in cands[i + 1:]
+                 if sp_clusters[a] != sp_clusters[b]]
+        if cross:
+            lines.append(
+                f"  [dim]max similarity between distinct groups: "
+                f"{max(cross):.1f}% (<{species_t:.0f}% → different phages)[/dim]")
     lines += [
         "",
         "[dim]Intergenomic similarity (VIRIDIC-style, Moraru 2020) between this "
