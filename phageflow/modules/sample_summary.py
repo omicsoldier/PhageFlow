@@ -94,15 +94,14 @@ def _fragment_note(rows, recon, n_candidates) -> list[str]:
     if clusters and len(clusters) < n_candidates:
         notes.append(
             f"{n_candidates} candidatos agrupan en {len(clusters)} genoma(s) por "
-            f"redundancia (Módulo 13); el resto son duplicados/variantes.")
+            f"redundancia (Módulo 13).")
 
     # (2) Rescue reconciliation: groups that link >1 contig = linked fragments.
     multi = [g for g in recon if g > 1]
     if multi:
         notes.append(
             f"el rescate enlazó fragmentos en {len(multi)} grupo(s) de "
-            f"reconciliación (hasta {max(multi)} contigs) → posibles partes de "
-            f"un mismo genoma.")
+            f"reconciliación (hasta {max(multi)} contigs).")
 
     # (3) Fallback: several incomplete candidates and no clustering evidence.
     if not notes:

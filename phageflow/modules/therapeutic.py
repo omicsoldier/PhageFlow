@@ -277,8 +277,7 @@ def _print_panel(candidate_id: str, rpt_dir: Path, row: dict) -> None:
         "",
         f"  [dim]{row['features']}[/dim]",
         "",
-        "[dim]Bioinformatic synthesis of genome recovery and content; "
-        "lifestyle and host range need experimental confirmation.[/dim]",
+        "[dim]Lifestyle and host range require experimental confirmation.[/dim]",
         "",
         "[bold]Output[/bold]",
         f"  Summary : {rpt_dir / (candidate_id + '_therapeutic_summary.tsv')}",
