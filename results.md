@@ -257,11 +257,11 @@ host-removal** sobre la misma muestra para compararlos directamente.
   completitud combinada 69.7% @ ~10×):
   - `uisek03_001` — novel/unclassified, **193.2 kb**, clase **completo** (100%);
     **temperado** (PhaStyle 0.77, integrasa YES); 79/289 CDS; 4 defensa, 1
-    anti-defensa, **4 RBP + 1 depolimerasa** (único con depol).
+    anti-defensa, **6 RBP + 1 depolimerasa** (único con depol).
   - `uisek03_002` — novel/unclassified, 66.2 kb, clase **completo** (100%);
-    temperado (0.74, integrasa YES); 31/88 CDS; 2 defensa, 3 anti-defensa.
+    temperado (0.74, integrasa YES); 31/88 CDS; 2 defensa, 3 anti-defensa, 1 RBP.
   - `uisek03_003` — novel/unclassified, 44.7 kb, clase **high-quality** (100%);
-    temperado (0.83, integrasa YES); 32/95 CDS; 2 defensa, 1 anti-defensa, 1 RBP.
+    temperado (0.83, integrasa YES); 32/95 CDS; 2 defensa, 1 anti-defensa, 2 RBP.
   - `uisek03_005` — novel/unclassified, 23.2 kb, clase **parcial** (37%);
     temperado (0.75, integrasa NO); 18/34 CDS; 2 defensa; **6 RBP**.
   - **Genoma *Herelleviridae* fragmentado** (`uisek03_004` + `uisek03_006`): 004
@@ -269,6 +269,11 @@ host-removal** sobre la misma muestra para compararlos directamente.
     006 = 23.8 kb (17%), lítico (0.99), 6/43 CDS. Combinados ≈ 139 kb (69.7%).
 - **Código genético 15 (CrAss-like)** detectado y propagado a Pharokka.
 - **0 AMR / 0 virulencia** en los 6 candidatos.
+- **RBP con PhageRBPdetect (Módulo 12)**: con los perfiles HMM activados, la
+  detección de RBP subió en 3/6 candidatos respecto a solo-Pharokka — 001 4→**6**,
+  002 0→**1**, 003 1→**2** (004/005/006 sin cambio). Los HMM recuperaron RBPs que
+  los PHROG habían dejado como hipotéticos; evidencia ortogonal, sin dependencias
+  nuevas (reutiliza hmmsearch del Módulo 11).
 - **Taxonomía**: todos novel_genus; 004 y 006 a familia *Herelleviridae* por
   geNomad (taxmyPHAGE no resolvió).
 - **Rescate**: 517 moléculas de 981 contigs (6 completas, 4 circulares); 25 DTR,
