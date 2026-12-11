@@ -6,6 +6,12 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **MEGAHIT no longer aborts on 300 bp reads (`modules/assembly.py`).** For PE300
+  input the k-mer selector extended the MEGAHIT `--k-list` up to 281, but
+  MEGAHIT's hard maximum is k=255, so MEGAHIT exited with status 1 on every PE300
+  dataset and the assembly silently fell back to SPAdes-only. `_kmers_for_read_length`
+  now caps emitted MEGAHIT k-mers at 255 (effective max 241, the proven PE250
+  value), restoring the two-assembler union on 300 bp data. Added `test_assembly_kmers.py`.
 - **Small identical genomes no longer slip through Module 06 dereplication
   (`modules/quality.py`).** With Pyskani present, `_dereplicate` ran skani over
   all candidates; skani under-samples markers on very short genomes, so an

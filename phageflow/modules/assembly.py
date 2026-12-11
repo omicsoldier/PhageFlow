@@ -139,8 +139,13 @@ def _kmers_for_read_length(read_length: int, config_kmers: str) -> tuple[str, st
 
     PE150: k_max=127 (SPAdes limit; <150 bp)
     PE250: k_max=127 (SPAdes); k_max=241 (MEGAHIT, <250 bp, odd)
-    PE300: k_max=127 (SPAdes); k_max=281 (MEGAHIT, <300 bp, odd)
+    PE300: k_max=127 (SPAdes); k_max=241 (MEGAHIT, ≤255 hard cap, odd)
     """
+    # MEGAHIT's hard maximum is k=255; emitting any k above it makes MEGAHIT
+    # abort the whole run (exit 1), which silently drops it to SPAdes-only on
+    # every PE300 dataset. Never let a k-mer exceed this cap.
+    MEGAHIT_K_MAX = 255
+
     # SPAdes: always capped at 127 (hard limit in SPAdes v4.x)
     base = [int(k) for k in config_kmers.split(",") if k.strip().isdigit()]
     spades_kmers = ",".join(str(k) for k in base if k <= 127)
@@ -153,8 +158,12 @@ def _kmers_for_read_length(read_length: int, config_kmers: str) -> tuple[str, st
     else:                     # PE150
         megahit_extra = []
 
-    megahit_all = sorted(set(base) | set(k for k in megahit_extra if k < read_length))
-    megahit_kmers = ",".join(str(k) for k in megahit_all if k % 2 == 1)
+    megahit_all = sorted(
+        set(base) | set(k for k in megahit_extra if k < read_length)
+    )
+    megahit_kmers = ",".join(
+        str(k) for k in megahit_all if k % 2 == 1 and k <= MEGAHIT_K_MAX
+    )
 
     return spades_kmers, megahit_kmers
 
