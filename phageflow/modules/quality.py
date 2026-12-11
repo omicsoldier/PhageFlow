@@ -109,7 +109,7 @@ from rich.progress import (
 from phageflow.modules.ani import compute_ani_af, pyskani_available
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
-    log_step, log_info, log_ok, log_warn, log_error, console,
+    log_step, log_info, log_detail, log_ok, log_warn, log_error, console,
 )
 from phageflow.utils.tools import require_tools, run_silent, run_pipeline, q, mkdirs
 
@@ -1601,7 +1601,7 @@ def _read_recruitment_coverage(
             "breadth":    f"{breadth:.4f}",
             "cv":         f"{cv:.3f}",
         }
-        log_info(
+        log_detail(
             f"  [coverage] {cand_id}: "
             f"depth={mean_d:.0f}x  breadth={breadth * 100:.1f}%  CV={cv:.2f}"
         )
@@ -1620,7 +1620,10 @@ def _read_recruitment_coverage(
             log_warn(f"  [coverage] {msg}")
             active_warnings.append(msg)
         else:
-            log_ok(f"  [coverage] {cand_id}: uniform coverage — genome integrity OK")
+            # Per-candidate "all OK" line is detail-only (VERBOSE): on a virome
+            # with dozens of candidates it is pure noise; only the WARN branches
+            # above (breadth/CV) surface at NORMAL.
+            log_detail(f"  [coverage] {cand_id}: uniform coverage — genome integrity OK")
 
     return results
 

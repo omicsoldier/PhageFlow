@@ -96,6 +96,20 @@ _PHROG_COLORS: dict[str, str] = {
     "unknown function":                                "#D3D3D3",
 }
 
+# ── Compact-aware per-candidate status lines ──────────────────────────────────
+# In compact mode (several candidates) the per-candidate tool-status lines
+# ([Pharokka] OK, circular map, PNG, CDS report, …) are demoted to detail-only
+# (VERBOSE): each candidate then shows just its live progress bar and one summary
+# line via log_completion. A single-candidate run keeps the full lines at NORMAL.
+
+def _ok(msg: str) -> None:
+    (log_detail if is_compact() else log_ok)(msg)
+
+
+def _info(msg: str) -> None:
+    (log_detail if is_compact() else log_info)(msg)
+
+
 # ── Public entry point ────────────────────────────────────────────────────────
 
 def run(
@@ -179,7 +193,7 @@ def run(
                       n_ctg, log_dir, force)
         tier1 = _parse_pharokka_per_cds(pharokka_dir, candidate_id)
         if tier1:
-            log_ok(
+            _ok(
                 f"  [Pharokka] {tier1['total_cds']} CDS | "
                 f"annotated={tier1['annotated']} ({tier1['pct_annotated']}) | "
                 f"hypothetical={tier1['hypothetical']} | "
@@ -279,7 +293,7 @@ def _count_noncds_features_gbk(gbk_path: Path) -> tuple[int, int, int]:
 def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
                   n_ctg, log_dir, force):
     if gbk_out.exists() and gbk_out.stat().st_size > 0 and not force:
-        log_info("  [Pharokka] already exists — skipping  (--force to re-run)")
+        _info("  [Pharokka] already exists — skipping  (--force to re-run)")
         return
 
     pharokka_db = cfg.databases.pharokka
@@ -313,13 +327,13 @@ def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
         # --meta: prodigal-gv gene caller; --meta_hmm for PyHMMER in meta mode
         # --dnaapler is NOT added: it only works with --single (single contig)
         # and would fail or be silently ignored in meta mode
-        log_info(
+        _info(
             f"  [Pharokka] mode=meta ({n_ctg} contigs) | "
             f"gene caller=prodigal-gv | MMseqs2 + PyHMMER (--meta_hmm)"
         )
         try:
             run_silent(base_cmd + ["-m", "--meta_hmm"], log_file=log_file)
-            log_ok("  [Pharokka] OK")
+            _ok("  [Pharokka] OK")
         except Exception as e:
             log_warn(f"  [Pharokka] warning: {e}")
         return
@@ -332,17 +346,17 @@ def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
     # exit does not raise or print an alarming WARN — the detail is in the log)
     # and quietly fall back to a plain run when it is not applicable. This is a
     # routine, fully-handled condition for fragments, hence INFO not WARN.
-    log_info("  [Pharokka] mode=single | gene caller=PHANOTATE | MMseqs2 + PyHMMER")
+    _info("  [Pharokka] mode=single | gene caller=PHANOTATE | MMseqs2 + PyHMMER")
     probe = run_silent(base_cmd + ["--dnaapler"], log_file=log_file, check=False)
     if getattr(probe, "returncode", 0) == 0:
-        log_ok("  [Pharokka] OK")
+        _ok("  [Pharokka] OK")
         return
 
-    log_info("  [Pharokka] reorientation (--dnaapler) not applicable "
-             "(no terminase anchor — likely a fragment); annotating without it")
+    _info("  [Pharokka] reorientation (--dnaapler) not applicable "
+          "(no terminase anchor — likely a fragment); annotating without it")
     result = run_silent(base_cmd, log_file=log_file, check=False)
     if getattr(result, "returncode", 0) == 0:
-        log_ok("  [Pharokka] OK (reorientation skipped)")
+        _ok("  [Pharokka] OK (reorientation skipped)")
     else:
         log_warn(f"  [Pharokka] non-zero exit "
                  f"({getattr(result, 'returncode', '?')}) — see {log_file}")
@@ -376,7 +390,7 @@ def _run_plots(
     """
     existing = list(plots_dir.glob("*.png")) + list(plots_dir.glob("*.svg"))
     if existing and not force:
-        log_info(f"  [plot] already exists ({len(existing)} file(s)) — skipping")
+        _info(f"  [plot] already exists ({len(existing)} file(s)) — skipping")
         return
 
     if not gbk.exists():
@@ -406,7 +420,7 @@ def _run_pharokka_plot_single(
 
     Reference: Bouras et al. 2023, Bioinformatics 39:btac776 (pyCirclize).
     """
-    log_info(
+    _info(
         f"  [pharokka plot] single-contig circular map | "
         f"prefix: {candidate_id}"
     )
@@ -434,7 +448,7 @@ def _run_pharokka_plot_single(
         if src.exists():
             dest = plots_dir / f"{candidate_id}.png"
             shutil.move(str(src), str(dest))
-            log_ok(f"  [pharokka plot] 1 PNG → {plots_dir}")
+            _ok(f"  [pharokka plot] 1 PNG → {plots_dir}")
         else:
             log_warn("  [pharokka plot] no PNG produced — see plot log")
     except Exception as e:
@@ -457,7 +471,7 @@ def _run_pygenomeviz_multi(
 
     Reference: Shimoyama 2022, bioRxiv 2022.11.24.517870
     """
-    log_info(
+    _info(
         f"  [pyGenomeViz] multi-contig linear map | {n_ctg} tracks | "
         f"input: {gbk.name}"
     )
@@ -525,7 +539,7 @@ def _run_pygenomeviz_multi(
         fig.savefig(str(out_png), dpi=int(_PLOT_DPI), bbox_inches="tight")
         fig.savefig(str(out_svg),                     bbox_inches="tight")
         plt.close(fig)
-        log_ok(f"  [pyGenomeViz] 2 file(s) → {plots_dir}  (PNG + SVG)")
+        _ok(f"  [pyGenomeViz] 2 file(s) → {plots_dir}  (PNG + SVG)")
 
     except Exception as e:
         log_warn(f"  [pyGenomeViz] warning: {e}")
@@ -629,7 +643,7 @@ def _save_delta_report(
         writer.writeheader()
         writer.writerows(rows)
 
-    log_ok(f"  [CDS report] → {path.name}")
+    _ok(f"  [CDS report] → {path.name}")
 
 # ── Rich display helpers ──────────────────────────────────────────────────────
 

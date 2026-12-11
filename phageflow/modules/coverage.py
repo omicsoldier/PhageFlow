@@ -75,7 +75,7 @@ from rich.progress import (
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
-    log_step, log_info, log_ok, log_warn, console,
+    log_step, log_info, log_detail, log_ok, log_warn, console,
 )
 from phageflow.utils.tools import check_tool, require_tools, run_silent, mkdirs
 
@@ -429,7 +429,10 @@ def _evaluate_coverage(
 
         if mean > _MAX_COV_WARN:
             n_high_cov += 1
-            log_info(
+            # Per-contig line is detail-only (VERBOSE): the summary WARN below
+            # already reports the count; one line per high-cov contig saturates
+            # the console on viromes with thousands of contigs.
+            log_detail(
                 f"  [cov] {m['contig']}: {mean:.0f}x — ultra-high coverage. "
                 "Possible concatemer or sequencing artifact."
             )
