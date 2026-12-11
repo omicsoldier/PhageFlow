@@ -315,15 +315,22 @@ host-removal** sobre la misma muestra para compararlos directamente.
   (taxmyPHAGE no resolvió). Familia dominante en viral-ID: *Straboviridae*.
 - **Rescate**: 747 moléculas de 1,025 contigs (5 completas, 3 circulares); 17
   DTR, 3 ITR, 7 graph-circular; 68 grupos de reconciliación.
-- **Dereplicación — nota metodológica (limitación detectada):** el Módulo 06
-  colapsó 1 par redundante por ANI (5 → 4), **pero el par de Inovirus idénticos
-  002/003 (6.5 kb, ANI 100%) NO lo fusionó ahí** — solo lo detectó el Módulo 13
-  (blastn). Causa raíz: con pyskani disponible, el Módulo 06 enruta **todos** los
-  genomas por skani, y skani submuestrea marcadores en genomas pequeños (<~10–20
-  kb), de modo que para el Inovirus no reporta fracción alineada suficiente y el
-  par no se agrupa. El camino para genomas pequeños (minimap2/blastn, que sí
-  maneja esto) queda puenteado cuando skani corre. Pendiente de corrección (ver
-  Bitácora).
+- **Dereplicación — nota metodológica (limitación detectada y corregida):** en la
+  corrida original el Módulo 06 colapsó 1 par redundante por ANI (5 → 4), **pero
+  el par de Inovirus idénticos 002/003 (6.5 kb, ANI 100%) NO lo fusionó ahí** —
+  solo lo detectó el Módulo 13 (blastn). Causa raíz: con pyskani disponible, el
+  Módulo 06 enruta **todos** los genomas por skani, y skani submuestrea marcadores
+  en genomas pequeños (<~10–20 kb), de modo que para el Inovirus no reporta
+  fracción alineada suficiente y el par no se agrupa. El camino para genomas
+  pequeños (minimap2/blastn, que sí maneja esto) quedaba puenteado cuando skani
+  corría. **Corregido (PR #77, ver Bitácora):** tras skani se añade una pasada
+  minimap2 sobre los genomas `< _SMALL_GENOME_THRESH` (20 kb) y se unen los
+  clusters de forma monótona. **Validado en re-run** (`--from-module quality
+  --force`): el Módulo 06 ahora reporta `+ small-genome minimap2 pass (2 genome(s)
+  <20 kb)` y colapsa **5 → 3** (el Módulo 13 queda con **0 redundantes**). En el
+  re-run los candidatos se renumeran a 3 (001 = 41 kb, 002 = Inovirus 6.5 kb
+  representante, 003 = 67.7 kb); los números 001/002≡003/004 de arriba son de la
+  corrida original.
 - **Observación de ensamblaje**: grande y fragmentado (1,025 contigs, 7.9 Mb;
   mediana 2.5×, 788 contigs <5×) → mezcla de varios fagos a baja cobertura,
   coherente con 3 genomas completos recuperados sobre un fondo ruidoso.
@@ -407,14 +414,21 @@ genoma completo del fragmentado:
 - **PhageRBPdetect activado (PR #74).** `download-databases --phagerbpdetect`
   instala los perfiles HMM (reutiliza hmmsearch, sin env nuevo). Validado en
   uisek03: +RBP en 3/6 candidatos (001 4→6, 002 0→1, 003 1→2).
-- **Dereplicación de genomas pequeños por ANI — limitación abierta (uisek04).**
-  El Módulo 06 no fusionó el par de Inovirus idénticos uisek04_002/003 (6.5 kb,
+- **Dereplicación de genomas pequeños por ANI (uisek04) — resuelto (PR #77).**
+  El Módulo 06 no fusionaba el par de Inovirus idénticos uisek04_002/003 (6.5 kb,
   ANI 100% según el Módulo 13). Causa: con pyskani presente, `_dereplicate`
-  enruta **todos** los genomas por skani y omite el camino de genomas pequeños
+  enrutaba **todos** los genomas por skani y omitía el camino de genomas pequeños
   (minimap2/blastn); skani submuestrea marcadores a <~10–20 kb, así que su
-  fracción alineada para el Inovirus cae bajo el umbral (85%) y el par no agrupa.
-  El Módulo 13 (blastn) sí los reconoció, así que el resultado final es correcto,
-  pero idealmente el colapso debería ocurrir en el Módulo 06. **Corrección
-  propuesta**: enrutar siempre los genomas `< _SMALL_GENOME_THRESH` por
-  minimap2/blastn-circular aunque skani esté disponible (skani solo para los
-  grandes), combinando ambos clusters. Pendiente de confirmación + implementación.
+  fracción alineada para el Inovirus caía bajo el umbral (85%) y el par no
+  agrupaba. El Módulo 13 (blastn) sí los reconocía, así que el resultado final era
+  correcto, pero el colapso debía ocurrir en el Módulo 06. **Corrección aplicada**:
+  tras skani, una pasada minimap2 sobre los genomas `< _SMALL_GENOME_THRESH`
+  (20 kb) y unión monótona de clusters con el helper `_merge_clusterings` (solo
+  junta, nunca separa → no regresa uisek02, cuyo par ya lo colapsa skani).
+  Degradación limpia si falta minimap2 (queda el resultado de skani). 400 tests
+  (4 nuevos). **Validado en victus** (uisek04 `--from-module quality --force`):
+  el Módulo 06 muestra `+ small-genome minimap2 pass` y colapsa **5 → 3**; el
+  Módulo 13 reporta **0 redundantes** y el pipeline termina OK. El warning de
+  Caudoviricetes sobre 2 candidatos grandes no solapantes (001 + 003) es un caso
+  distinto —fragmentos no solapantes del mismo contig-set, grupos species-level
+  separados (similitud 0.2%)— que el pipeline correctamente no fuerza a colapsar.
