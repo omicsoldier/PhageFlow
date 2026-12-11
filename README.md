@@ -35,7 +35,7 @@
 | 11 | Counter-defense arsenal | `counterdefense` | dbAPIS · HMMER |
 | 12 | RBP & depolymerases | `rbp` | Pharokka signatures (+ optional HMMs) |
 | 13 | Comparative genomics | `compare` | blastn (VIRIDIC-style, no new tools) |
-| 14 | Therapeutic scorecard | `therapeutic` | synthesis (final, no new tools) |
+| 14 | Genome synthesis | `therapeutic` | recovery class + feature report (final, no new tools) |
 | ⬇ | Final output bundle | `bundle` | one curated folder per phage (no new tools) |
 
 > Run end-to-end with `phageflow run`, or invoke any step on its own. Each step is
@@ -133,9 +133,9 @@ full methodology and parameters behind each.
     │
     ▼  ── COMPARATIVE & DECISION ───────────────────────────────────────
     │    13   compare       inter-candidate similarity blastn → redundancy clusters
-    │    14   therapeutic   suitability verdict        synthesis → PASS/REVIEW/FAIL
+    │    14   therapeutic   genome synthesis           synthesis → recovery class
     ▼
-  OUTPUT ·· annotated, biosafety-screened phage genomes + therapeutic scorecard
+  OUTPUT ·· annotated, biosafety-screened phage genomes + genome-recovery synthesis
            + cocktail-ready redundancy clustering
 ```
 
@@ -738,12 +738,11 @@ that extrude progeny continuously **without lysing the host** — neither lytic 
 lysogenic. PhaStyle and taxmyPHAGE do not classify ssDNA, so this is detected
 from the geNomad family (Module 05, carried in `rename_map.tsv`): a candidate
 whose geNomad family is **Inoviridae** is called **`chronic`** regardless of the
-PhaStyle score, and the family is recorded in a `genomad_family` column. A chronic
-phage cannot clear an infection, so Module 14 treats it as a hard exclusion for
-lytic therapy.
+PhaStyle score, and the family is recorded in a `genomad_family` column. Module 14
+reports the chronic call as a genome feature (not a pass/fail criterion).
 
 > These are **predictions** — confirm lysogeny experimentally (e.g. induction
-> assays) before therapeutic use.
+> assays) before any downstream use.
 
 PhaStyle runs in the main phageflow environment (no separate env). Setup:
 
@@ -827,7 +826,7 @@ immunity.
   archive, `azureycy/dbAPIS`). Never fails the pipeline.
 - Per-candidate `counterdefense_summary.tsv` + run-level
   `counterdefense_aggregate.tsv` (families, systems targeted). The arsenal size
-  is surfaced as a positive note in the therapeutic scorecard (Module 14).
+  is surfaced as a genome feature in the Module 14 synthesis.
 
 > A larger arsenal suggests a broader host range; confirm infectivity
 > experimentally (host-range assays).
@@ -858,7 +857,7 @@ the surface** — the two most therapy-relevant structural traits:
   absent.
 - Per-candidate `rbp_summary.tsv` + run-level `rbp_aggregate.tsv` (RBP /
   depolymerase counts, `has_depolymerase`, loci). The depolymerase flag is
-  surfaced as a positive note in the therapeutic scorecard (Module 14).
+  surfaced as a genome feature in the Module 14 synthesis.
 
 > Predictions from annotation; confirm depolymerase activity and host range with
 > capsule-degradation and host-range assays.
@@ -907,40 +906,40 @@ naive hybrid assemblies); Adler et al. 2022, *Environ Microbiol* 24:2136
 > and reconciles assembly fragments of one genome. For publication-grade ICTV
 > placement against reference phages, use Module 10 (taxmyPHAGE).
 
-### Module 14: Therapeutic Suitability Scorecard
+### Module 14: Genome Synthesis
 
 **Command**: `phageflow therapeutic` | **Tools**: none (synthesis of upstream results)
 
-The characterisation modules each answer one question; deciding whether a
-candidate is a plausible **phage-therapy** isolate means cross-referencing all of
-them. This **final** module does that automatically, turning the lifestyle,
-resistance, quality, taxonomy and comparative-genomics outputs into one
-**PASS / REVIEW / FAIL** verdict per candidate with an explicit reason for every
-flag — decision support, not a clinical decision.
+The characterisation modules each answer one question; this **final** module
+consolidates them into a single, auditable per-candidate synthesis of **what was
+recovered and how it is characterised**. It adds no new tools or databases — it
+reads the run-level aggregate tables and the candidate FASTA header, so it is
+instant and always available.
 
-It encodes the standard genome-based exclusion criteria for therapeutic phages:
+Its headline is a **genome-recovery class** — a bioinformatic statement about the
+assembly, not a therapeutic or clinical judgement:
 
-| Gate | Source | FAIL when |
-|------|--------|-----------|
-| Strictly lytic | `lifestyle` | temperate / integrase present (`temperate_fails`) |
-| No AMR genes | `resistance` | any CARD hit (`amr_fails`) |
-| No virulence factors | `resistance` | any VFDB hit (`virulence_fails`) |
-| Genome complete | `quality` (CheckV) | completeness < `min_completeness` → REVIEW |
-| Taxonomically placeable | `taxonomy` | unclassified → REVIEW (possible novel phage) |
+| Class | Meaning |
+|-------|---------|
+| `complete` | completeness ≥ threshold **and** a closed topology (circular / DTR / ITR, or CheckV "Complete") — essentially a whole genome |
+| `draft` | completeness ≥ threshold but not closed (linear / unknown ends) |
+| `partial` | completeness below the threshold — a genome fragment |
+| `unknown` | completeness could not be estimated |
 
-Toxin-antitoxin, anti-CRISPR and defense-system counts are surfaced as
-cautions/notes rather than hard gates. A verdict is **FAIL** on any hard
-exclusion, **REVIEW** if only cautions apply, and **PASS** when strictly lytic,
-free of AMR/virulence, and a complete, placeable genome.
+Everything else — lifestyle (lytic / temperate / chronic), AMR / virulence /
+toxin-antitoxin / defense-gene counts, anti-defense arsenal, depolymerases and
+taxonomy — is reported **descriptively** as genome features, never as pass/fail
+criteria.
 
 - Adds **no new dependency** — reads the run-level aggregates and the candidate
   FASTA header, so it is instant and runs **last**, after comparative genomics.
-- Thresholds and which criteria are disqualifying are set under `therapeutic:`.
+- The completeness cutoff for the complete/draft vs partial split is set under
+  `therapeutic:` (`min_completeness`).
 - Per-candidate `therapeutic_summary.tsv` + run-level `therapeutic_aggregate.tsv`
-  (verdict, per-gate status, counts, reasons).
+  (recovery class, genome features, counts).
 
-> **Not a clinical decision.** Lysogeny and host range must still be confirmed
-> experimentally before any therapeutic use.
+> **Bioinformatic summary, not a clinical decision.** Lifestyle and host range
+> must still be confirmed experimentally before any downstream use.
 
 ---
 
@@ -1047,15 +1046,15 @@ free of AMR/virulence, and a complete, placeable genome.
 
 ---
 
-### Therapeutic scorecard (`therapeutic:`)
+### Genome synthesis (`therapeutic:`)
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `enabled` | true | Emit the per-candidate PASS/REVIEW/FAIL verdict |
-| `min_completeness` | 90.0 | CheckV completeness (%) required for a PASS |
-| `temperate_fails` | true | Temperate / lysogenic genome → FAIL |
-| `amr_fails` | true | Any antimicrobial-resistance gene → FAIL |
-| `virulence_fails` | true | Any virulence factor → FAIL |
+| `enabled` | true | Emit the per-candidate genome-recovery class + feature report |
+| `min_completeness` | 90.0 | CheckV completeness (%) for the complete/draft vs partial split |
+| `temperate_fails` | true | Legacy toggle — kept for back-compat only; no longer gates (lifestyle is reported as a feature) |
+| `amr_fails` | true | Legacy toggle — kept for back-compat only; no longer gates (AMR is reported as a feature) |
+| `virulence_fails` | true | Legacy toggle — kept for back-compat only; no longer gates (virulence is reported as a feature) |
 
 ---
 
@@ -1123,7 +1122,7 @@ is accepted and normalised to the parent — the tree is never double-nested.
 │   ├── provenance.tsv                      ← tool + database versions (reproducibility)
 │   ├── candidates_manifest.tsv            ← run-level: stable ID + genome_sha1 →
 │   │                                         geNomad family + taxmyPHAGE genus/species
-│   │                                         + lifestyle + therapeutic verdict +
+│   │                                         + lifestyle + genome-recovery class +
 │   │                                         species_cluster/representative + display_name
 │   │                                         (tracked provisional→final name)
 │   ├── logs/{sample}/                      ← all pipeline logs, consolidated here
@@ -1164,12 +1163,12 @@ is accepted and normalised to the parent — the tree is never double-nested.
 │   │       ├── compare_clusters.tsv           ← species/genus cluster + representative
 │   │       └── compare_fragments.tsv          ← fragmented-genome reconciliation groups
 │   └── 14_therapeutic/
-│       ├── therapeutic_aggregate.tsv       ← PASS/REVIEW/FAIL verdict, all candidates
+│       ├── therapeutic_aggregate.tsv       ← genome-recovery class + features, all candidates
 │       └── {sample}/{candidate_id}/{candidate_id}_therapeutic_summary.tsv
 └── final/                                   ← curated hand-off view (phageflow bundle)
     └── {sample}/
         └── {display_name}__{candidate_id}/   ← one folder per phage, named by manifest
-            ├── REPORT.md                    ← one-page summary (verdict, taxonomy, lifestyle…)
+            ├── REPORT.md                    ← one-page summary (recovery class, taxonomy, lifestyle…)
             ├── candidate.json               ← the manifest row + list of bundled files
             ├── sequence/{candidate_id}.fasta
             ├── annotation/                  ← GBK · GFF · proteins.faa · per-CDS predictions
@@ -1195,7 +1194,7 @@ is accepted and normalised to the parent — the tree is never double-nested.
 | `reports/10_taxonomy/taxonomy_aggregate.tsv` | ICTV genus/species per candidate |
 | `reports/11_counterdefense/counterdefense_aggregate.tsv` | Anti-defense arsenal + host systems targeted |
 | `reports/12_rbp/rbp_aggregate.tsv` | RBP + depolymerase counts, `has_depolymerase` |
-| `reports/14_therapeutic/therapeutic_aggregate.tsv` | **Therapeutic verdict (PASS/REVIEW/FAIL) + reasons** |
+| `reports/14_therapeutic/therapeutic_aggregate.tsv` | **Genome-recovery class (complete/draft/partial) + features** |
 | `reports/13_compare/{sample}/compare_clusters.tsv` | Redundancy clusters + cocktail representatives |
 | `reports/provenance.tsv` | Tool + database versions for the run |
 
@@ -1220,7 +1219,7 @@ Commands:
   taxonomy      ICTV genus/species classification (taxmyPHAGE)
   counterdefense  Anti-defense arsenal prediction (dbAPIS + HMMER)
   rbp           Receptor-binding proteins & depolymerases
-  therapeutic   Therapeutic suitability scorecard (PASS/REVIEW/FAIL)
+  therapeutic   Genome synthesis — recovery class + feature report
   compare       Inter-candidate comparative genomics (cocktail design)
   run           Execute full pipeline for one or more samples
   bundle        Collect each candidate's final outputs into final/ (one folder/phage)
@@ -1297,12 +1296,13 @@ are **auto-skipped with a warning** when absent, never aborting the pipeline.
 | 11 Counter-defense | — | hmmsearch + dbAPIS |
 | 12 RBP/depolymerase | — (parses Module 07) | hmmsearch + PhageRBPdetect HMMs |
 | 13 Compare | — | blastn (needs ≥2 candidates) |
-| 14 Therapeutic | — (pure synthesis) | — |
+| 14 Genome synthesis | — (pure synthesis) | — |
 
 ### Known limitations
 
-- **Therapeutic scorecard is decision support only** — lysogeny and host range
-  must be confirmed experimentally before any therapeutic use.
+- **Module 14 is a bioinformatic summary, not decision support** — it reports a
+  genome-recovery class and genome features; lysogeny and host range must be
+  confirmed experimentally before any downstream use.
 - **geNomad is the sole viral identifier.** VirSorter2 was removed (it needs a
   dedicated conda environment and only re-confirms identification without
   improving genome recovery). `viral_confidence` is now derived from the geNomad
@@ -1471,7 +1471,7 @@ Planned, not yet implemented — each awaits explicit go-ahead:
   every `phageflow run` (writing `reports/rescue_signals/<sample>/`), with a
   `--no-rescue` escape hatch; `rescue-signals` remains as a standalone entry
   point. *Next:* surface `calibrated_confidence` directly in the Module 14
-  therapeutic scorecard.
+  genome synthesis.
 - [x] **Rescue signals v0** — native, orthogonal DTR/ITR + GC-skew +
   assembly-graph circularity + coverage-CV measurement (`rescue-signals`).
 - [x] **Read-level packaging signal** — persist the Module 04 alignment (BAM)

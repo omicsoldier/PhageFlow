@@ -61,11 +61,8 @@ Todas "Complete Genome" verificadas en NCBI datasets.
    host-removal alternativo.
 3. **UISEK 01–04** (MRSA / *E. faecalis*).
 
-> Las corridas previas de UCE se borraron para re-ejecutar con el pipeline
-> actual. Las tablas por módulo de abajo recogen los hallazgos **estables**
-> (biología, no afectada por la limpieza de logs); las métricas numéricas
-> exactas se refrescan con la re-corrida y se marcan _(pendiente re-corrida)_
-> donde aún no se han vuelto a capturar.
+> Estado: UCE 01–04 (bwa-mem2 + Kraken2) y UISEK 01–03 capturadas con métricas
+> reales; UISEK 04 pendiente.
 
 ---
 
@@ -208,12 +205,31 @@ host-removal** sobre la misma muestra para compararlos directamente.
   de vida **crónico** (coherente con la biología de *Inoviridae*: extrusión
   filamentosa sin lisis; PhaStyle marca lítico 0.86–0.88 pero integrasa = NO y el
   módulo lo clasifica crónico).
-- **Candidatos**: 2 candidatos `annotation_ready` que el Módulo 13 agrupa en **1
-  grupo species-level (1 redundante)** → **1 Inovirus distinto** recuperado:
-  - `uisek02_001`: 6.5 kb, 13 CDS, 9 anotados (69.2%), 4 hipotéticos; PhaStyle
-    lítico 0.8776, integrasa NO → crónico.
-  - `uisek02_002`: 6.5 kb, 12 CDS, 8 anotados (66.7%), 4 hipotéticos; PhaStyle
-    lítico 0.8645, integrasa NO → crónico (≥95% similitud intergenómica con 001).
+- **Candidatos → 1 genoma (decisión documentada)**: el Módulo 06 emitió 2
+  candidatos `annotation_ready` (6538 bp cada uno), que son la reconstrucción del
+  **mismo genoma** por los dos ensambladores — `uisek02_001` = `SPAdes|NODE_64`,
+  `uisek02_002` = `MEGAHIT|k127_268`. Comparación directa:
+  - **skani ANI = 100.00%**, fracción alineada 100% / 100% en ambos sentidos.
+  - **blastn**: 100% identidad, 0 mismatches, cobertura total (en 2 HSPs que
+    envuelven el origen en hebra opuesta → firma de **genoma circular rotado**).
+  - En la primera corrida la dereplicación del Módulo 06 no los fusionó: su
+    chequeo de contención evaluaba la cobertura por bloque de alineamiento, y un
+    circular rotado/invertido se parte en ≥2 bloques (p. ej. 74% + 28%), cada uno
+    bajo el umbral. El Módulo 13 (blastn/ANI) sí los reconoció como 1 grupo de
+    especie (representante = `uisek02_001`).
+  - **Corregido en el pipeline (PR #71):** el Módulo 06 ahora derreplica por ANI
+    con skani/Pyskani (criterio MIUViG: ANI ≥95%, fracción alineada ≥85%), que es
+    invariante a rotación/hebra, y el fallback minimap2 suma la cobertura entre
+    bloques. La re-corrida con `--force` colapsó `2 → 1 candidato` de forma
+    automática: solo `uisek02_001` pasó a anotación y el Módulo 13 ya no tiene par
+    redundante que comparar.
+  - **Decisión: se reporta 1 Inovirus (`uisek02_001`, SPAdes); `uisek02_002` es su
+    duplicado idéntico (MEGAHIT) y queda descartado automáticamente.** `001` es el
+    representante por completitud/longitud (dRep-style) y por anotación
+    marginalmente mayor (13 vs 12 CDS). PhaStyle lítico 0.88, integrasa
+    NO → crónico. (Nota: en el representante aparece un aviso informativo
+    `CV=1.75 (>1.5) — profundidad despareja`, esperable en *Inoviridae* por
+    replicación en círculo rodante; no afecta la decisión.)
 - **Ensamblaje**: 263 contigs (N50 166,846 bp; mayor 516,795 bp; total 7.55 Mb —
   casi todo contig no-viral descartado por geNomad); mediana de cobertura 18×,
   2 contigs ultra-alta cobertura (posibles concatémeros), CheckV retuvo 3 virales.
@@ -223,12 +239,50 @@ host-removal** sobre la misma muestra para compararlos directamente.
 - **Rescate**: 26 moléculas de 263 contigs (5 completas, 3 circulares); 16 DTR,
   1 ITR; 4 grupos de reconciliación.
 - **Recomendación**: confirmar por microscopía/host-range el fenotipo crónico
-  filamentoso; el par redundante (001/002) representa un único Inovirus — usar
-  uno solo (p. ej. el más anotado, `uisek02_001`) para análisis posteriores.
+  filamentoso. Para análisis posteriores / cóctel, usar solo `uisek02_001`.
 
 ### UISEK 03 — MRSA
 
-_(pendiente)_
+- **Modo host-removal**: bwa-mem2 (accesiones MRSA: GCF_000013465.1
+  USA300_FPR3757, GCF_000009645.1 N315). Limpio: QC 1,693,872 → 1,167,248 reads
+  (pass 68.9%, bajo el umbral 75% → se marca para revisar calidad; Q20 98.9%,
+  Q30 98.5%, GC 46.3%); host-removal 1,162,372 reads = **99.58% fago / 0.42%
+  host** (Nivel A 0.2% bacteriana — OK). Muestra WGS real (1.17 M reads, 981
+  contigs NR).
+- **Comunidad de fagos diversa — 6 candidatos → ~5 genomas distintos.** El
+  Módulo 13 los separa en **6 grupos species-level** (similitud máxima entre
+  grupos **2.1%** → fagos genuinamente distintos, no redundantes), pero la
+  reconciliación de fragmentos une `uisek03_004` + `uisek03_006` como **2
+  fragmentos no solapados de un mismo genoma ~139 kb** (*Herelleviridae*,
+  completitud combinada 69.7% @ ~10×):
+  - `uisek03_001` — novel/unclassified, **193.2 kb**, clase **completo** (100%);
+    **temperado** (PhaStyle 0.77, integrasa YES); 79/289 CDS; 4 defensa, 1
+    anti-defensa, **4 RBP + 1 depolimerasa** (único con depol).
+  - `uisek03_002` — novel/unclassified, 66.2 kb, clase **completo** (100%);
+    temperado (0.74, integrasa YES); 31/88 CDS; 2 defensa, 3 anti-defensa.
+  - `uisek03_003` — novel/unclassified, 44.7 kb, clase **high-quality** (100%);
+    temperado (0.83, integrasa YES); 32/95 CDS; 2 defensa, 1 anti-defensa, 1 RBP.
+  - `uisek03_005` — novel/unclassified, 23.2 kb, clase **parcial** (37%);
+    temperado (0.75, integrasa NO); 18/34 CDS; 2 defensa; **6 RBP**.
+  - **Genoma *Herelleviridae* fragmentado** (`uisek03_004` + `uisek03_006`): 004
+    = 73.5 kb parcial (53%), lítico (0.90), 43/146 CDS, 6 tRNA, 4 defensa, 2 RBP;
+    006 = 23.8 kb (17%), lítico (0.99), 6/43 CDS. Combinados ≈ 139 kb (69.7%).
+- **Código genético 15 (CrAss-like)** detectado y propagado a Pharokka.
+- **0 AMR / 0 virulencia** en los 6 candidatos.
+- **Taxonomía**: todos novel_genus; 004 y 006 a familia *Herelleviridae* por
+  geNomad (taxmyPHAGE no resolvió).
+- **Rescate**: 517 moléculas de 981 contigs (6 completas, 4 circulares); 25 DTR,
+  2 ITR, 10 graph-circular; 60 grupos de reconciliación.
+- **Observación de ensamblaje**: grande y fragmentado (981 contigs, 13.8 Mb;
+  mediana 4×, 517 contigs <5×) → señal de **mezcla de varios fagos a baja
+  cobertura**. El Módulo 06 avisó 4 candidatos *Caudoviricetes* que suman 327 kb
+  (posibles fragmentos redundantes), pero la dereplicación ANI **no** los fusionó
+  porque no solapan (fagos distintos / fragmentos no solapados) — coherente con
+  la similitud 2.1% del Módulo 13.
+- **Recomendación**: para un cóctel, usar un representante por genoma (001, 002,
+  003, 005 y el *Herelleviridae* 004/006 como uno solo); cerrar el genoma
+  *Herelleviridae* fragmentado por long-read/híbrido; confirmar el fenotipo de
+  los temperados (001/002/003, con integrasa) antes de cualquier uso.
 
 ### UISEK 04 — *E. faecalis*
 
