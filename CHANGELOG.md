@@ -6,6 +6,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Ensemble completeness wired into the run-level manifest
+  (`modules/manifest.py`, `modules/quality.py`).** The manifest now carries
+  `ensemble_completeness` and `ensemble_agreement` columns per candidate,
+  fusing CheckV completeness, the rescue calibrated probability (looked up by
+  the candidate's representative contig from `<sample>_rescue_scored.tsv`) and
+  geNomad's virus score via `rescue.ensemble`. To make the geNomad signal
+  reachable downstream, `virus_score` is now persisted as a column in
+  `rename_map.tsv`. All inputs are optional: with only CheckV present the
+  agreement reads `single`; with none, both columns are left blank. Added
+  2 manifest tests.
 - **Four bioinformatic methodological novelties (one feature set).** Each is
   pure-Python (standard library; Pyskani optional), tested, and builds on the
   existing rescue/compare infrastructure without new required dependencies:

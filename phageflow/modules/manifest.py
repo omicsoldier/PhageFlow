@@ -34,6 +34,7 @@ _HEADERS = [
     "genomad_family",
     "taxmyphage_family", "taxmyphage_genus", "taxmyphage_species", "taxonomy_status",
     "lifestyle", "genome_class",
+    "ensemble_completeness", "ensemble_agreement",
 ]
 
 
@@ -49,6 +50,8 @@ def build(cfg: Config, sample_id: str, candidates: list[Path]) -> Path | None:
 
     rename   = _read_rename_map(cfg.reports(_QUALITY) / sample_id / "rename_map.tsv")
     clusters = _read_clusters(cfg.reports(_COMPARE) / sample_id / "compare_clusters.tsv")
+    rescue_cal = _read_rescue_calibrated(
+        cfg.results(_RESCUE) / sample_id / f"{sample_id}_rescue_scored.tsv")
     manifest_path = cfg.reports_dir / MANIFEST_NAME
 
     for genome in candidates:
@@ -70,6 +73,12 @@ def build(cfg: Config, sample_id: str, candidates: list[Path]) -> Path | None:
         # recorded, with the rank the final name came from and whether it moved.
         provisional, _ = _label(candidate_id, "", "", genomad_family)
         display, source = _label(candidate_id, tax_genus, tax_family, genomad_family)
+
+        # Ensemble completeness: fuse CheckV completeness (meta) with the
+        # reference-free rescue calibrated probability (looked up by the
+        # representative contig) and temper by geNomad's virus score. All three
+        # are optional — absent inputs degrade gracefully (see rescue.ensemble).
+        ens = _ensemble_row(meta, rescue_cal)
 
         row = {
             "sample_id":          sample_id,
@@ -94,6 +103,8 @@ def build(cfg: Config, sample_id: str, candidates: list[Path]) -> Path | None:
             "taxonomy_status":    (tax.get("status") or "").strip(),
             "lifestyle":          (life.get("final_call") or "").strip(),
             "genome_class":       (ther.get("genome_class") or "").strip(),
+            "ensemble_completeness": ens[0],
+            "ensemble_agreement":    ens[1],
         }
         upsert_aggregate(manifest_path, _HEADERS, row)
 
@@ -109,6 +120,65 @@ _LIFESTYLE   = "09_lifestyle"
 _TAXONOMY    = "10_taxonomy"
 _COMPARE     = "13_compare"
 _THERAPEUTIC = "14_therapeutic"
+_RESCUE      = "rescue_signals"
+
+
+def _read_rescue_calibrated(path: Path) -> dict[str, float]:
+    """Map contig → calibrated completeness probability from the rescue scores.
+
+    Reads ``<sample>_rescue_scored.tsv`` (written by Module RS). A missing or
+    malformed file yields an empty map, so the ensemble simply falls back to
+    CheckV alone.
+    """
+    out: dict[str, float] = {}
+    path = Path(path)
+    if not path.exists():
+        return out
+    try:
+        with open(path, newline="") as f:
+            for r in csv.DictReader(f, delimiter="\t"):
+                contig = (r.get("contig") or "").strip()
+                val = r.get("calibrated_confidence")
+                if not contig or val in (None, ""):
+                    continue
+                try:
+                    out[contig] = float(val)
+                except ValueError:
+                    continue
+    except OSError:
+        return out
+    return out
+
+
+def _ensemble_row(meta: dict, rescue_cal: dict[str, float]) -> tuple[str, str]:
+    """Return (ensemble_completeness, agreement) strings for one candidate.
+
+    Fuses CheckV completeness, the rescue calibrated probability (looked up by
+    the representative contig ``seq_name``) and geNomad's virus score via
+    :func:`phageflow.rescue.ensemble.ensemble_completeness`. Returns empty
+    strings only when there is no completeness evidence at all.
+    """
+    from phageflow.rescue.ensemble import ensemble_completeness
+
+    checkv = _float_or_none(meta.get("completeness"))
+    genomad = _float_or_none(meta.get("virus_score"))
+    contig = (meta.get("seq_name") or "").strip()
+    rescue = rescue_cal.get(contig)
+
+    if checkv is None and rescue is None:
+        return "", ""
+    e = ensemble_completeness(checkv_completeness=checkv,
+                              rescue_calibrated=rescue,
+                              genomad_score=genomad)
+    return f"{e.probability:.4f}", e.agreement
+
+
+def _float_or_none(v) -> float | None:
+    try:
+        s = str(v).strip()
+        return float(s) if s != "" else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _genome_sha1(path: Path) -> str:
