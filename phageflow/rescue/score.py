@@ -133,22 +133,31 @@ def score_all(signals: list[RescueSignal]) -> list[RescueScore]:
 
 _TSV_HEADERS = [
     "contig", "length", "confidence", "calibrated_confidence",
-    "completeness_class", "strong_signals", "rationale",
+    "conformal_set", "completeness_class", "strong_signals", "rationale",
 ]
 
 
 def write_scores_tsv(scores: list[RescueScore], path) -> "object":
-    """Write the per-contig rescue scores to a TSV. Returns the path."""
+    """Write the per-contig rescue scores to a TSV. Returns the path.
+
+    Each row carries the raw noisy-OR ``confidence``, its isotonic
+    ``calibrated_confidence`` (a probability), and the split-conformal
+    ``conformal_set`` label at the adopted error rate — ``complete`` /
+    ``incomplete`` for a confident singleton, ``uncertain`` when both labels are
+    admissible, ``outlier`` when neither is. The raw confidence and completeness
+    class are left unchanged.
+    """
     from pathlib import Path
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     from phageflow.rescue.calibration import calibrated_probability
+    from phageflow.rescue.conformal import predict_set
     with open(path, "w") as fh:
         fh.write("\t".join(_TSV_HEADERS) + "\n")
         for s in scores:
             d = s._asdict()
-            # Calibrated completeness probability (isotonic map on the raw
-            # confidence); raw confidence and class are left unchanged.
-            d["calibrated_confidence"] = round(calibrated_probability(s.confidence), 4)
+            cal = round(calibrated_probability(s.confidence), 4)
+            d["calibrated_confidence"] = cal
+            d["conformal_set"] = predict_set(cal).kind
             fh.write("\t".join(str(d[h]) for h in _TSV_HEADERS) + "\n")
     return path

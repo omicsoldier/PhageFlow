@@ -45,6 +45,13 @@ Roux et al. 2019 (Nat Biotechnol 37:29) — MIUViG minimum-information
 from __future__ import annotations
 
 from phageflow.rescue.calibration import calibrated_probability, load_curve
+from phageflow.rescue.conformal import (
+    PredictionSet,
+    conformal_quantiles,
+    load_quantiles,
+    predict_set,
+)
+from phageflow.rescue.ensemble import EnsembleCompleteness, ensemble_completeness
 from phageflow.rescue.gfa import (
     GfaSegment,
     circular_segments,
@@ -71,6 +78,13 @@ from phageflow.rescue.reconcile import (
     reconcile_fragments,
     write_reconciliation_tsv,
 )
+from phageflow.rescue.resolve import (
+    ResolutionSummary,
+    ResolvedGenome,
+    resolve_genomes,
+    summarise,
+    write_resolution_tsv,
+)
 from phageflow.rescue.score import (
     RescueScore,
     score_all,
@@ -86,35 +100,46 @@ from phageflow.rescue.skew import gc_skew
 from phageflow.rescue.termini import terminal_repeat
 
 __all__ = [
+    "EnsembleCompleteness",
     "FragmentLink",
     "GfaSegment",
     "PackagingCall",
+    "PredictionSet",
     "ReconcileGroup",
+    "ResolutionSummary",
+    "ResolvedGenome",
     "RescueScore",
     "RescueSignal",
     "SamRecord",
     "TerminusStat",
     "circular_segments",
     "compute_rescue_signals",
+    "conformal_quantiles",
+    "ensemble_completeness",
     "final_packaging_class",
     "fragment_links",
     "gc_skew",
     "iter_sam",
+    "load_quantiles",
     "match_contig_to_segment",
     "packaging_classes",
+    "predict_set",
     "calibrated_probability",
     "load_curve",
     "parse_gfa",
     "parse_paths",
     "path_circular",
     "reconcile_fragments",
+    "resolve_genomes",
     "resolve_gfa",
     "score_all",
     "score_contig",
+    "summarise",
     "terminal_repeat",
     "terminus_and_packaging",
     "terminus_stats",
     "write_reconciliation_tsv",
+    "write_resolution_tsv",
     "write_scores_tsv",
     "write_signals_tsv",
 ]

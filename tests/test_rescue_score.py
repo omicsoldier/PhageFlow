@@ -93,11 +93,13 @@ def test_score_all_and_tsv(tmp_path):
     header = lines[0].split("\t")
     assert header == [
         "contig", "length", "confidence", "calibrated_confidence",
-        "completeness_class", "strong_signals", "rationale",
+        "conformal_set", "completeness_class", "strong_signals", "rationale",
     ]
     # Calibrated column is a valid probability derived from the raw confidence.
     row = dict(zip(header, lines[1].split("\t")))
     assert 0.0 <= float(row["calibrated_confidence"]) <= 1.0
+    # Conformal label is one of the four prediction-set outcomes.
+    assert row["conformal_set"] in {"complete", "incomplete", "uncertain", "outlier"}
     assert len(lines) == 3
 
 

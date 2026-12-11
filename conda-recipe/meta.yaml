@@ -89,6 +89,7 @@ test:
     - phageflow.modules.rbp
     - phageflow.modules.therapeutic
     - phageflow.modules.compare
+    - phageflow.modules.ani
     - phageflow.modules.manifest
     - phageflow.modules.bundle
     - phageflow.modules.sample_summary

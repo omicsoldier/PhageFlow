@@ -45,6 +45,7 @@ from pathlib import Path
 
 from rich.panel import Panel
 
+from phageflow.modules.ani import compute_ani, pyskani_available, write_ani_matrix
 from phageflow.utils.config import Config
 from phageflow.utils.logger import console, log_info, log_ok, log_step, log_warn
 from phageflow.utils.tools import fasta_header_tags, mkdirs
@@ -132,6 +133,11 @@ def run(
 
     cand_ids = sorted(cand_len)
     _write_matrix(matrix_tsv, cand_ids, sim)
+
+    # ── Optional orthogonal ANI matrix (skani via Pyskani) ───────────────────
+    # Alignment-free ANI alongside the blastn VIRIDIC-style similarity; skipped
+    # silently when the optional Pyskani binding is absent. Never fatal.
+    _write_ani_matrix(rpt_dir, genomes, cand_ids)
 
     sp_clusters = _single_linkage(cand_ids, sim, species_t)
     gn_clusters = _single_linkage(cand_ids, sim, genus_t)
@@ -580,6 +586,27 @@ def _write_matrix(path: Path, cands: list[str], sim: dict) -> None:
                 row.append("100.00" if a == b
                            else f"{sim.get(frozenset({a, b}), 0.0):.2f}")
             w.writerow(row)
+
+
+def _write_ani_matrix(rpt_dir: Path, genomes: list[Path], cand_ids: list[str]) -> None:
+    """Write the optional skani/Pyskani ANI matrix; never fatal.
+
+    Skipped (with a one-line note) when Pyskani is not installed, so the blastn
+    VIRIDIC-style matrix remains the pipeline's required similarity output.
+    """
+    if not pyskani_available():
+        log_info("  ANI channel: Pyskani not installed (optional) — "
+                 "pip install pyskani to add skani ANI alongside the blastn matrix")
+        return
+    try:
+        ani = compute_ani(genomes)
+    except Exception as e:  # defensive: never break comparative genomics
+        log_warn(f"  ANI channel (Pyskani) failed: {e} — using blastn matrix only")
+        return
+    if not ani:
+        return
+    out = write_ani_matrix(ani, cand_ids, rpt_dir / "compare_ani_matrix.tsv")
+    log_ok(f"  ANI matrix (skani/Pyskani) → {out.name}")
 
 
 _FRAGMENT_HEADERS = [
