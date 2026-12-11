@@ -298,8 +298,7 @@ def _print_panel(candidate_id: str, rpt_dir: Path, row: dict) -> None:
         lines.append(f"  [cyan]Families              :[/cyan] [dim]{row['families']}[/dim]")
     lines += [
         "",
-        "[dim]Predicted from dbAPIS HMM profiles — a larger arsenal suggests a "
-        "broader host range; confirm infectivity experimentally.[/dim]",
+        "[dim]Confirm infectivity experimentally.[/dim]",
         "",
         "[bold]Output[/bold]",
         f"  Summary : {rpt_dir / (candidate_id + '_counterdefense_summary.tsv')}",

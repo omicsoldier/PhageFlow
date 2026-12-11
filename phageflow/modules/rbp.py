@@ -321,8 +321,7 @@ def _print_panel(candidate_id: str, rpt_dir: Path, row: dict, hits: list[dict]) 
         lines.append(f"    [dim]… {len(hits) - 6} more[/dim]")
     lines += [
         "",
-        "[dim]Depolymerases degrade capsule/biofilm (functional trait); RBPs set "
-        "host specificity. Confirm by host-range / activity assays.[/dim]",
+        "[dim]Confirm by host-range / activity assays.[/dim]",
         "",
         "[bold]Output[/bold]",
         f"  Summary : {rpt_dir / (candidate_id + '_rbp_summary.tsv')}",
