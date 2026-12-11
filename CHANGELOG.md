@@ -5,6 +5,25 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **ANI-based dereplication at MIUViG vOTU thresholds (`modules/quality.py`,
+  `modules/ani.py`).** Module 06 now dereplicates annotation-ready candidates
+  with skani ANI + aligned fraction (via the optional Pyskani binding) at the
+  species-level vOTU thresholds (95% ANI over 85% aligned fraction), and the
+  cluster representative is the most complete then longest candidate (dRep-style
+  selection). Because skani's whole-genome ANI/AF are invariant to a circular
+  genome assembled at a different start position or strand, this collapses
+  SPAdes-vs-MEGAHIT reconstructions of one genome that the previous
+  linear-containment check reported as two separate candidates (e.g. a 6.5 kb
+  circular *Inoviridae* phage, ANI 100%). When Pyskani is unavailable the
+  minimap2 (small-genome) fallback now **sums coverage across alignment blocks**
+  before thresholding, so circular rotations split into multiple blocks are
+  still recognised. No new required dependency (skani/Pyskani optional; blastn/
+  minimap2 fallback). References: Roux et al. 2019 (MIUViG, Nat Biotechnol
+  37:29); Nayfach et al. 2021 (CheckV, Nat Biotechnol 39:578); Olm et al. 2017
+  (dRep, ISME J 11:2864); Shaw & Yu 2023 (skani, Nat Methods 20:1661). Added 18
+  dereplication/ANI tests.
+
 ### Added
 - **Ensemble completeness wired into the run-level manifest
   (`modules/manifest.py`, `modules/quality.py`).** The manifest now carries

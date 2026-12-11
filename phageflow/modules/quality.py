@@ -106,6 +106,7 @@ from rich.progress import (
     BarColumn, MofNCompleteColumn, TimeElapsedColumn,
 )
 
+from phageflow.modules.ani import compute_ani_af, pyskani_available
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, log_error, console,
@@ -149,6 +150,17 @@ _BLAST_COV_THRESH = 0.80
 # < threshold : minimap2 asm5 (mash unreliable on small genomes — sparse sketch)
 # ≥ threshold : mash (fast pairwise on full genome k-mer content)
 _SMALL_GENOME_THRESH = 20_000
+
+# ANI-based dereplication thresholds (MIUViG species-level vOTU clustering).
+# Preferred method: skani ANI + aligned fraction, which is robust to circular
+# rotation / strand because the whole-genome aligned fraction is rotation-
+# invariant (Shaw & Yu 2023, Nat Methods 20:1661). Thresholds follow the vOTU
+# standard of 95% ANI over 85% aligned fraction of the shorter genome
+# (Roux et al. 2019, Nat Biotechnol 37:29 [MIUViG]; Nayfach et al. 2021,
+# Nat Biotechnol 39:578 [CheckV aniclust]; representative pick per dRep,
+# Olm et al. 2017, ISME J 11:2864).
+_ANI_DEREP_THRESH = 95.0   # % ANI
+_AF_DEREP_THRESH  = 85.0   # % aligned fraction (max of the two genomes)
 
 # ── Public entry point ────────────────────────────────────────────────────────
 
@@ -506,16 +518,24 @@ def _dereplicate(
     threads: int,
     active_warnings: list[str],
 ) -> dict:
-    """Dereplicate annotation_ready single-contig candidates at 98% ANI.
+    """Dereplicate annotation_ready single-contig candidates into vOTUs.
 
     Operates on single-contig annotation_ready contigs only.
     Multi-contig bins and drafts are not dereplicated.
 
-    Method: mash distance (sketch size 10,000, ANI > 98% = dist < 0.02).
-    Keeps the longest contig in each cluster.
-    Fallback: cd-hit-est at 98% if mash is not available.
+    Preferred method: skani ANI + aligned fraction (via Pyskani), clustering at
+    the MIUViG species-level vOTU thresholds (95% ANI over 85% aligned
+    fraction). skani is alignment-based and whole-genome, so it is invariant to
+    a circular genome assembled at a different start position or strand — the
+    redundancy a linear-containment check (mash/cd-hit) misses. Fallback when
+    Pyskani is absent: minimap2 (small) / blastn (large), both summing coverage
+    across alignment blocks so circular rotations are still caught. The cluster
+    representative is the most complete (then longest) candidate.
 
-    Turner et al. 2021, Arch Virol 166:2633 — 95% ANI = ICTV species boundary.
+    Roux et al. 2019, Nat Biotechnol 37:29 (MIUViG); Nayfach et al. 2021, Nat
+    Biotechnol 39:578 (CheckV aniclust, 95%/85%); Olm et al. 2017, ISME J
+    11:2864 (dRep representative selection); Shaw & Yu 2023, Nat Methods 20:1661
+    (skani); Turner et al. 2021, Arch Virol 166:2633 (95% ANI = ICTV species).
     """
     singles = [
         seq for seq, info in contigs.items()
@@ -540,56 +560,72 @@ def _dereplicate(
         active_warnings.append(msg)
         return contigs
 
-    # Split by genome size: mash is unreliable on small genomes (<20 kb)
-    # because the k-mer sketch undersamples the sequence space.
-    # minimap2 asm5 performs actual sequence alignment and is accurate at any size.
-    large = [s for s in singles if contigs[s]["contig_length"] >= _SMALL_GENOME_THRESH]
-    small = [s for s in singles if contigs[s]["contig_length"] <  _SMALL_GENOME_THRESH]
+    # Preferred: alignment-based ANI dereplication with skani (via Pyskani),
+    # invariant to circular rotation / strand (so it collapses SPAdes-vs-MEGAHIT
+    # reconstructions of one genome). Returns None when Pyskani is absent or
+    # reports no aligned fraction → fall back to the size-split aligners below.
+    clusters = _cluster_skani(singles, seqs)
 
-    clusters: list[list] = []
-    has_mash    = bool(shutil.which("mash"))
-    has_minimap = bool(shutil.which("minimap2"))
+    if clusters is not None:
+        log_info(
+            "  [derep] ANI dereplication via skani/Pyskani "
+            f"(MIUViG: ANI≥{_ANI_DEREP_THRESH:.0f}%, AF≥{_AF_DEREP_THRESH:.0f}%)"
+        )
+    else:
+        # Fallback: split by genome size. mash is unreliable on small genomes
+        # (<20 kb) because the k-mer sketch undersamples; minimap2/blastn align
+        # directly. Both paths sum coverage across alignment blocks, so a
+        # circular genome assembled at a different start is still recognised.
+        large = [s for s in singles if contigs[s]["contig_length"] >= _SMALL_GENOME_THRESH]
+        small = [s for s in singles if contigs[s]["contig_length"] <  _SMALL_GENOME_THRESH]
 
-    if len(large) >= 2:
-        has_blast = bool(shutil.which("blastn") and shutil.which("makeblastdb"))
-        if has_blast:
-            # First pass: standard single-hit coverage threshold
-            clusters_std = _cluster_blastn(large, seqs, threads)
-            # Second pass: circular rotation detection (multi-hit combined coverage)
-            # Catches DTR genomes assembled with different start positions
-            remaining = [
-                s for s in large
-                if not any(s in c and len(c) > 1 for c in clusters_std)
-            ]
-            clusters_circ = _cluster_blastn_circular(remaining, seqs, threads) if len(remaining) >= 2 else []
-            clusters += clusters_std + [c for c in clusters_circ if len(c) > 1]
-        elif has_mash:
-            log_warn("  [derep] blastn not found — falling back to mash for large genomes.")
-            active_warnings.append("blastn not found; used mash for large-genome dereplication (less sensitive)")
-            clusters += _cluster_mash(large, seqs, threads)
-        else:
-            log_warn("  [derep] blastn/mash not found — using cd-hit-est for large genomes.")
-            active_warnings.append("blastn/mash not found; used cd-hit-est for large-genome dereplication")
-            clusters += _cluster_cdhit(large, seqs, threads)
+        clusters = []
+        has_mash    = bool(shutil.which("mash"))
+        has_minimap = bool(shutil.which("minimap2"))
 
-    if len(small) >= 2:
-        if has_minimap:
-            log_info(
-                f"  [derep] {len(small)} small genome(s) (<{_SMALL_GENOME_THRESH//1000} kb) "
-                "— using minimap2 asm5 (mash unreliable at this size)"
-            )
-            clusters += _cluster_minimap2(small, seqs, threads)
-        else:
-            log_warn("  [derep] minimap2 not found — using cd-hit-est for small genomes.")
-            active_warnings.append("minimap2 not found; used cd-hit-est for small-genome dereplication")
-            clusters += _cluster_cdhit(small, seqs, threads)
+        if len(large) >= 2:
+            has_blast = bool(shutil.which("blastn") and shutil.which("makeblastdb"))
+            if has_blast:
+                # First pass: standard single-hit coverage threshold
+                clusters_std = _cluster_blastn(large, seqs, threads)
+                # Second pass: circular rotation detection (multi-hit combined coverage)
+                # Catches DTR genomes assembled with different start positions
+                remaining = [
+                    s for s in large
+                    if not any(s in c and len(c) > 1 for c in clusters_std)
+                ]
+                clusters_circ = _cluster_blastn_circular(remaining, seqs, threads) if len(remaining) >= 2 else []
+                clusters += clusters_std + [c for c in clusters_circ if len(c) > 1]
+            elif has_mash:
+                log_warn("  [derep] blastn not found — falling back to mash for large genomes.")
+                active_warnings.append("blastn not found; used mash for large-genome dereplication (less sensitive)")
+                clusters += _cluster_mash(large, seqs, threads)
+            else:
+                log_warn("  [derep] blastn/mash not found — using cd-hit-est for large genomes.")
+                active_warnings.append("blastn/mash not found; used cd-hit-est for large-genome dereplication")
+                clusters += _cluster_cdhit(large, seqs, threads)
 
+        if len(small) >= 2:
+            if has_minimap:
+                log_info(
+                    f"  [derep] {len(small)} small genome(s) (<{_SMALL_GENOME_THRESH//1000} kb) "
+                    "— using minimap2 asm5 (mash unreliable at this size)"
+                )
+                clusters += _cluster_minimap2(small, seqs, threads)
+            else:
+                log_warn("  [derep] minimap2 not found — using cd-hit-est for small genomes.")
+                active_warnings.append("minimap2 not found; used cd-hit-est for small-genome dereplication")
+                clusters += _cluster_cdhit(small, seqs, threads)
+
+    # Collapse each cluster to its representative: most complete, then longest
+    # (dRep-style best-genome selection; Olm et al. 2017, ISME J 11:2864).
     n_before = len(singles)
     n_removed = 0
     for cluster in clusters:
         if len(cluster) < 2:
             continue
-        keep = max(cluster, key=lambda s: contigs[s]["contig_length"])
+        keep = max(cluster, key=lambda s: (contigs[s].get("completeness", 0.0),
+                                           contigs[s]["contig_length"]))
         for seq in cluster:
             if seq != keep:
                 contigs[seq]["tier"] = _TIER_DEREP
@@ -597,10 +633,51 @@ def _dereplicate(
 
     if n_removed:
         log_info(
-            f"  [derep] {n_before} → {n_before - n_removed} candidates "
-            f"({n_removed} removed at ANI>{1 - _MASH_DIST_THRESH:.0%})"
+            f"  [derep] {n_before} → {n_before - n_removed} candidate(s) "
+            f"({n_removed} redundant collapsed to representative)"
         )
     return contigs
+
+
+def _ani_af_clusters(
+    ids: list,
+    scored: dict,
+    ani_thresh: float = _ANI_DEREP_THRESH,
+    af_thresh: float = _AF_DEREP_THRESH,
+) -> list[list]:
+    """Single-linkage clustering from pairwise (ANI%, AF%) scores.
+
+    ``scored`` maps ``frozenset({A, B})`` → ``(ani_percent, af_percent)``. Two
+    candidates join when ANI ≥ ``ani_thresh`` and AF ≥ ``af_thresh`` (MIUViG
+    vOTU thresholds). Pure function — no I/O — so the clustering decision is
+    testable without any aligner.
+    """
+    uf = _UnionFind(ids)
+    idset = set(ids)
+    for pair, val in scored.items():
+        try:
+            a, b = tuple(pair)
+            ani, af = val
+        except (ValueError, TypeError):
+            continue
+        if a in idset and b in idset and ani >= ani_thresh and af >= af_thresh:
+            uf.union(a, b)
+    return uf.groups()
+
+
+def _cluster_skani(singles: list, seqs: dict) -> Optional[list[list]]:
+    """Cluster candidates by skani ANI + aligned fraction (via Pyskani).
+
+    Returns clusters at the MIUViG vOTU thresholds, or ``None`` when Pyskani is
+    unavailable or cannot report an aligned fraction — signalling the caller to
+    fall back to an alignment method rather than under-dereplicate.
+    """
+    if len(singles) < 2 or not pyskani_available():
+        return None
+    scored = compute_ani_af({s: seqs[s] for s in singles if s in seqs})
+    if not scored:
+        return None
+    return _ani_af_clusters(singles, scored)
 
 class _UnionFind:
     def __init__(self, ids):
@@ -864,12 +941,12 @@ def _cluster_minimap2(singles: list, seqs: dict, threads: int) -> list[list]:
     at any genome size, including circular ssDNA phages (Inoviridae, Microviridae)
     and small tailed phages.
 
-    Two genomes are considered the same if:
-      identity ≥ 95%  AND  max(coverage_query, coverage_target) ≥ 80%
-
-    The coverage criterion handles cases where one genome is longer due to
-    assembly artifacts at the termini — as long as 80% of one genome aligns
-    to the other at high identity, they are the same phage.
+    Two genomes are considered the same if, **summing over all alignment
+    blocks** of the pair: identity ≥ 95% AND max(coverage_query,
+    coverage_target) ≥ 80%. Summing across blocks (rather than requiring one
+    block to clear the cutoff) is what lets this catch a circular genome
+    assembled at a different start/strand, which minimap2 splits into two or
+    more blocks that are each individually below 80% coverage.
     """
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -894,34 +971,70 @@ def _cluster_minimap2(singles: list, seqs: dict, threads: int) -> list[list]:
             log_warn("  [derep] minimap2 failed — falling back to cd-hit-est for small genomes")
             return _cluster_cdhit(singles, seqs, threads)
 
-        uf = _UnionFind(singles)
+        rows = []
         with open(paf) as f:
             for line in f:
-                parts = line.strip().split("\t")
+                parts = line.rstrip("\n").split("\t")
                 if len(parts) < 11:
                     continue
                 try:
-                    qname  = parts[0]; qlen = int(parts[1])
-                    qstart = int(parts[2]); qend = int(parts[3])
-                    tname  = parts[5]; tlen = int(parts[6])
-                    tstart = int(parts[7]); tend = int(parts[8])
-                    matches   = int(parts[9])
-                    block_len = int(parts[10])
+                    rows.append((
+                        parts[0], int(parts[1]), int(parts[2]), int(parts[3]),
+                        parts[5], int(parts[6]), int(parts[7]), int(parts[8]),
+                        int(parts[9]), int(parts[10]),
+                    ))
                 except (ValueError, IndexError):
                     continue
+        return _cluster_paf_rows(singles, rows)
 
-                if qname == tname or block_len == 0:
-                    continue
 
-                identity = matches / block_len
-                cov_q    = (qend - qstart) / qlen if qlen else 0
-                cov_t    = (tend - tstart) / tlen if tlen else 0
+def _cluster_paf_rows(
+    singles: list,
+    rows,
+    ident_thresh: float = 0.95,
+    cov_thresh: float = 0.80,
+) -> list[list]:
+    """Cluster small genomes from parsed minimap2 PAF rows.
 
-                if identity >= 0.95 and max(cov_q, cov_t) >= 0.80:
-                    if qname in singles and tname in singles:
-                        uf.union(qname, tname)
+    ``rows`` are tuples ``(qname, qlen, qstart, qend, tname, tlen, tstart, tend,
+    matches, block_len)``. Matches and aligned spans are **summed across all
+    alignment blocks** of a pair before thresholding, so a circular genome that
+    minimap2 splits into two or more blocks — each individually below the
+    coverage cutoff — is still recognised as a single genome. Pure function (no
+    I/O), so the clustering decision is testable without minimap2. Same genome
+    iff combined identity ≥ ``ident_thresh`` and the larger combined coverage
+    (capped at 1.0) ≥ ``cov_thresh``.
+    """
+    idset = set(singles)
+    agg: dict[tuple, dict] = {}
+    for row in rows:
+        try:
+            qn, ql, qs, qe, tn, tl, ts, te, matches, block_len = row
+        except (ValueError, TypeError):
+            continue
+        if qn == tn or block_len <= 0 or qn not in idset or tn not in idset:
+            continue
+        key = tuple(sorted((qn, tn)))
+        d = agg.setdefault(
+            key, {"matches": 0, "block": 0, "aln": defaultdict(int), "len": {}}
+        )
+        d["matches"] += matches
+        d["block"]   += block_len
+        d["aln"][qn] += max(0, qe - qs)
+        d["aln"][tn] += max(0, te - ts)
+        d["len"][qn]  = ql
+        d["len"][tn]  = tl
 
-        return uf.groups()
+    uf = _UnionFind(singles)
+    for (a, b), d in agg.items():
+        if d["block"] <= 0:
+            continue
+        identity = d["matches"] / d["block"]
+        cov_a = min(1.0, d["aln"][a] / d["len"][a]) if d["len"].get(a) else 0.0
+        cov_b = min(1.0, d["aln"][b] / d["len"][b]) if d["len"].get(b) else 0.0
+        if identity >= ident_thresh and max(cov_a, cov_b) >= cov_thresh:
+            uf.union(a, b)
+    return uf.groups()
 
 def _cluster_cdhit(singles: list, seqs: dict, threads: int) -> list[list]:
     """Fallback: cd-hit-est at 98% for dereplication."""

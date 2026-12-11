@@ -107,6 +107,104 @@ def compute_ani(genomes: list[Path]) -> Optional[dict[frozenset, float]]:
     return ani
 
 
+def _hit_fraction(hit) -> Optional[float]:
+    """Best-effort aligned fraction (0–1) from a Pyskani Hit.
+
+    skani reports an aligned fraction for the query and the reference; the
+    Pyskani binding has exposed these under a few attribute spellings across
+    versions. Return the larger of whatever is present, or ``None`` when no
+    aligned-fraction attribute is found (so callers can fall back rather than
+    treat an unknown fraction as zero).
+    """
+    vals: list[float] = []
+    for q_attr, r_attr in (
+        ("query_fraction", "reference_fraction"),
+        ("af_query", "af_ref"),
+        ("align_fraction_query", "align_fraction_ref"),
+    ):
+        qv = getattr(hit, q_attr, None)
+        rv = getattr(hit, r_attr, None)
+        if qv is not None:
+            vals.append(float(qv))
+        if rv is not None:
+            vals.append(float(rv))
+    return max(vals) if vals else None
+
+
+def compute_ani_af(
+    seqs: dict,
+) -> Optional[dict[frozenset, tuple[float, float]]]:
+    """All-vs-all ANI (%) and aligned fraction (%) between candidates via Pyskani.
+
+    ``seqs`` maps a candidate name to its sequence — a ``str``/``bytes`` for a
+    single contig, or a list of contig ``bytes``. Returns
+    ``{frozenset({A, B}): (ani_percent, aligned_fraction_percent)}`` for every
+    pair skani reports (keeping the strongest, highest-ANI direction), or
+    ``None`` when Pyskani is unavailable, fewer than two usable genomes are
+    given, or Pyskani does not expose an aligned fraction. Returning ``None`` in
+    the last case is deliberate: the caller then falls back to an alignment
+    method rather than silently under-dereplicating on a missing fraction.
+
+    Alignment-based ANI/AF is robust to a circular genome assembled with a
+    different start position or strand — the whole-genome fraction is unchanged
+    by rotation — which is exactly the redundancy an linear-containment check
+    misses (Shaw & Yu 2023, Nat Methods 20:1661; thresholds per MIUViG, Roux et
+    al. 2019, Nat Biotechnol 37:29, and CheckV, Nayfach et al. 2021, Nat
+    Biotechnol 39:578). Never raises: a per-genome failure is skipped.
+    """
+    names = [n for n, s in seqs.items() if s]
+    if len(names) < 2 or not pyskani_available():
+        return None
+
+    import pyskani
+
+    db = pyskani.Database()
+    stored: dict[str, list[bytes]] = {}
+    for n in names:
+        s = seqs[n]
+        if isinstance(s, (list, tuple)):
+            contigs = [c if isinstance(c, bytes) else str(c).encode() for c in s]
+        else:
+            contigs = [s if isinstance(s, bytes) else str(s).encode()]
+        contigs = [c for c in contigs if c]
+        if not contigs:
+            continue
+        try:
+            db.sketch(n, *contigs)
+        except Exception:
+            continue
+        stored[n] = contigs
+
+    if len(stored) < 2:
+        return None
+
+    out: dict[frozenset, tuple[float, float]] = {}
+    saw_fraction = False
+    for n in stored:
+        try:
+            hits = db.query(n, *stored[n])
+        except Exception:
+            continue
+        for hit in hits:
+            ref = getattr(hit, "reference_name", None)
+            ident = getattr(hit, "identity", None)
+            if ref is None or ident is None or ref == n:
+                continue
+            af = _hit_fraction(hit)
+            if af is not None:
+                saw_fraction = True
+            ani = round(float(ident) * 100.0, 2)
+            afp = round((af if af is not None else 0.0) * 100.0, 2)
+            key = frozenset({n, ref})
+            prev = out.get(key)
+            if prev is None or ani > prev[0]:
+                out[key] = (ani, afp)
+
+    if not out or not saw_fraction:
+        return None
+    return out
+
+
 def write_ani_matrix(
     ani: dict[frozenset, float], cands: list[str], path: Path
 ) -> Path:
