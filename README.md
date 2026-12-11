@@ -245,7 +245,7 @@ them automatically.
 
 ```bash
 # Download everything (~35 GB total) — CheckV, geNomad, Pharokka, Kraken2,
-# taxmyPHAGE, dbAPIS and PhaStyle
+# taxmyPHAGE, dbAPIS, PhageRBPdetect and PhaStyle
 phageflow download-databases --all -o ~/phageflow_databases
 ```
 
@@ -270,6 +270,7 @@ phageflow download-databases --kraken2 -o ~/phageflow_databases
 | `--kraken2` | Kraken2 standard-16GB | ~16 GB | AWS genome-idx |
 | `--taxmyphage` | taxmyPHAGE ICTV DB (Module 10) | ~2–6 GB | `taxmyphage install` |
 | `--dbapis` | dbAPIS anti-defense HMMs (Module 11) | ~30 MB | GitHub (azureycy/dbAPIS) |
+| `--phagerbpdetect` | PhageRBPdetect RBP HMMs (Module 12) | ~12 MB | GitHub (dimiboeckaerts/PhageRBPdetection) |
 | `--phastyle` | PhaStyle repo + ProkBERT model (Module 09) | ~100 MB | GitHub + Hugging Face |
 | `--all` | All of the above | ~35 GB | — |
 
@@ -285,7 +286,8 @@ Database paths are resolved in this order (highest first):
 
 `PHAGEFLOW_DB` must contain the layout created by `download-databases`
 (`checkv_db/checkv-db-vX.Y`, `genomad_db`, `pharokka_db`, `k2_db`,
-and optionally `taxmyphage_db`, `dbapis/dbAPIS.hmm`, `PhaStyle`).
+and optionally `taxmyphage_db`, `dbapis/dbAPIS.hmm`,
+`phagerbpdetect/RBPdetect_phageRBPs.hmm`, `PhaStyle`).
 Keys missing from a project/user config fall back to `PHAGEFLOW_DB`.
 
 ### Manual setup (alternative)
@@ -852,9 +854,12 @@ the surface** — the two most therapy-relevant structural traits:
   genome is annotated. Depolymerase calls require an unambiguous enzymatic
   signature, or a weak enzymatic term fused to a tail/structural context, to
   keep precision high.
-- An optional HMM set (e.g. PhageRBPdetect profiles) supplied via `rbp.hmm_db`
-  adds sequence-profile RBP evidence through `hmmsearch`; skipped silently when
-  absent.
+- An optional HMM set (**PhageRBPdetect**, Boeckaerts et al. 2022) adds
+  sequence-profile RBP evidence through `hmmsearch`. Install it with
+  `phageflow download-databases --phagerbpdetect` (or `--all`), which fetches the
+  92-profile HMM file and points `rbp.hmm_db` at it. `hmmsearch` is already a
+  dependency (Module 11), so this needs **no new tool or environment**; the step
+  is skipped silently when `rbp.hmm_db` is unset.
 - Per-candidate `rbp_summary.tsv` + run-level `rbp_aggregate.tsv` (RBP /
   depolymerase counts, `has_depolymerase`, loci). The depolymerase flag is
   surfaced as a genome feature in the Module 14 synthesis.
@@ -1041,7 +1046,7 @@ criteria.
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `enabled` | true | Classify annotated proteins into RBPs + depolymerases |
-| `hmm_db` | — | Optional PhageRBPdetect-style HMM profiles (`.hmm` file/dir) |
+| `hmm_db` | — | Optional PhageRBPdetect HMM profiles (`.hmm` file/dir); set automatically by `download-databases --phagerbpdetect` |
 | `evalue` | 1e-5 | `hmmsearch` E-value threshold (HMM step only) |
 
 ---
@@ -1052,9 +1057,6 @@ criteria.
 |-----------|---------|-------------|
 | `enabled` | true | Emit the per-candidate genome-recovery class + feature report |
 | `min_completeness` | 90.0 | CheckV completeness (%) for the complete/draft vs partial split |
-| `temperate_fails` | true | Legacy toggle — kept for back-compat only; no longer gates (lifestyle is reported as a feature) |
-| `amr_fails` | true | Legacy toggle — kept for back-compat only; no longer gates (AMR is reported as a feature) |
-| `virulence_fails` | true | Legacy toggle — kept for back-compat only; no longer gates (virulence is reported as a feature) |
 
 ---
 
@@ -1513,8 +1515,26 @@ Planned, not yet implemented — each awaits explicit go-ahead:
 - [ ] **Multi-evidence consensus layer ("Nivel A")** — a run-level synthesis that
   combines viral_confidence, quality tier, lifestyle and taxonomy into a single
   ranked candidate table.
-- [ ] **`download-databases` wiring** for the optional DBs (dbAPIS,
-  PhageRBPdetect HMMs) so they install in one command.
+- [x] **`download-databases` wiring** for the optional HMM DBs — both dbAPIS
+  (Module 11) and PhageRBPdetect (Module 12, `--phagerbpdetect`) now install in
+  one command and auto-write their config path. Both reuse `hmmsearch`, already a
+  dependency, so neither adds a tool or environment.
+
+**Annotation-improvement options (evaluated, not default)** — each would enrich
+Module 07's functional annotation of hypothetical proteins but needs heavier
+dependencies than the "no dedicated env / no broken deps" rule allows by default;
+candidates for an opt-in, isolated-env add on explicit request:
+
+- [ ] **Phold** (Bouras et al.) — structure-based annotation via the ProstT5
+  protein language model + Foldseek against a structural database. Markedly
+  improves hypothetical-protein annotation over sequence-only PHROGs, but pulls in
+  ProstT5 + Foldseek and a multi-GB structural DB (GPU strongly recommended).
+- [ ] **Phynteny** (Grigson et al.) — assigns function to Pharokka's remaining
+  hypothetical proteins from **gene synteny** (a deep-learning model over PHROG
+  gene order). Lighter than Phold but ships a TensorFlow/Keras model that can
+  clash with the pinned ML stack; would run as an optional post-Pharokka step.
+- [ ] **iPHoP host prediction** — see the deferred note above (dedicated env +
+  >100 GB DB); would be the final module, isolated env, on explicit request.
 
 ---
 

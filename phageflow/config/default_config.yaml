@@ -147,8 +147,11 @@ counterdefense:
 rbp:
   enabled: true           # classify annotated proteins into RBPs + depolymerases
                           # (reuses Pharokka PHROG annotations; no new heavy dep)
-  hmm_db:                 # optional PhageRBPdetect-style HMM profiles (hmmsearch)
-                          # (Boeckaerts et al. 2022). Adds profile RBP evidence.
+  hmm_db:                 # optional PhageRBPdetect HMM profiles (hmmsearch; adds
+                          # profile RBP evidence — Boeckaerts et al. 2022). Set
+                          # automatically by: phageflow download-databases
+                          # --phagerbpdetect (or --all). hmmsearch is already a
+                          # dependency (Module 11), so no new tool/env is needed.
   evalue: 1.0e-5          # hmmsearch reporting E-value threshold (HMM step only)
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -158,11 +161,6 @@ therapeutic:
   enabled: true           # aggregate completeness + lifestyle + gene content +
                           # taxonomy into a genome-recovery class + feature report
   min_completeness: 90.0  # CheckV completeness (%) for the complete/draft vs partial split
-  # Legacy exclusion toggles — kept for back-compat only; no longer used
-  # (lifestyle / AMR / virulence are reported as features, never as pass/fail).
-  temperate_fails: true
-  amr_fails: true
-  virulence_fails: true
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Module 13 — inter-candidate comparative genomics (redundancy / cocktail design)

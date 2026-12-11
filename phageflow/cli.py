@@ -1039,6 +1039,7 @@ def cmd_doctor(config, project):
         ("Kraken2 (02)",       cfg.databases.kraken2,       False),
         ("taxmyPHAGE (10)",    cfg.taxonomy.db,             False),
         ("dbAPIS (11)",        cfg.counterdefense.db,       False),
+        ("PhageRBPdetect (12)", cfg.rbp.hmm_db,             False),
         ("PhaStyle (09)",      cfg.lifestyle.phastyle_path, False),
     ]
     missing_req_db: list[str] = []
@@ -1424,13 +1425,15 @@ def _latest_kraken2_standard16_url() -> tuple[str, str]:
               help="Download taxmyPHAGE ICTV database (Module 10).")
 @click.option("--dbapis",   is_flag=True, default=False,
               help="Download dbAPIS anti-defense HMM profiles (Module 11).")
+@click.option("--phagerbpdetect", is_flag=True, default=False,
+              help="Download PhageRBPdetect RBP HMM profiles (Module 12).")
 @click.option("--phastyle", is_flag=True, default=False,
               help="Clone PhaStyle and fetch its ProkBERT model (Module 09 lifestyle); "
                    "also needs `pip install --no-deps prokbert==0.0.48`.")
 @click.option("--all",      "all_dbs", is_flag=True, default=False,
               help="Download all databases (recommended for first-time setup).")
 def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
-                           taxmyphage, dbapis, phastyle, all_dbs):
+                           taxmyphage, dbapis, phagerbpdetect, phastyle, all_dbs):
     """Download PhageFlow databases and write config to ~/.config/phageflow/config.yaml.
 
     \b
@@ -1446,9 +1449,10 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
       phageflow download-databases --phastyle -o ~/phageflow_databases
 
     \b
-    --all covers the core DBs plus taxmyPHAGE (Module 10), dbAPIS (Module 11)
-    and PhaStyle (Module 09). A PhaStyle failure is reported but does not abort
-    the rest of the setup (Module 09 then falls back to integrase evidence).
+    --all covers the core DBs plus taxmyPHAGE (Module 10), dbAPIS (Module 11),
+    PhageRBPdetect (Module 12) and PhaStyle (Module 09). A PhaStyle failure is
+    reported but does not abort the rest of the setup (Module 09 then falls back
+    to integrase evidence).
     """
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -1460,6 +1464,7 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
     if all_dbs or kraken2:    dbs_to_download.append("kraken2")
     if all_dbs or taxmyphage: dbs_to_download.append("taxmyphage")
     if all_dbs or dbapis:     dbs_to_download.append("dbapis")
+    if all_dbs or phagerbpdetect: dbs_to_download.append("phagerbpdetect")
     if all_dbs or phastyle:   dbs_to_download.append("phastyle")
 
     if not dbs_to_download:
@@ -1599,6 +1604,30 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
         section_paths.setdefault("counterdefense", {})["db"] = str(hmm_path)
         log_ok(f"  dbAPIS → {hmm_path}")
 
+    def _dl_phagerbpdetect():
+        import urllib.request
+        log_info("  PhageRBPdetect RBP HMM profiles (~12 MB)")
+        db_dir = out / "phagerbpdetect"
+        db_dir.mkdir(parents=True, exist_ok=True)
+        # Boeckaerts et al. 2022 (Viruses 14:1329) distribute the RBP profile set
+        # as a single HMMER3 file in the versioned GitHub repo. hmmsearch reads a
+        # plain .hmm directly (no hmmpress needed); Module 12 uses hmmsearch,
+        # which is already a dependency (Module 11 / dbAPIS), so no new tool or
+        # environment is required.
+        base = ("https://raw.githubusercontent.com/dimiboeckaerts/"
+                "PhageRBPdetection/main/data")
+        hmm_url  = f"{base}/RBPdetect_phageRBPs.hmm"
+        hmm_path = db_dir / "RBPdetect_phageRBPs.hmm"
+        log_info(f"  Downloading from {hmm_url}")
+        urllib.request.urlretrieve(hmm_url, hmm_path)
+        with open(hmm_path, "rb") as fh:          # HMMER3 files start with "HMMER"
+            if not fh.read(5).startswith(b"HMMER"):
+                hmm_path.unlink(missing_ok=True)
+                raise RuntimeError(f"{hmm_url} did not return an HMMER profile "
+                                   "database (the download location may have moved)")
+        section_paths.setdefault("rbp", {})["hmm_db"] = str(hmm_path)
+        log_ok(f"  PhageRBPdetect → {hmm_path}")
+
     def _dl_phastyle():
         log_info("  PhaStyle (ProkBERT lifestyle model, ~100 MB)")
         kv = _install_phastyle(out)
@@ -1608,7 +1637,8 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
     _dispatch = {
         "checkv": _dl_checkv, "genomad": _dl_genomad, "pharokka": _dl_pharokka,
         "kraken2": _dl_kraken2, "taxmyphage": _dl_taxmyphage,
-        "dbapis": _dl_dbapis, "phastyle": _dl_phastyle,
+        "dbapis": _dl_dbapis, "phagerbpdetect": _dl_phagerbpdetect,
+        "phastyle": _dl_phastyle,
     }
     for i, name in enumerate(dbs_to_download, 1):
         log_info(f"  [{i}/{len(dbs_to_download)}] {name}")

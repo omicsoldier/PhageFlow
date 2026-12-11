@@ -5,7 +5,24 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **PhageRBPdetect RBP HMMs installable in one command (`cli.py`).**
+  `phageflow download-databases --phagerbpdetect` (and `--all`) now fetches the
+  PhageRBPdetect HMM profile set (Boeckaerts et al. 2022, *Viruses* 14:1329; 92
+  profiles, ~12 MB, from the versioned GitHub repo) and auto-writes
+  `rbp.hmm_db` to the user config, activating the optional profile-based RBP
+  evidence in Module 12. It reuses `hmmsearch` (already required by Module 11 /
+  dbAPIS), so it adds **no new tool or environment**; `phageflow doctor` now
+  reports PhageRBPdetect status.
+
 ### Changed
+- **Removed the unused legacy therapeutic exclusion toggles
+  (`utils/config.py`, `config/default_config.yaml`).** `temperate_fails`,
+  `amr_fails` and `virulence_fails` were read into `TherapeuticConfig` but never
+  used — Module 14 reports lifestyle / AMR / virulence as descriptive genome
+  features, not pass/fail gates. Dropped the fields, their config parsing and the
+  default-config entries. The config parser ignores unknown keys, so an existing
+  config.yaml that still lists them keeps loading unchanged.
 - **Less redundant per-candidate console output in modules 07/09/10
   (`modules/annotate.py`, `modules/lifestyle.py`, `modules/taxonomy.py`).** Each
   candidate previously printed its CDS counts, PhaStyle call/probability or

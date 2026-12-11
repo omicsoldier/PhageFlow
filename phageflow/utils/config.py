@@ -140,11 +140,6 @@ class TherapeuticConfig:
     # Module 14 — genome synthesis (pure bioinformatic aggregation, no new tools)
     enabled:          bool  = True
     min_completeness: float = 90.0   # CheckV completeness (%) for the complete/draft vs partial split
-    # Legacy therapeutic exclusion toggles — kept for config/back-compat only;
-    # the module no longer gates on lifestyle/AMR/virulence (reported as features).
-    temperate_fails:  bool  = True
-    amr_fails:        bool  = True
-    virulence_fails:  bool  = True
 
 
 @dataclass
@@ -495,9 +490,6 @@ def load_config(
         th = raw["therapeutic"]
         cfg.therapeutic.enabled          = bool( th.get("enabled",          cfg.therapeutic.enabled))
         cfg.therapeutic.min_completeness = float(th.get("min_completeness", cfg.therapeutic.min_completeness))
-        cfg.therapeutic.temperate_fails  = bool( th.get("temperate_fails",  cfg.therapeutic.temperate_fails))
-        cfg.therapeutic.amr_fails        = bool( th.get("amr_fails",        cfg.therapeutic.amr_fails))
-        cfg.therapeutic.virulence_fails  = bool( th.get("virulence_fails",  cfg.therapeutic.virulence_fails))
 
     # compare
     if raw.get("compare"):

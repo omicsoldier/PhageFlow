@@ -29,7 +29,7 @@ config en `~/.config/phageflow/config.yaml`).
 | dbAPIS | ✅ instalada | `dbAPIS.hmm` (opcional, Módulo 11) |
 | PhaStyle | ✅ instalada | repo + modelo local (opcional, Módulo 09) |
 | Kraken2 | ✅ instalada | **Standard-16** (capada 16 GB, release 20261022; archaea+bacteria+viral+plasmid+human, +Bracken) en `~/phageflow_databases/k2_db` |
-| RBP HMMs | ⬜ no configurada | opcional (Módulo 12); se salta sin error |
+| RBP HMMs (PhageRBPdetect) | ⬜ opcional | instalar con `phageflow download-databases --phagerbpdetect` (Módulo 12; usa hmmsearch, ya instalado) |
 
 **Notas de entorno**
 - Kraken2 ya instalada: habilita el modo host-removal Kraken2 y el diagnóstico de
