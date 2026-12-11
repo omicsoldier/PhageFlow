@@ -629,13 +629,7 @@ def _save_delta_report(
         writer.writeheader()
         writer.writerows(rows)
 
-    n_yes = sum(1 for r in rows if r["annotated"] == "yes")
-    n_no  = len(rows) - n_yes
-    log_ok(
-        f"  [CDS report] {len(rows)} CDS | "
-        f"annotated={n_yes} hypothetical={n_no} "
-        f"→ {path.name}"
-    )
+    log_ok(f"  [CDS report] → {path.name}")
 
 # ── Rich display helpers ──────────────────────────────────────────────────────
 

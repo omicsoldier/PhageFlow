@@ -6,6 +6,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- **Less redundant per-candidate console output in modules 07/09/10
+  (`modules/annotate.py`, `modules/lifestyle.py`, `modules/taxonomy.py`).** Each
+  candidate previously printed its CDS counts, PhaStyle call/probability or
+  taxonomy genus/species twice — once in a per-tool line and again in the
+  per-candidate completion line. The per-tool success lines no longer repeat
+  those values: the `[CDS report]` line now shows only the output path, and the
+  PhaStyle/taxmyPHAGE success lines are dropped in favour of the completion
+  line (failure/"no usable result" warnings are unchanged). No behavioural or
+  output-file change.
 - **ANI-based dereplication at MIUViG vOTU thresholds (`modules/quality.py`,
   `modules/ani.py`).** Module 06 now dereplicates annotation-ready candidates
   with skani ANI + aligned fraction (via the optional Pyskani binding) at the

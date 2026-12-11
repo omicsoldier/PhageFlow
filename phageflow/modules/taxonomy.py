@@ -33,7 +33,7 @@ from rich.panel import Panel
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
-    log_step, log_info, log_ok, log_warn, console, is_compact, log_completion,
+    log_step, log_info, log_warn, console, is_compact, log_completion,
 )
 from phageflow.utils.tools import check_tool, run_silent, mkdirs
 from phageflow.utils.tsv import summary_is_final, upsert_aggregate, write_row_tsv
@@ -162,11 +162,9 @@ def _run_taxmyphage(genome, candidate_id, out_dir, cfg, log_f, force,
         return {**empty, "status": "error"}
 
     parsed = _parse_summary(out_dir, genome)
-    if parsed["status"] in ("ok", "novel_species", "novel_genus"):
-        g = parsed["ranks"].get("genus", "") or "—"
-        s = parsed["ranks"].get("species", "") or "—"
-        log_ok(f"  [taxmyPHAGE] genus={g}  species={s}  ({parsed['status']})")
-    else:
+    # genus/species/status are reported once in the per-candidate completion
+    # line; only flag a missing summary here to avoid printing them twice.
+    if parsed["status"] not in ("ok", "novel_species", "novel_genus"):
         log_warn(f"  [taxmyPHAGE] no usable summary ({parsed['status']})")
         active_warnings.append(f"taxmyphage produced no usable summary ({parsed['status']})")
     return parsed

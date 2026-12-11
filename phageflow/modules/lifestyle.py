@@ -47,7 +47,7 @@ from rich.panel import Panel
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
-    log_step, log_info, log_ok, log_warn, console, is_compact, log_completion,
+    log_step, log_info, log_warn, console, is_compact, log_completion,
 )
 from phageflow.utils.tools import run_silent, mkdirs
 from phageflow.utils.tsv import summary_is_final, upsert_aggregate, write_row_tsv
@@ -280,9 +280,9 @@ def _run_phastyle(genome: Path, out_dir: Path, cfg, log_f: Path) -> dict:
         return {"call": "", "prob": "", "status": "error"}
 
     result = _parse_phastyle(pred_tsv)
-    if result["status"] == "ok":
-        log_ok(f"  [PhaStyle] {result['call']} (p={result['prob']})")
-    else:
+    # Success is reported once in the per-candidate completion line; only flag
+    # a missing prediction here to avoid printing the call/prob twice.
+    if result["status"] != "ok":
         log_warn(f"  [PhaStyle] no usable prediction in {pred_tsv.name}")
     return result
 
