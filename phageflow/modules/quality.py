@@ -1489,6 +1489,42 @@ def _print_completion_panel(
 
 # ── Read recruitment + coverage ──────────────────────────────────────────────
 
+def _write_combined_reference(candidates: list, out_path: Path) -> dict:
+    """Write a combined reference FASTA for read-recruitment coverage.
+
+    Every contig gets a UNIQUE sequence name and the returned dict maps each
+    name back to its candidate id (``fa.stem``). Single-contig candidates keep
+    the bare candidate id (the common case); a multi-contig candidate (e.g. a
+    bin-rescue bin) would otherwise emit several records with the *same* name,
+    producing duplicate ``@SQ`` entries that make samtools abort the whole
+    mapping pipeline — so its contigs get a ``__c{n}`` suffix. Per-candidate
+    depth is later aggregated across all of a candidate's contigs via this map.
+    """
+    seqname_to_cand: dict = {}
+    with open(out_path, "w") as out:
+        for fa in candidates:
+            cand_id = Path(fa).stem
+            records: list = []            # one entry per contig (sequence only)
+            seq_parts: list = []
+            with open(fa) as f:
+                for line in f:
+                    if line.startswith(">"):
+                        if seq_parts:
+                            records.append("".join(seq_parts))
+                            seq_parts = []
+                    else:
+                        seq_parts.append(line.rstrip())
+            if seq_parts:
+                records.append("".join(seq_parts))
+
+            multi = len(records) > 1
+            for i, seq in enumerate(records, start=1):
+                seq_name = f"{cand_id}__c{i}" if multi else cand_id
+                seqname_to_cand[seq_name] = cand_id
+                out.write(f">{seq_name}\n{seq}\n")
+    return seqname_to_cand
+
+
 def _read_recruitment_coverage(
     candidates:      list,
     sample_id:       str,
@@ -1531,24 +1567,8 @@ def _read_recruitment_coverage(
     depth_tsv = cov_dir / "depth.tsv"
     threads   = cfg.threads
 
-    # Combined reference: use candidate_id as header for easy depth parsing
-    with open(combined, "w") as out:
-        for fa in candidates:
-            cand_id = fa.stem
-            seq_parts: list[str] = []
-            with open(fa) as f:
-                for line in f:
-                    if line.startswith(">"):
-                        if seq_parts:
-                            out.write("".join(seq_parts))
-                            out.write("\n")
-                        out.write(f">{cand_id}\n")
-                        seq_parts = []
-                    else:
-                        seq_parts.append(line.rstrip())
-            if seq_parts:
-                out.write("".join(seq_parts))
-                out.write("\n")
+    # Combined reference with unique per-contig names (maps back to candidate).
+    seqname_to_cand = _write_combined_reference(candidates, combined)
 
     try:
         run_silent(["bwa-mem2", "index", str(combined)], log_file=log_f)
@@ -1582,9 +1602,13 @@ def _read_recruitment_coverage(
             if len(parts) < 3:
                 continue
             try:
-                depths_by_cand[parts[0]].append(int(parts[2]))
+                depth = int(parts[2])
             except ValueError:
                 continue
+            # Map the (possibly suffixed) contig name back to its candidate so a
+            # multi-contig candidate's depth is aggregated under one id.
+            cand_id = seqname_to_cand.get(parts[0], parts[0])
+            depths_by_cand[cand_id].append(depth)
 
     results: dict[str, dict] = {}
     for cand_id, depths in depths_by_cand.items():

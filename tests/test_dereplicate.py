@@ -12,11 +12,14 @@ individually below the coverage cutoff. Summing across blocks fixes it.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import phageflow.modules.quality as quality
 from phageflow.modules.quality import (
     _ani_af_clusters,
     _cluster_paf_rows,
     _merge_clusterings,
+    _write_combined_reference,
 )
 
 
@@ -175,3 +178,48 @@ def test_merge_clusterings_ignores_unknown_ids():
     singles = ["a", "b"]
     merged = _merge_clusterings(singles, [["a", "b", "ghost"]])
     assert _groups_as_sets(merged) == [["a", "b"]]
+
+
+# ── _write_combined_reference (unique names for coverage read-recruitment) ──────
+
+def _seq_names(fasta: Path) -> list[str]:
+    return [ln[1:].strip() for ln in fasta.read_text().splitlines()
+            if ln.startswith(">")]
+
+
+def test_combined_reference_single_contig_keeps_bare_id(tmp_path):
+    """Single-contig candidates keep the bare candidate id (common case)."""
+    fa = tmp_path / "gutvir02_001.fasta"
+    fa.write_text(">contigA\nACGTACGT\n")
+    out = tmp_path / "combined.fasta"
+    mapping = _write_combined_reference([fa], out)
+    assert _seq_names(out) == ["gutvir02_001"]
+    assert mapping == {"gutvir02_001": "gutvir02_001"}
+
+
+def test_combined_reference_multicontig_names_are_unique(tmp_path):
+    """A multi-contig (bin-rescue) candidate must NOT emit duplicate names —
+    duplicate @SQ entries abort the samtools pipeline (gutvir02_091 bug)."""
+    fa = tmp_path / "gutvir02_091.fasta"
+    fa.write_text(">c1\nACGT\n>c2\nTTTT\n>c3\nGGGG\n")
+    out = tmp_path / "combined.fasta"
+    mapping = _write_combined_reference([fa], out)
+    names = _seq_names(out)
+    assert len(names) == len(set(names)) == 3          # all unique
+    assert names == ["gutvir02_091__c1", "gutvir02_091__c2", "gutvir02_091__c3"]
+    # every suffixed contig maps back to the one candidate id
+    assert set(mapping.values()) == {"gutvir02_091"}
+
+
+def test_combined_reference_mixed_candidates_unique_across_set(tmp_path):
+    fa1 = tmp_path / "gutvir02_001.fasta"
+    fa1.write_text(">x\nACGT\n")
+    fa2 = tmp_path / "gutvir02_091.fasta"
+    fa2.write_text(">a\nAAAA\n>b\nCCCC\n")
+    out = tmp_path / "combined.fasta"
+    mapping = _write_combined_reference([fa1, fa2], out)
+    names = _seq_names(out)
+    assert len(names) == len(set(names))               # no collisions overall
+    assert mapping["gutvir02_001"] == "gutvir02_001"
+    assert mapping["gutvir02_091__c1"] == "gutvir02_091"
+    assert mapping["gutvir02_091__c2"] == "gutvir02_091"
