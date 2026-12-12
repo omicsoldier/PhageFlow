@@ -6,6 +6,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **Coverage validation no longer aborts on multi-contig candidates
+  (`modules/quality.py`).** The Module 06 read-recruitment coverage step wrote
+  every contig of a candidate under the bare candidate id, so a multi-contig
+  candidate (e.g. a bin-rescue bin) emitted several records with the same name.
+  That produced duplicate `@SQ` entries, which made `samtools view/sort` exit 1
+  (`Duplicate entry ... in sam header`) and skipped coverage/integrity validation
+  for *all* candidates in the sample. The combined reference now gives each
+  contig a unique name (`{cand}__c{n}` for multi-contig candidates, bare id
+  otherwise) via a new `_write_combined_reference` helper, and per-candidate
+  depth is aggregated back through the returned name→candidate map. Added 3 tests.
 - **MEGAHIT no longer aborts on 300 bp reads (`modules/assembly.py`).** For PE300
   input the k-mer selector extended the MEGAHIT `--k-list` up to 281, but
   MEGAHIT's hard maximum is k=255, so MEGAHIT exited with status 1 on every PE300
