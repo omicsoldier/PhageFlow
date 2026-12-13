@@ -2,18 +2,24 @@
 
 The pipeline writes each candidate's artifacts across several module trees
 (``results/07_annotation/…``, ``reports/08_resistance/…`` and so on). This
-module gathers them into one curated folder per phage, named
-``{candidate_id}-{taxon}`` (id first so folders sort by candidate quality
-order, taxon as a readable tag), so a candidate's sequence, annotation, plots
-and reports sit together ready for hand-off or deposition::
+module gathers them into one curated folder per phage, grouped by Module 06
+quality tier in a numbered subfolder (so a file browser lists the best
+candidates first) and named ``{candidate_id}-{taxon}`` (id first, taxon as a
+readable tag), so a candidate's sequence, annotation, plots and reports sit
+together ready for hand-off or deposition::
 
-    final/{sample}/{candidate_id}-{taxon}/
+    final/{sample}/{N_tier}/{candidate_id}-{taxon}/
     ├── REPORT.md            human-readable one-page summary
     ├── candidate.json       the manifest row + the list of bundled files
     ├── sequence/            the annotation-ready genome FASTA
     ├── annotation/          GBK / GFF / proteins / per-CDS predictions
     ├── plots/               circular genome map (PNG + SVG)
     └── reports/             the per-candidate 08–14 summary TSVs
+
+The quality tiers are ``1_complete``, ``2_high-quality``, ``3_medium-quality``,
+``4_large-nd`` and ``5_bin-rescue`` (a candidate with no recognised tier lands
+in ``9_other``); the numeric prefix keeps the alphabetical sort in quality
+order.
 
 One extra folder is written once per *sample* (the assembly graph is shared by
 all of a sample's candidates), as a backup for visual inspection in Bandage::
@@ -93,10 +99,12 @@ def run(
     for genome in candidates:
         candidate_id = Path(genome).stem
         row = manifest.get(candidate_id, {})
-        # id first (folders sort by candidate quality order) + a short taxon tag.
-        # A single hyphen marks the id/taxon boundary: ids and slugs only ever
-        # contain word chars and underscores, so '-' is never ambiguous.
-        dest = final_root / f"{candidate_id}-{_taxon_slug(row)}"
+        # Group by Module 06 quality tier (complete / high-quality / …) in a
+        # numbered subfolder so a file browser lists the best candidates first.
+        # Within it: id first + a short taxon tag. A single hyphen marks the
+        # id/taxon boundary — ids and slugs only ever contain word chars and
+        # underscores, so '-' is never ambiguous.
+        dest = final_root / _tier_dir(row) / f"{candidate_id}-{_taxon_slug(row)}"
         bundled = _bundle_one(cfg, sample_id, candidate_id, genome, dest,
                               row, copy=copy, force=force)
         made.append(dest)
@@ -217,6 +225,27 @@ def _taxon_slug(row: dict) -> str:
         if v and v != "Unknown":
             return _slug(v)
     return "unclassified"
+
+
+# Module 06 quality tiers → numbered final/ subfolder. The numeric prefix keeps
+# a file browser's alphabetical sort in quality order (complete first), which a
+# bare tier name would not ("large-nd" sorts before "medium-quality"). A
+# candidate whose tier is missing or unrecognised lands in a trailing bucket.
+_TIER_DIRS: dict[str, str] = {
+    "complete":        "1_complete",
+    "high-quality":    "2_high-quality",
+    "medium-quality":  "3_medium-quality",
+    "large-nd":        "4_large-nd",
+    "bin-rescue":      "5_bin-rescue",
+}
+_TIER_DIR_OTHER = "9_other"
+
+
+def _tier_dir(row: dict) -> str:
+    """Numbered quality-tier subfolder for a candidate, from its manifest row.
+    Falls back to ``checkv_quality`` then to a trailing ``9_other`` bucket."""
+    tier = (row.get("tier") or row.get("checkv_quality") or "").strip().lower()
+    return _TIER_DIRS.get(tier, _TIER_DIR_OTHER)
 
 
 def _read_manifest(path: Path) -> dict[str, dict]:

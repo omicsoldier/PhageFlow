@@ -37,11 +37,11 @@ def _make_tree(base: Path, sample="uce01", cid="uce01_001"):
         d.mkdir(parents=True)
         (d / f"{cid}_{kind}_summary.tsv").write_text("status\nok\n")
 
-    # manifest with a display_name + taxon (genus) for the final folder name
+    # manifest with a display_name + taxon (genus) + Module 06 quality tier
     reports.mkdir(parents=True, exist_ok=True)
     (reports / "candidates_manifest.tsv").write_text(
-        "candidate_id\tdisplay_name\ttaxmyphage_genus\tgenome_class\tlifestyle\n"
-        f"{cid}\tTaipeivirus sp. {cid}\tTaipeivirus\tcomplete\tLytic\n")
+        "candidate_id\tdisplay_name\ttaxmyphage_genus\ttier\tgenome_class\tlifestyle\n"
+        f"{cid}\tTaipeivirus sp. {cid}\tTaipeivirus\tcomplete\tcomplete\tLytic\n")
 
     cfg = Config(workdir=base)
     cfg.set_output_dir(results)
@@ -54,9 +54,10 @@ def test_bundle_collects_and_names_by_display_name(tmp_path: Path):
     dests = bundle.run(cfg, sample_id=sample)
     assert len(dests) == 1
     dest = dests[0]
-    # folder named {candidate_id}-{taxon} (id first → sorts by quality order)
+    # folder named {candidate_id}-{taxon} (id first → sorts by quality order),
+    # grouped under its numbered Module 06 quality-tier subfolder
     assert dest.name == f"{cid}-Taipeivirus"
-    assert dest.parent == tmp_path / "final" / sample
+    assert dest.parent == tmp_path / "final" / sample / "1_complete"
 
     # the expected artifacts landed
     assert (dest / "sequence" / f"{cid}.fasta").exists()
@@ -119,11 +120,25 @@ def test_bundle_cli_requires_sample_or_genome(tmp_path: Path):
 
 
 def test_bundle_unknown_candidate_falls_back_to_unclassified(tmp_path: Path):
-    """A candidate absent from the manifest gets the 'unclassified' taxon slug."""
+    """A candidate absent from the manifest gets the 'unclassified' taxon slug
+    and lands in the trailing '9_other' tier bucket."""
     cfg, sample, cid = _make_tree(tmp_path)
     (tmp_path / "reports" / "candidates_manifest.tsv").unlink()
     dest = bundle.run(cfg, sample_id=sample)[0]
     assert dest.name == f"{cid}-unclassified"
+    assert dest.parent == tmp_path / "final" / sample / "9_other"
+
+
+def test_tier_dir_maps_all_quality_tiers():
+    # each Module 06 tier → its numbered subfolder; unknown/missing → 9_other
+    assert bundle._tier_dir({"tier": "complete"}) == "1_complete"
+    assert bundle._tier_dir({"tier": "high-quality"}) == "2_high-quality"
+    assert bundle._tier_dir({"tier": "medium-quality"}) == "3_medium-quality"
+    assert bundle._tier_dir({"tier": "large-nd"}) == "4_large-nd"
+    assert bundle._tier_dir({"tier": "bin-rescue"}) == "5_bin-rescue"
+    assert bundle._tier_dir({}) == "9_other"
+    # falls back to checkv_quality when tier is absent
+    assert bundle._tier_dir({"checkv_quality": "complete"}) == "1_complete"
 
 
 def test_bundle_backs_up_assembly_graph(tmp_path: Path):

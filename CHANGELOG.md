@@ -54,6 +54,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   reports PhageRBPdetect status.
 
 ### Changed
+- **Final bundles are grouped by Module 06 quality tier
+  (`modules/bundle.py`).** Each candidate's folder now sits inside a numbered
+  tier subfolder — `final/{sample}/1_complete/`, `2_high-quality/`,
+  `3_medium-quality/`, `4_large-nd/`, `5_bin-rescue/` (unrecognised/missing
+  tier → `9_other/`) — instead of all candidates sharing one flat directory.
+  The numeric prefix keeps a file browser's alphabetical sort in quality order
+  (a bare tier name would list `large-nd` before `medium-quality`). The
+  per-candidate folder inside keeps its `{candidate_id}-{taxon}` name, and the
+  shared `assembly_graph/` stays at the sample root. Tier comes from the
+  manifest `tier` column (falling back to `checkv_quality`). Added `_tier_dir`
+  and tests.
 - **Module 07 annotation now runs candidates concurrently
   (`modules/annotate.py`, `modules/runner.py`, `utils/config.py`).** Each
   Pharokka invocation reloads its databases, so the per-candidate cost is
