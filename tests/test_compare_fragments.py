@@ -181,3 +181,23 @@ def test_write_fragments_tsv(tmp_path):
     # every compared candidate appears exactly once
     for cid in _UCE04:
         assert body.count(cid) == 1
+
+
+def test_species_panel_collapses_singletons(tmp_path, capsys):
+    """The console panel enumerates multi-candidate groups but collapses the
+    many singleton (distinct) groups into one count — no line per candidate."""
+    cands = [f"s_{i:03d}" for i in range(1, 16)]       # 15 candidates
+    # cluster 1 holds three of them (a redundant group); the rest are singletons
+    sp = {}
+    for i, c in enumerate(cands):
+        sp[c] = 1 if i < 3 else (i + 1)
+    sim = {frozenset({a, b}): 99.0
+           for i, a in enumerate(cands[:3]) for b in cands[i + 1:3]}
+    n_species = len({*sp.values()})
+    compare._print_panel("s", tmp_path, cands, n_species, n_redundant=2,
+                         sp_clusters=sp, species_t=95.0, sim=sim)
+    out = capsys.readouterr().out
+    assert "singleton group(s)" in out            # singletons summarised
+    assert "group 1:" in out                       # the multi-member group shown
+    # the 12 singleton clusters are NOT enumerated one per line
+    assert "group 5:" not in out

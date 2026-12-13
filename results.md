@@ -379,6 +379,63 @@ son **lisados multi-fago**: cada una recupera varios genomas distintos.
 
 ---
 
+## Datasets SRA públicos (metagenomas intestinales)
+
+Series de prueba descargadas de SRA (viromas intestinales humanos) usadas para
+desarrollar y validar el **modo metagenoma** del pipeline: sin host conocido →
+host-removal **Kraken2** (sin accesiones), cobertura de recrutamiento solo
+breadth sobre submuestra, y las mejoras de salida (anotación paralela, bundle
+por tier, nombres `{id}-{taxon}`, provenance en `final/`). A diferencia de
+UCE/UISEK (aislados), aquí se esperan **decenas de fagos distintos** por muestra.
+
+### ds5 — SRR22410878 (viroma, Kraken2)
+
+- **Host-removal**: Kraken2 (sin accesiones) → `unclassified 100%`, 198,039 read
+  pairs retenidos (phage=100% / host=0%). Metagenoma inferido correctamente.
+- **Métricas**: QC 422,686 → 396,080 reads (93.7%; Q20/Q30 100%, GC 46.8%);
+  ensamblaje **28,765 contigs NR** (N50 608 bp, largest 95.8 kb) — fragmentado,
+  esperable en viroma; viral-ID **526 contigs virales** (1.8%); **código 15
+  (CrAss-like)** detectado y propagado a Pharokka.
+- **9 candidatos** (complete=3, HQ=1, MQ=1, large-ND=4; 10 drafts, 7
+  dereplicados, 500 descartados). Todos **novel** (taxonomía Unknown):
+  - `ds5_001` 95.8 kb complete DTR **lítico**; `ds5_002` 70.5 kb complete DTR
+    temperado (3 defensa, 1 TA, 1 anti-defensa); `ds5_003` 42.6 kb complete DTR
+    temperado (1 defensa, 3 anti-defensa); `ds5_004` 59 kb HQ temperado;
+    `ds5_005` 53.4 kb MQ lítico; `ds5_006`–`009` large-ND.
+- **Reconciliación (Módulo 13)**: 9 distintos; **G1 = 3 fragmentos**
+  (`ds5_005`+`ds5_007`+`ds5_009`) de un genoma **~103 kb**, completitud combinada
+  **97.5%** @ ~87× → un solo fago roto en fragmentos (no 3 fagos).
+- **0 AMR / 0 virulencia** en los 9.
+- **Uso como baseline de rendimiento**: anotación serial **~17 min** → paralela
+  (3-way) **~12.5 min**, con **conteos de CDS idénticos** candidato por candidato
+  (validación del refactor de paralelización, PR #89).
+
+### ds4 — SRR4295175 (viroma profundo, Kraken2)
+
+- **Host-removal**: Kraken2 (sin accesiones) → `unclassified 100%`, 3,092,367
+  read pairs retenidos (phage=100% / host=0%).
+- **Métricas**: QC 7,122,940 → 6,184,734 reads (86.8%; PE300, 1.63 Gbp, GC 37.4%);
+  ensamblaje **11,596 contigs NR** (N50 3,386 bp, largest 188.9 kb); viral-ID
+  **1,648 contigs virales** (14.2%); **código 15 (CrAss-like)** propagado.
+- **73 candidatos** (complete=25, HQ=23, MQ=21, large-ND=4; 65 drafts, 50
+  dereplicados, 1,460 descartados). **Primer dataset con taxones asignados**:
+  *Fahrevirus* (`ds4_002`), *Kehishuvirus* (`004`), *Jahgtovirus* (`005`),
+  *Endlipuvirus intestinihominis* (`006`), *Microviridae* (`025`/`037`/`047`);
+  el resto novel. Varios genomas completos grandes (`ds4_001` 188.9 kb DTR).
+- **Reconciliación (Módulo 13)**: 73 distintos, 0 redundantes; **2 genomas
+  fragmentados** — **G1 = 16 fragmentos** de ~45 kb y **G2 = 4 fragmentos** de
+  ~21 kb. ⚠️ Ambos con **completitud combinada >100%** (G1 958.8%, G2 295.3%):
+  señal de **solapamiento o cepas mezcladas** en el grupo, no un único genoma
+  limpio — limitación a tener en cuenta al interpretar los grupos de este viroma.
+- **0 AMR / 0 virulencia** en los 73; varios con defensa / anti-defensa / TA.
+- **Rescate**: 9,323 moléculas de 11,596 contigs (8 completas, 7 circulares);
+  1,243 grupos de reconciliación.
+- **Uso**: primer viroma que ejercita a fondo el modo resumen (73 candidatos >
+  umbral 12 → heartbeat en Módulo 07, ~1h35m paralelo), el bundle por tier y los
+  nombres con taxón real (`ds4_002-Fahrevirus`, `ds4_025-Microviridae`).
+
+---
+
 ## Rescate de genomas (señales ortogonales) — demostración
 
 El subsistema de rescate (ahora por defecto en `run`) distingue limpiamente el
