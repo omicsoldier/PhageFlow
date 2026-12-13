@@ -21,6 +21,10 @@ def cfg(tmp_path: Path) -> Config:
 def _stub(monkeypatch, name: str, fn) -> None:
     mod = types.ModuleType(f"phageflow.modules.{name}")
     mod.run = fn
+    # Module 14 is invoked for both run() and its batch summary; stub both so the
+    # runner's `from ... import print_batch_summary, run` resolves.
+    if name == "therapeutic":
+        mod.print_batch_summary = lambda *a, **kw: None
     monkeypatch.setitem(sys.modules, f"phageflow.modules.{name}", mod)
 
 

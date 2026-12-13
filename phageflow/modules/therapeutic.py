@@ -33,7 +33,8 @@ from rich.panel import Panel
 from phageflow.modules.taxonomy import clean_rank
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
-    console, log_info, log_step, log_warn, is_compact, log_completion,
+    console, log_info, log_step, log_warn, is_compact, is_summary,
+    log_completion,
 )
 from phageflow.utils.tools import fasta_header_tags, mkdirs
 from phageflow.utils.tsv import RETRYABLE_STATUSES, upsert_aggregate, write_row_tsv
@@ -115,9 +116,14 @@ def run(
 
     compact_summary = f"{row['genome_class']}  ({row['features']})" \
         if row.get("features") else str(row["genome_class"])
+    # In summary mode (many candidates) a "partial"/"unknown" class is the norm
+    # for fragmented metagenomic assemblies, so do not warn-spam one line per
+    # candidate — the batch summary panel (print_batch_summary) reports the class
+    # breakdown instead. Smaller runs keep the per-candidate warn.
     log_completion(candidate_id, compact_summary,
                    lambda: _print_panel(candidate_id, rpt_dir, row),
-                   warn=(row["genome_class"] in (_CLASS_PARTIAL, _CLASS_UNKNOWN)))
+                   warn=(not is_summary()
+                         and row["genome_class"] in (_CLASS_PARTIAL, _CLASS_UNKNOWN)))
     return summary_tsv
 
 
@@ -256,6 +262,86 @@ _CLASS_COLOR = {
     _CLASS_PARTIAL:  "bold yellow",
     _CLASS_UNKNOWN:  "dim white",
 }
+
+
+_CLASS_ORDER = (_CLASS_COMPLETE, _CLASS_DRAFT, _CLASS_PARTIAL, _CLASS_UNKNOWN)
+
+
+def print_batch_summary(cfg: Config, sample_id: str) -> None:
+    """Aggregate Module 14 across all candidates of *sample_id* into one panel.
+
+    Replaces the per-candidate lines in summary mode: a recovery-class and
+    lifestyle breakdown plus how many candidates carry each notable feature, so
+    a many-candidate metagenome is legible at a glance instead of dozens of
+    near-identical "partial" warnings.
+    """
+    agg = cfg.reports(STEP) / "therapeutic_aggregate.tsv"
+    if not agg.exists():
+        return
+    rows = [r for r in _lookup_all(agg) if r.get("sample_id", "") == sample_id]
+    if not rows:
+        return
+
+    n = len(rows)
+    cls: dict[str, int] = {c: 0 for c in _CLASS_ORDER}
+    life: dict[str, int] = {}
+    feat_tally = {k: 0 for k in
+                  ("n_amr", "n_virulence", "n_toxin_antitoxin",
+                   "n_defense", "n_counterdefense", "n_depolymerase")}
+    n_unclassified = 0
+    for r in rows:
+        cls[r.get("genome_class", "")] = cls.get(r.get("genome_class", ""), 0) + 1
+        lf = (r.get("lifestyle") or "unknown").strip() or "unknown"
+        life[lf] = life.get(lf, 0) + 1
+        if not (r.get("genus") or "").strip():
+            n_unclassified += 1
+        for k in feat_tally:
+            if _int(r.get(k)) > 0:
+                feat_tally[k] += 1
+
+    def _cls_str() -> str:
+        parts = []
+        for c in _CLASS_ORDER:
+            if cls.get(c):
+                parts.append(f"[{_CLASS_COLOR[c]}]{c} {cls[c]}[/{_CLASS_COLOR[c]}]")
+        return "  ".join(parts) if parts else "—"
+
+    life_str = "  ".join(f"{k} {v}" for k, v in sorted(
+        life.items(), key=lambda kv: kv[1], reverse=True))
+
+    _FEAT_LABEL = {
+        "n_amr": "AMR", "n_virulence": "virulence",
+        "n_toxin_antitoxin": "toxin-antitoxin", "n_defense": "defense",
+        "n_counterdefense": "anti-defense", "n_depolymerase": "depolymerase",
+    }
+    feat_str = "  ".join(f"{_FEAT_LABEL[k]} {v}"
+                         for k, v in feat_tally.items() if v) or "none detected"
+
+    lines = [
+        f"[bold]Genome synthesis — {n} candidate(s)[/bold]",
+        f"  [cyan]Recovery class :[/cyan] {_cls_str()}",
+        f"  [cyan]Lifestyle      :[/cyan] {life_str}",
+        f"  [cyan]Unclassified   :[/cyan] {n_unclassified}"
+        "  [dim](possible novel phage)[/dim]",
+        "",
+        "[bold]Candidates carrying each feature[/bold]",
+        f"  {feat_str}",
+        "",
+        "[dim]\"partial\" is expected for short-read metagenomic fragments; "
+        "lifestyle/host range need experimental confirmation.[/dim]",
+        f"  [dim]Full table: {agg}[/dim]",
+    ]
+    console.print(Panel("\n".join(lines),
+                        title=f"[bold cyan]Module 14 summary — {sample_id}[/bold cyan]",
+                        border_style="cyan", padding=(0, 2)))
+
+
+def _lookup_all(path: Path) -> list[dict]:
+    try:
+        with open(path, newline="") as f:
+            return list(csv.DictReader(f, delimiter="\t"))
+    except OSError:
+        return []
 
 
 def _print_panel(candidate_id: str, rpt_dir: Path, row: dict) -> None:

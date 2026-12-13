@@ -46,10 +46,14 @@ import re
 import shutil
 from pathlib import Path
 
+from collections import Counter
+
+from rich.panel import Panel
+
 from phageflow.modules.manifest import MANIFEST_NAME
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
-    log_info, log_ok, log_step, log_warn, log_detail, is_summary,
+    console, log_ok, log_step, log_warn, log_detail, is_summary,
 )
 from phageflow.utils.tools import find_annotation_proteins, mkdirs
 
@@ -145,8 +149,53 @@ def run(
                        frag_groups, force=force)
     _write_reconciled_genomes(final_root, frag_groups, genome_by_cand, force=force)
 
-    log_info(f"  {len(made)} bundle(s) under {final_root}")
+    _print_bundle_panel(sample_id, final_root, made, manifest, candidates,
+                        frag_groups, _read_viral_survey(cfg, sample_id))
     return made
+
+
+def _print_bundle_panel(sample_id, final_root, made, manifest, candidates,
+                        frag_groups, survey) -> None:
+    """One completion panel for the final bundle: how many candidates landed in
+    each quality tier, how many reconciled genome groups, and where to look."""
+    tier_counts = Counter(
+        _tier_dir(dict(manifest.get(Path(g).stem, {}))) for g in candidates)
+    tier_str = "  ".join(f"{d.split('_', 1)[1]} {tier_counts[d]}"
+                         for d in sorted(tier_counts))
+
+    lines = [
+        "[bold]Bundled candidates[/bold]",
+        f"  [cyan]Total        :[/cyan] {len(made)} candidate bundle(s)",
+        f"  [cyan]By tier      :[/cyan] {tier_str or '—'}",
+    ]
+    n_groups = len(frag_groups)
+    if n_groups:
+        n_frag_cands = sum(len(g.get("members", [])) for g in frag_groups.values())
+        lines.append(
+            f"  [cyan]Genome groups:[/cyan] {n_groups} reconciled "
+            f"({n_frag_cands} fragment candidate(s)) [dim]→ count each group as "
+            "ONE phage[/dim]")
+    if survey:
+        lines.append(
+            f"  [cyan]Viral survey :[/cyan] {survey['known']} ({survey['pct']}%) "
+            "of retained reads match known viruses [dim](informational)[/dim]")
+
+    lines += [
+        "",
+        "[bold]Where to look[/bold]",
+        f"  Final bundles : {final_root}",
+        f"  Run summary   : {final_root / _SUMMARY_DIR / 'SUMMARY.md'}",
+    ]
+    if n_groups:
+        lines.append(f"  Genome groups : {final_root / _RECONCILED_DIR}")
+    if (final_root / 'assembly_graph').exists():
+        lines.append(f"  Assembly graph: {final_root / 'assembly_graph'}  "
+                     "[dim](open in Bandage)[/dim]")
+
+    console.print(Panel("\n".join(lines),
+                        title=f"[bold green]Final output bundle — {sample_id}"
+                              "[/bold green]",
+                        border_style="green", padding=(0, 2)))
 
 
 def _place_assembly_graph(cfg, sample_id, final_root, *, copy, force):
