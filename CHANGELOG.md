@@ -54,13 +54,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   reports PhageRBPdetect status.
 
 ### Changed
-- **Final bundle folders are now named `{candidate_id}__{taxon}`
+- **Final bundle folders are now named `{candidate_id}-{taxon}`
   (`modules/bundle.py`).** Each candidate's folder under `final/{sample}/`
   previously carried only the bare candidate id, so a virome's final output
   was a wall of opaque `{sample}_NNN` directories. The folder now appends a
   short taxon tag taken by descending rank precedence — taxmyPHAGE genus →
   taxmyPHAGE family → geNomad family, falling back to `unclassified` when none
-  is assigned — e.g. `gut03_001__Taipeivirus`. The id stays first so folders
+  is assigned — e.g. `gut03_001-Taipeivirus`. A single hyphen marks the
+  id/taxon boundary (ids and slugs only ever contain word chars and
+  underscores, so `-` is never ambiguous). The id stays first so folders
   keep sorting by candidate quality order, and rank words (`sp.`/`phage`) are
   dropped from the tag. Only `final/` (the shipped bundle) is affected; the
   working candidate files keep their ids. Added `_taxon_slug` and tests.
