@@ -35,7 +35,9 @@ from pathlib import Path
 
 from phageflow.modules.manifest import MANIFEST_NAME
 from phageflow.utils.config import Config
-from phageflow.utils.logger import log_info, log_ok, log_step, log_warn
+from phageflow.utils.logger import (
+    log_info, log_ok, log_step, log_warn, log_detail, is_summary,
+)
 from phageflow.utils.tools import find_annotation_proteins, mkdirs
 
 _ANNOTATION = "07_annotation"
@@ -95,7 +97,10 @@ def run(
         bundled = _bundle_one(cfg, sample_id, candidate_id, genome, dest,
                               row, copy=copy, force=force)
         made.append(dest)
-        log_ok(f"  {candidate_id} → {dest}  ({len(bundled)} file(s))")
+        # One line per candidate floods a virome's final bundle; in summary mode
+        # route it to detail (-v) and keep only the "{n} bundle(s) under …" total.
+        (log_detail if is_summary() else log_ok)(
+            f"  {candidate_id} → {dest}  ({len(bundled)} file(s))")
 
     _place_assembly_graph(cfg, sample_id, final_root, copy=copy, force=force)
 

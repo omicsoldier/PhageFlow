@@ -466,5 +466,5 @@ def _print_panel(candidate_id, rpt_dir, row, active_warnings) -> None:
     console.print(Panel(
         "\n".join(lines),
         title=f"[bold cyan]Lifestyle — {candidate_id}[/bold cyan]",
-        border_style="cyan", padding=(0, 2), width=120,
+        border_style="cyan", padding=(0, 2),
     ))

@@ -331,7 +331,7 @@ def _print_completion_panel(sample_id, out_dir, rpt_dir, stats,
     console.print(Panel(
         "\n".join(lines),
         title=f"[bold cyan]Rescue signals — {sample_id}[/bold cyan]",
-        border_style="cyan", padding=(0, 2), width=120,
+        border_style="cyan", padding=(0, 2),
     ))
 
 

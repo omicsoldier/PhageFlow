@@ -85,6 +85,12 @@ def test_summary_ok_completion_visible_with_verbose(capsys):
     assert "CAND_OK" in out           # -v restores the per-candidate detail line
 
 
+def test_console_width_bounded_and_panel_width_matches():
+    # Floor 120 (readable under a pipe), cap 200 (no over-stretch on wide screens).
+    assert 120 <= L.console.width <= 200
+    assert L.panel_width() == L.console.width
+
+
 def test_make_progress_is_noop_in_summary_mode():
     from rich.progress import Progress
     L.set_summary(True)
