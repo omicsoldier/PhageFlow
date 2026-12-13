@@ -37,11 +37,11 @@ def _make_tree(base: Path, sample="uce01", cid="uce01_001"):
         d.mkdir(parents=True)
         (d / f"{cid}_{kind}_summary.tsv").write_text("status\nok\n")
 
-    # manifest with a display_name
+    # manifest with a display_name + taxon (genus) for the final folder name
     reports.mkdir(parents=True, exist_ok=True)
     (reports / "candidates_manifest.tsv").write_text(
-        "candidate_id\tdisplay_name\tgenome_class\tlifestyle\n"
-        f"{cid}\tTaipeivirus sp. {cid}\tcomplete\tLytic\n")
+        "candidate_id\tdisplay_name\ttaxmyphage_genus\tgenome_class\tlifestyle\n"
+        f"{cid}\tTaipeivirus sp. {cid}\tTaipeivirus\tcomplete\tLytic\n")
 
     cfg = Config(workdir=base)
     cfg.set_output_dir(results)
@@ -54,8 +54,8 @@ def test_bundle_collects_and_names_by_display_name(tmp_path: Path):
     dests = bundle.run(cfg, sample_id=sample)
     assert len(dests) == 1
     dest = dests[0]
-    # folder named by slugified display_name + candidate_id
-    assert dest.name == f"Taipeivirus_sp_{cid}__{cid}"
+    # folder named {candidate_id}__{taxon} (id first → sorts by quality order)
+    assert dest.name == f"{cid}__Taipeivirus"
     assert dest.parent == tmp_path / "final" / sample
 
     # the expected artifacts landed
@@ -118,12 +118,12 @@ def test_bundle_cli_requires_sample_or_genome(tmp_path: Path):
     assert "--sample-id" in res.output
 
 
-def test_bundle_unknown_candidate_falls_back_to_id(tmp_path: Path):
-    """A candidate absent from the manifest is bundled under its bare ID."""
+def test_bundle_unknown_candidate_falls_back_to_unclassified(tmp_path: Path):
+    """A candidate absent from the manifest gets the 'unclassified' taxon slug."""
     cfg, sample, cid = _make_tree(tmp_path)
     (tmp_path / "reports" / "candidates_manifest.tsv").unlink()
     dest = bundle.run(cfg, sample_id=sample)[0]
-    assert dest.name == f"{cid}__{cid}"
+    assert dest.name == f"{cid}__unclassified"
 
 
 def test_bundle_backs_up_assembly_graph(tmp_path: Path):
@@ -146,3 +146,19 @@ def test_bundle_no_assembly_graph_dir_is_silent(tmp_path: Path):
     cfg, sample, cid = _make_tree(tmp_path)
     bundle.run(cfg, sample_id=sample)
     assert not (tmp_path / "final" / sample / "assembly_graph").exists()
+
+
+def test_taxon_slug_rank_precedence():
+    # genus > family > genomad_family > unclassified
+    assert bundle._taxon_slug({"taxmyphage_genus": "Taipeivirus",
+                               "taxmyphage_family": "Zobellviridae"}) == "Taipeivirus"
+    assert bundle._taxon_slug({"taxmyphage_family": "Zobellviridae"}) == "Zobellviridae"
+    assert bundle._taxon_slug({"genomad_family": "Siphoviridae"}) == "Siphoviridae"
+    assert bundle._taxon_slug({}) == "unclassified"
+    # "Unknown" and blanks are ignored, falling through to the next rank
+    assert bundle._taxon_slug({"taxmyphage_genus": "Unknown",
+                               "genomad_family": "Myoviridae"}) == "Myoviridae"
+    assert bundle._taxon_slug({"taxmyphage_genus": "  ",
+                               "taxmyphage_family": "Unknown"}) == "unclassified"
+    # slugified (spaces/punctuation → underscore)
+    assert bundle._taxon_slug({"taxmyphage_genus": "Candidatus Foo-bar"}) == "Candidatus_Foo_bar"
