@@ -69,6 +69,28 @@ def _fmt_dur(seconds: float) -> str:
     h, m = divmod(m, 60)
     return f"{h}h{m:02d}m"
 
+
+def _resolve_annotate_jobs(cfg, n: int) -> tuple[int, int]:
+    """Resolve (jobs, threads_per_job) for concurrent Module 07 annotation.
+
+    Each Pharokka run reloads its databases, so the per-candidate cost is mostly
+    fixed startup; running a few candidates at once overlaps that startup. Jobs
+    are capped by the candidate count and the thread budget. ``annotate.jobs``:
+    ``auto`` → one job per ~6 threads, capped at 3; an integer forces that many;
+    1 keeps the serial path. Per-candidate output is identical either way."""
+    raw = str(getattr(cfg.annotate, "jobs", "auto")).lower()
+    total = max(1, int(getattr(cfg, "threads", 1)))
+    if raw == "auto":
+        jobs = min(3, max(1, total // 6))
+    else:
+        try:
+            jobs = max(1, int(raw))
+        except ValueError:
+            jobs = 1
+    jobs = max(1, min(jobs, n))
+    per_job = max(1, total // jobs)
+    return jobs, per_job
+
 # Module order for --from-module resume
 _MODULE_ORDER = [
     "qc",
@@ -415,13 +437,48 @@ def _run_sample(
         from phageflow.modules.annotate import run as ann_run
         _module_header("Module 07 — annotation")
         failed: list[str] = []
+        jobs, per_job = _resolve_annotate_jobs(cfg, len(candidates))
         with _track("annotate"):
-            for genome in _heartbeat("Module 07 — annotation", candidates):
-                try:
-                    ann_run(cfg, sample_id=sample_id, genome=genome, force=force)
-                except Exception as e:
-                    failed.append(genome.stem)
-                    log_warn(f"  [annotate] {genome.stem}: {e} — continuing")
+            if jobs <= 1:
+                # Serial path (single candidate, or annotate.jobs=1): unchanged.
+                for genome in _heartbeat("Module 07 — annotation", candidates):
+                    try:
+                        ann_run(cfg, sample_id=sample_id, genome=genome, force=force)
+                    except Exception as e:
+                        failed.append(genome.stem)
+                        log_warn(f"  [annotate] {genome.stem}: {e} — continuing")
+            else:
+                # Concurrent path: each Pharokka reloads its DBs, so overlapping
+                # a few candidates hides that fixed startup. Output per candidate
+                # is identical — only the live progress widget is suppressed (one
+                # rich Live slot) and completion lines arrive as each finishes.
+                from concurrent.futures import ThreadPoolExecutor, as_completed
+                log_info(f"  Annotating {len(candidates)} candidate(s) "
+                         f"{jobs}-way parallel ({per_job} threads each)")
+                total, t0, done = len(candidates), time.monotonic(), 0
+                step = max(1, total // 12)
+                with ThreadPoolExecutor(max_workers=jobs) as ex:
+                    futs = {
+                        ex.submit(ann_run, cfg, sample_id=sample_id, genome=g,
+                                  force=force, threads=per_job,
+                                  live_progress=False): g
+                        for g in candidates
+                    }
+                    for fut in as_completed(futs):
+                        g = futs[fut]
+                        try:
+                            fut.result()
+                        except Exception as e:
+                            failed.append(g.stem)
+                            log_warn(f"  [annotate] {g.stem}: {e} — continuing")
+                        done += 1
+                        if is_summary() and (done == total or done % step == 0):
+                            elapsed = time.monotonic() - t0
+                            eta = (elapsed / done) * (total - done)
+                            tail = "" if done == total else f" · ~{_fmt_dur(eta)} left"
+                            log_info(f"  Module 07 — annotation: {done}/{total} "
+                                     f"({done * 100 // total}%) · "
+                                     f"{_fmt_dur(elapsed)} elapsed{tail}")
             if failed and len(failed) == len(candidates):
                 raise RuntimeError(f"annotation failed for all {len(failed)} candidate(s)")
         if failed:

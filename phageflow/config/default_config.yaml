@@ -114,6 +114,14 @@ annotate:
   #   top            — only complete/high-quality candidates
   # Annotation data (GBK/GFF/TSV) is unaffected; only the PNG/plot is skipped.
   plots: auto
+  # Candidates annotated concurrently. Each Pharokka run reloads its databases,
+  # so the per-candidate cost is mostly fixed startup; running a few at once
+  # overlaps it and cuts wall-clock roughly linearly, at the cost of one database
+  # copy in RAM per job. Per-candidate output is byte-for-byte identical.
+  #   auto (default) — scales with the thread budget, capped at 3
+  #   <N>            — force N concurrent candidates
+  #   1              — serial (lowest RAM)
+  jobs: auto
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Module 09 — Lifestyle prediction (lytic vs temperate)

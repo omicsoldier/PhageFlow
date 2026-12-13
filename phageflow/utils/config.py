@@ -99,6 +99,14 @@ class AnnotateConfig:
     # "top" always restricts to top-quality. Annotation data (GBK/GFF/TSV) is
     # unaffected — only the PNG/plot is skipped.
     plots:               str   = "auto"
+    # Candidates annotated concurrently in Module 07. Each Pharokka run reloads
+    # its databases, so the per-candidate cost is dominated by fixed startup;
+    # running a few at once overlaps that startup and cuts wall-clock roughly
+    # linearly, at the price of one database copy in RAM per concurrent job.
+    # "auto" (default) scales with the thread budget, capped at 3; an integer
+    # forces that many jobs; 1 keeps the old serial behaviour. Per-candidate
+    # output is byte-for-byte identical regardless of this setting.
+    jobs:                str   = "auto"
 
 
 @dataclass
@@ -442,6 +450,7 @@ def load_config(
         a = raw["annotate"]
         cfg.annotate.genetic_code        = int(  a.get("genetic_code",        cfg.annotate.genetic_code))
         cfg.annotate.plots               = str(  a.get("plots",               cfg.annotate.plots)).lower()
+        cfg.annotate.jobs                = str(  a.get("jobs",                cfg.annotate.jobs)).lower()
 
     # lifestyle
     if raw.get("lifestyle"):

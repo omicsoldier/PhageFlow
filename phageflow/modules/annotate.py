@@ -48,6 +48,7 @@ from __future__ import annotations
 import csv
 import re
 import shutil
+import threading
 from pathlib import Path
 
 from rich.panel import Panel
@@ -68,6 +69,17 @@ from phageflow.utils.tools import (
 
 STEP  = "07_annotation"
 TOOLS = ["pharokka.py"]
+
+# Candidates may be annotated concurrently (see runner `annotate.jobs`). The
+# aggregate annotation_summary.tsv is read-modify-written per candidate, so that
+# write is serialized to avoid lost rows; the per-candidate Pharokka/plot output
+# dirs are disjoint and need no lock.
+_SUMMARY_TSV_LOCK = threading.Lock()
+
+# matplotlib's pyplot state machine (used by the pyGenomeViz linear plot) is not
+# thread-safe, so concurrent candidates serialize their in-process plotting here.
+# The single-contig circular plot runs as a subprocess and is unaffected.
+_PLOT_LOCK = threading.Lock()
 
 # ── Circular-plot parameters (single-contig only) ─────────────────────────────
 _PLOT_DPI         = "600"
@@ -154,14 +166,24 @@ def _should_plot(cfg: Config, sample_id: str, candidate_id: str) -> bool:
 # ── Public entry point ────────────────────────────────────────────────────────
 
 def run(
-    cfg:       Config,
-    sample_id: str,
-    genome:    Path,
-    force:     bool = False,
+    cfg:           Config,
+    sample_id:     str,
+    genome:        Path,
+    force:         bool = False,
+    *,
+    threads:       int | None = None,
+    live_progress: bool = True,
 ) -> Path:
-    """Annotate a single phage candidate genome (Pharokka + plot)."""
+    """Annotate a single phage candidate genome (Pharokka + plot).
+
+    ``threads`` overrides ``cfg.threads`` for this candidate's Pharokka run (the
+    parallel driver passes a per-job share so N concurrent candidates do not
+    oversubscribe the CPU). ``live_progress=False`` suppresses the live progress
+    widget so concurrent candidates do not fight over the single rich ``Live``
+    slot — the per-candidate completion line still prints."""
     require_tools(*TOOLS)
 
+    threads      = cfg.threads if threads is None else max(1, threads)
     genome       = Path(genome)
     candidate_id = genome.stem
     # Read genetic_code from FASTA header [genetic_code=N] written by quality.py.
@@ -228,13 +250,14 @@ def run(
         MofNCompleteColumn(),
         TimeElapsedColumn(),
         transient=True,
+        enabled=live_progress,
     ) as progress:
         task = progress.add_task("Initializing...", total=2)
 
         # 1/2 — Pharokka
         progress.update(task, description="[1/2] Pharokka  — gene calling + PHROG")
         _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk,
-                      n_ctg, log_dir, force)
+                      n_ctg, log_dir, force, threads=threads)
         tier1 = _parse_pharokka_per_cds(pharokka_dir, candidate_id)
         if tier1:
             _ok(
@@ -259,11 +282,13 @@ def run(
     _save_delta_report(candidate_id, sample_id, tier1, report_path)
 
     # ── Aggregate summary TSV (shared across all candidates) ──────────────────
-    _save_summary_tsv(
-        candidate_id, sample_id, genome,
-        tier1,
-        rpt_base / "annotation_summary.tsv",
-    )
+    # Serialized: concurrent candidates each read-modify-write this one file.
+    with _SUMMARY_TSV_LOCK:
+        _save_summary_tsv(
+            candidate_id, sample_id, genome,
+            tier1,
+            rpt_base / "annotation_summary.tsv",
+        )
 
     _total = tier1.get("total_cds", 0)
     _final = tier1.get("annotated", 0)
@@ -337,7 +362,7 @@ def _count_noncds_features_gbk(gbk_path: Path) -> tuple[int, int, int]:
 # ── Step 1: Pharokka ──────────────────────────────────────────────────────────
 
 def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
-                  n_ctg, log_dir, force):
+                  n_ctg, log_dir, force, *, threads=None):
     if gbk_out.exists() and gbk_out.stat().st_size > 0 and not force:
         _info("  [Pharokka] already exists — skipping  (--force to re-run)")
         return
@@ -362,7 +387,7 @@ def _run_pharokka(cfg, candidate_id, genome, pharokka_dir, gbk_out,
         "-o",        str(pharokka_dir),
         "-d",        str(pharokka_db),
         "-p",        candidate_id,
-        "--threads", str(cfg.threads),
+        "--threads", str(cfg.threads if threads is None else threads),
         "--coding_table", str(genetic_code),
         "--locustag", candidate_id,
         "--force",
@@ -444,10 +469,13 @@ def _run_plots(
         return
 
     if n_ctg == 1:
+        # Subprocess (pharokka_plotter.py) — safe to run concurrently.
         _run_pharokka_plot_single(candidate_id, genome, pharokka_dir,
                                   plots_dir, log_dir)
     else:
-        _run_pygenomeviz_multi(candidate_id, gbk, plots_dir, log_dir, n_ctg)
+        # In-process matplotlib — serialize across concurrent candidates.
+        with _PLOT_LOCK:
+            _run_pygenomeviz_multi(candidate_id, gbk, plots_dir, log_dir, n_ctg)
 
 
 def _run_pharokka_plot_single(

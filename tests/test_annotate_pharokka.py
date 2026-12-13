@@ -88,3 +88,53 @@ def test_pharokka_meta_mode_no_dnaapler(tmp_path, monkeypatch):
     assert len(calls) == 1
     assert "--dnaapler" not in calls[0]
     assert "-m" in calls[0] and "--meta_hmm" in calls[0]
+
+
+def test_pharokka_threads_override(tmp_path, monkeypatch):
+    """The parallel driver passes a per-job thread share; _run_pharokka must use
+    it for --threads instead of the full cfg.threads budget."""
+    genome = tmp_path / "s_001.fasta"
+    genome.write_text(">s_001\nACGTACGT\n")
+    pharokka_dir = tmp_path / "pharokka"; pharokka_dir.mkdir()
+    rpt = tmp_path / "rpt"; rpt.mkdir()
+
+    calls = []
+    monkeypatch.setattr(annotate, "run_silent",
+                        lambda cmd, **_: calls.append(list(cmd)) or _done(0))
+
+    cfg = _cfg(tmp_path)
+    cfg.threads = 20
+    annotate._run_pharokka(cfg, "s_001", genome, pharokka_dir,
+                           pharokka_dir / "s_001.gbk", 1, rpt,
+                           force=False, threads=5)
+
+    cmd = calls[0]
+    assert cmd[cmd.index("--threads") + 1] == "5"   # per-job share, not 20
+
+
+def test_summary_tsv_concurrent_writes_keep_all_rows(tmp_path):
+    """The aggregate annotation_summary.tsv is read-modify-written per candidate;
+    under the module lock, concurrent writers must not drop each other's rows."""
+    import threading
+
+    path = tmp_path / "annotation_summary.tsv"
+    tier1 = {"total_cds": 10, "annotated": 7, "pct_annotated": "70%",
+             "n_trna": 0, "n_tmrna": 0, "n_crispr": 0}
+    n = 24
+
+    def write(i: int) -> None:
+        g = tmp_path / f"s_{i:03d}.fasta"
+        g.write_text(">c\nACGTACGTACGT\n")
+        with annotate._SUMMARY_TSV_LOCK:
+            annotate._save_summary_tsv(f"s_{i:03d}", "s", g, tier1, path)
+
+    threads = [threading.Thread(target=write, args=(i,)) for i in range(n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    lines = path.read_text().splitlines()
+    assert len(lines) == n + 1        # header + one row per candidate, none lost
+    ids = {ln.split("\t")[0] for ln in lines[1:]}
+    assert ids == {f"s_{i:03d}" for i in range(n)}

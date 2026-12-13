@@ -102,3 +102,12 @@ def test_make_progress_is_noop_in_summary_mode():
         prog.advance(t)
     L.set_summary(False)
     assert isinstance(L.make_progress(), Progress)   # real widget otherwise
+
+
+def test_make_progress_noop_when_disabled():
+    # enabled=False forces the no-op even outside summary mode, so concurrent
+    # callers do not fight over rich's single live-display slot.
+    L.set_summary(False)
+    assert isinstance(L.make_progress(enabled=False), L._NullProgress)
+    from rich.progress import Progress
+    assert isinstance(L.make_progress(enabled=True), Progress)
