@@ -50,13 +50,13 @@ def summarize(cfg: Config, sample_id: str, candidates: list[Path],
 
 def _render(sample_id, rows, recon, host_label, n_candidates):
     table = Table(box=box.SIMPLE_HEAD, expand=True, pad_edge=False, show_edge=False)
-    table.add_column("candidato", overflow="fold", ratio=3)
-    table.add_column("longitud", justify="right", no_wrap=True)
+    table.add_column("candidate", overflow="fold", ratio=3)
+    table.add_column("length", justify="right", no_wrap=True)
     table.add_column("compl%", justify="right", no_wrap=True)
-    table.add_column("topología", no_wrap=True)
+    table.add_column("topology", no_wrap=True)
     table.add_column("tier", no_wrap=True)
-    table.add_column("taxonomía", overflow="fold", ratio=3)
-    table.add_column("estilo de vida", no_wrap=True)
+    table.add_column("taxonomy", overflow="fold", ratio=3)
+    table.add_column("lifestyle", no_wrap=True)
 
     for r in rows:
         table.add_row(
@@ -69,10 +69,10 @@ def _render(sample_id, rows, recon, host_label, n_candidates):
             r.get("lifestyle") or "—",
         )
 
-    header = [f"[step]Resumen · {sample_id}[/step]"]
+    header = [f"[step]Summary · {sample_id}[/step]"]
     if host_label:
         header.append(f"host-removal: {host_label}")
-    header.append(f"candidatos: {n_candidates}")
+    header.append(f"candidates: {n_candidates}")
 
     frag = _fragment_note(rows, recon, n_candidates)
     body = [table]
@@ -93,15 +93,15 @@ def _fragment_note(rows, recon, n_candidates) -> list[str]:
                 for r in rows if (r.get("species_cluster") or "").strip()}
     if clusters and len(clusters) < n_candidates:
         notes.append(
-            f"{n_candidates} candidatos agrupan en {len(clusters)} genoma(s) por "
-            f"redundancia (Módulo 13).")
+            f"{n_candidates} candidates collapse into {len(clusters)} genome(s) by "
+            f"redundancy (Module 13).")
 
     # (2) Rescue reconciliation: groups that link >1 contig = linked fragments.
     multi = [g for g in recon if g > 1]
     if multi:
         notes.append(
-            f"el rescate enlazó fragmentos en {len(multi)} grupo(s) de "
-            f"reconciliación (hasta {max(multi)} contigs).")
+            f"rescue linked fragments in {len(multi)} reconciliation group(s) "
+            f"(up to {max(multi)} contigs).")
 
     # (3) Fallback: several incomplete candidates and no clustering evidence.
     if not notes:
@@ -111,8 +111,8 @@ def _fragment_note(rows, recon, n_candidates) -> list[str]:
             not in _COMPLETE_TIERS)
         if incompletes > 1:
             notes.append(
-                f"{incompletes} candidatos incompletos — revisar si son "
-                f"fragmentos de un genoma (reconciliación / ANI).")
+                f"{incompletes} incomplete candidates — check whether they are "
+                f"fragments of one genome (reconciliation / ANI).")
     return notes
 
 

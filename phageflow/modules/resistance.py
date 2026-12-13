@@ -611,5 +611,5 @@ def _print_completion_panel(
     console.print(Panel(
         "\n".join(lines),
         title=f"[bold cyan]Resistance screening — {candidate_id}[/bold cyan]",
-        border_style="cyan", padding=(0, 2), width=120,
+        border_style="cyan", padding=(0, 2),
     ))

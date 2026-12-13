@@ -12,6 +12,7 @@ the structured Rich panels still summarise it. Warnings and errors print at
 every level so nothing safety-relevant is ever silenced.
 """
 
+import shutil
 from datetime import datetime
 from rich.console import Console
 from rich.theme import Theme
@@ -25,7 +26,26 @@ _THEME = Theme({
     "muted":   "dim white",
 })
 
-console = Console(theme=_THEME)
+
+def _console_width() -> int:
+    """Use the full terminal width, with a 120-column floor so a piped log — where
+    Rich cannot detect the width and would fall back to 80 — stays readable, and a
+    200-column cap so panels/tables do not over-stretch on very wide monitors.
+    ``COLUMNS`` (honoured by ``shutil.get_terminal_size``) overrides detection,
+    e.g. ``COLUMNS=200 phageflow run … | tee log`` for a wider piped log."""
+    cols = shutil.get_terminal_size(fallback=(120, 40)).columns
+    return max(120, min(cols, 200))
+
+
+# Panels and tables inherit this width; no call passes an explicit width, so the
+# whole console scales together with the terminal.
+console = Console(theme=_THEME, width=_console_width())
+
+
+def panel_width() -> int:
+    """Current panel width (the shared console width). Kept as a function so call
+    sites read intent; equals ``console.width``."""
+    return console.width
 
 VERBOSITY_QUIET   = 0
 VERBOSITY_NORMAL  = 1
