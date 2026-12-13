@@ -1439,6 +1439,70 @@ def _warn_naming_level_redundancy(contigs: dict, active_warnings: list[str]) -> 
 
 # ── Completion panel ──────────────────────────────────────────────────────────
 
+# Recovery classes in descending quality, with the human label shown in the
+# completion panel. annotation_ready candidates are numbered in this same order
+# (see the candidate-naming sort key), so grouping the panel by class also lists
+# them best-first.
+_CLASS_ORDER = [
+    (_TIER_COMPLETE, "Complete"),
+    (_TIER_HQ,       "High-quality"),
+    (_TIER_MQ,       "Medium-quality"),
+    (_TIER_LARGE_ND, "Large (no CheckV)"),
+    (_TIER_BIN,      "Bin-rescue"),
+]
+# At most this many candidate ids are listed per class; the rest collapse to a
+# "… +N more" tail so a virome's dozens of candidates do not flood the panel.
+_PANEL_LIST_CAP = 6
+
+
+def _read_candidate_tiers(rename_map: Path) -> dict:
+    """Map ``candidate_id → tier`` from rename_map.tsv (one entry per candidate;
+    a multi-contig bin-rescue candidate has several rows sharing the id/tier).
+    Returns an empty map if the file is missing or unreadable."""
+    out: dict = {}
+    if not Path(rename_map).exists():
+        return out
+    try:
+        with open(rename_map, newline="") as f:
+            for r in csv.DictReader(f, delimiter="\t"):
+                cid = (r.get("candidate_id") or "").strip()
+                if cid:
+                    out[cid] = (r.get("tier") or "").strip()
+    except OSError:
+        pass
+    return out
+
+
+def _cap_list(ids: list) -> str:
+    """Join candidate ids, capping to ``_PANEL_LIST_CAP`` with a ``… +N more``
+    tail so a large class lists a few representatives, not all of them."""
+    if len(ids) <= _PANEL_LIST_CAP:
+        return ", ".join(ids)
+    return f"{', '.join(ids[:_PANEL_LIST_CAP])}  [dim]… +{len(ids) - _PANEL_LIST_CAP} more[/dim]"
+
+
+def _format_candidate_groups(cand_ids: list, tiers: dict) -> list:
+    """Render annotation-ready candidates grouped by recovery class, best class
+    first, one line per non-empty class with a count and a capped id list."""
+    by_tier: dict = defaultdict(list)
+    for cid in cand_ids:
+        by_tier[tiers.get(cid, "")].append(cid)
+
+    out: list = []
+    known = {t for t, _ in _CLASS_ORDER}
+    for tier, label in _CLASS_ORDER:
+        members = by_tier.get(tier)
+        if members:
+            out.append(f"  [green]{label:<17}[/green] [bold]({len(members)})[/bold]  "
+                       f"{_cap_list(members)}")
+    # Any candidate whose tier is absent/unexpected (defensive — should not happen).
+    others = [cid for t, ids in by_tier.items() if t not in known for cid in ids]
+    if others:
+        out.append(f"  [yellow]{'Unclassified':<17}[/yellow] [bold]({len(others)})[/bold]  "
+                   f"{_cap_list(sorted(others))}")
+    return out
+
+
 def _print_completion_panel(
     sample_id:  str,
     ann_phages: Path,
@@ -1465,9 +1529,10 @@ def _print_completion_panel(
     ]
 
     if candidates:
-        lines += ["", "[bold]Annotation-ready candidates[/bold]"]
-        for fa in sorted(candidates):
-            lines.append(f"  [green]✓[/green] {fa.stem}")
+        tiers = _read_candidate_tiers(rpt_dir / "rename_map.tsv")
+        cand_ids = sorted(fa.stem for fa in candidates)
+        lines += ["", f"[bold]Annotation-ready candidates ({len(cand_ids)})[/bold]"]
+        lines += _format_candidate_groups(cand_ids, tiers)
 
     lines += [
         "",

@@ -54,6 +54,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   reports PhageRBPdetect status.
 
 ### Changed
+- **Module 06 completion panel groups annotation-ready candidates by recovery
+  class (`modules/quality.py`).** The panel previously printed one `✓ <id>` line
+  per candidate — dozens of lines for a virome. It now groups candidates by
+  recovery class in descending quality (Complete → High-quality →
+  Medium-quality → Large → Bin-rescue), one line per non-empty class with a count
+  and up to 6 representative ids (`… +N more` for the rest). Candidates are
+  already numbered in this quality order, so the grouping both lists them
+  best-first and makes each class explicit. The per-candidate detail stays in
+  `rename_map.tsv` and `candidates_manifest.tsv`. Added
+  `test_quality_candidate_groups.py`.
 - **Summary console tier for many-candidate samples (`utils/logger.py`,
   `modules/runner.py`).** Compact mode still printed one OK line per candidate
   for each of modules 07–14, so a virome with dozens of candidates emitted
