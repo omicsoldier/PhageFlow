@@ -624,7 +624,9 @@ def _run_sample(
 
     # ── 14 Genome synthesis (per candidate; recovery class + feature report) ──
     if not _skip("therapeutic"):
-        from phageflow.modules.therapeutic import run as ther_run
+        from phageflow.modules.therapeutic import (
+            print_batch_summary as ther_summary, run as ther_run,
+        )
         _module_header("Module 14 — genome synthesis")
         with _track("therapeutic", fatal=False):
             for genome in candidates:
@@ -632,7 +634,12 @@ def _run_sample(
                     ther_run(cfg, sample_id=sample_id, genome=genome, force=force)
                 except Exception as e:
                     log_warn(f"  [therapeutic] {genome.stem}: {e} — continuing")
-        _module_done("therapeutic")
+        # In summary mode the per-candidate lines are suppressed; print one
+        # aggregated class/lifestyle/feature breakdown instead of a bare count.
+        if is_summary():
+            ther_summary(cfg, sample_id)
+        else:
+            _module_done("therapeutic")
 
     # ── Run-level candidates manifest (read-only synthesis; never fatal) ───────
     try:

@@ -68,6 +68,15 @@ def test_summary_includes_viral_survey_when_present(tmp_path: Path):
     assert (sdir / f"{sample}_viral_survey.tsv").exists()
 
 
+def test_bundle_prints_final_panel(tmp_path: Path, capsys):
+    cfg, sample, cid = _make_tree(tmp_path)
+    bundle.run(cfg, sample_id=sample)
+    out = capsys.readouterr().out
+    assert "Final output bundle" in out
+    assert "By tier" in out
+    assert "complete 1" in out          # the single candidate is tier 'complete'
+
+
 def test_summary_omits_viral_survey_when_absent(tmp_path: Path):
     cfg, sample, cid = _make_tree(tmp_path)
     bundle.run(cfg, sample_id=sample)

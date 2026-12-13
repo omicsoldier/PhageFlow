@@ -5,6 +5,22 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **Module 14 (genome synthesis) no longer prints one line per candidate in
+  summary mode.** For a many-candidate metagenome nearly every candidate is
+  `partial` (expected for short-read fragments), which flooded the console with
+  dozens of near-identical WARN lines. Those per-candidate completions are now
+  suppressed in summary mode and replaced by a single **aggregated panel**
+  (`therapeutic.print_batch_summary`): recovery-class and lifestyle breakdowns,
+  how many candidates are unclassified (possible novel phage), and how many
+  carry each notable feature (AMR / virulence / toxin-antitoxin / defense /
+  anti-defense / depolymerase). Smaller runs keep the per-candidate lines.
+- **The final output bundle now prints a completion panel** instead of a bare
+  `N bundle(s) under …` line: candidate count, a per-quality-tier breakdown,
+  reconciled genome groups (count each as ONE phage), the viral-survey headline
+  when present, and the paths to the bundles, `00_SUMMARY/`, reconciled genomes
+  and the Bandage assembly graph. Added tests.
+
 ### Added
 - **Informational viral survey after host removal (Module 02).** A second,
   optional Kraken2 pass with a **viral-specific** database (RefSeq viral)
