@@ -54,6 +54,19 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   reports PhageRBPdetect status.
 
 ### Changed
+- **Module 13 console panel no longer prints one line per candidate
+  (`modules/compare.py`).** The species-level groups panel enumerated every
+  group, so a virome where most candidates are distinct (e.g. 73 → 73 singleton
+  groups) printed dozens of lines. It now enumerates only multi-candidate
+  groups (the redundancy / cocktail-relevant ones, capped at 10 with a "+N
+  more"), and collapses the singletons into a single count. The full assignment
+  is unchanged in `compare_clusters.tsv`. Added a panel test.
+- **Docs: README output tree + `results.md` updated.** The README `final/`
+  structure now shows the quality-tier subfolders, `00_SUMMARY/` and
+  `reconciled_genomes/` and the `{candidate_id}-{taxon}` naming, the key-files
+  table and the `annotate:` config table gain the new artifacts and the
+  `plots` / `jobs` settings; `results.md` records the SRA metagenome datasets
+  (ds4 / ds5) used to develop and validate metagenome mode.
 - **Final bundle now carries run-level provenance and reconciled-genome groups
   (`modules/bundle.py`).** Previously a reader of `final/` could not tell which
   candidates were fragments of one genome, nor find the run summary (it was

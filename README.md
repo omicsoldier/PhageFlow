@@ -40,8 +40,9 @@
 
 > Run end-to-end with `phageflow run`, or invoke any step on its own. Each step is
 > independently re-runnable (`--force`) and resumable (`--from-module`). A full
-> `run` ends by writing `final/{sample}/{name}/` — one curated folder per
-> candidate (sequence, annotation, plots, reports); regenerate it any time with
+> `run` ends by writing `final/{sample}/` — candidates grouped by quality tier in
+> `{candidate_id}-{taxon}/` folders (sequence, annotation, plots, reports), plus a
+> `00_SUMMARY/` and `reconciled_genomes/`; regenerate it any time with
 > `phageflow bundle --sample-id <sample> -o <out>`.
 
 ---
@@ -1007,6 +1008,8 @@ criteria.
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `genetic_code` | 11 | Default genetic code (overridden per-genome from geNomad) |
+| `plots` | `auto` | Which candidates get a genome plot: `auto` (all on a small run, top-quality on a many-candidate/metagenomic run), `all`, `top`, `none`. Annotation data is unaffected |
+| `jobs` | `auto` | Candidates annotated concurrently: `auto` (scales with threads, capped at 3), an integer, or `1` (serial). Per-candidate output is identical; more jobs = one DB copy in RAM each |
 
 ---
 
@@ -1169,13 +1172,22 @@ is accepted and normalised to the parent — the tree is never double-nested.
 │       └── {sample}/{candidate_id}/{candidate_id}_therapeutic_summary.tsv
 └── final/                                   ← curated hand-off view (phageflow bundle)
     └── {sample}/
-        └── {display_name}__{candidate_id}/   ← one folder per phage, named by manifest
-            ├── REPORT.md                    ← one-page summary (recovery class, taxonomy, lifestyle…)
-            ├── candidate.json               ← the manifest row + list of bundled files
-            ├── sequence/{candidate_id}.fasta
-            ├── annotation/                  ← GBK · GFF · proteins.faa · per-CDS predictions
-            ├── plots/                       ← circular genome map (PNG + SVG)
-            └── reports/                     ← the per-candidate 08–14 summary TSVs
+        ├── 00_SUMMARY/                      ← run-level provenance
+        │   ├── SUMMARY.md                   ← candidate table + reconciled-genome groups
+        │   ├── candidates_manifest.tsv      ← master candidate table
+        │   └── compare_fragments.tsv · compare_clusters.tsv · compare_similarity_matrix.tsv
+        ├── 1_complete/                      ← candidates grouped by Module 06 quality tier
+        │   └── {candidate_id}-{taxon}/      ← one folder per phage (id first → quality order)
+        │       ├── REPORT.md                ← one-page summary (+ genome group if a fragment)
+        │       ├── candidate.json           ← the manifest row + list of bundled files
+        │       ├── sequence/{candidate_id}.fasta
+        │       ├── annotation/              ← GBK · GFF · proteins.faa · per-CDS predictions
+        │       ├── plots/                   ← genome map (PNG + SVG; top candidates by default)
+        │       └── reports/                 ← the per-candidate 08–14 summary TSVs
+        ├── 2_high-quality/ · 3_medium-quality/ · 4_large-nd/ · 5_bin-rescue/ · 9_other/
+        ├── reconciled_genomes/              ← G*_fragments.fasta: contigs of one genome
+        │                                      (separate records — unordered, not scaffolded)
+        └── assembly_graph/                  ← SPAdes GFA / FASTG (open in Bandage)
 ```
 
 > `final/` is a **view**, not a second copy: by default `bundle` hard-links
@@ -1198,6 +1210,8 @@ is accepted and normalised to the parent — the tree is never double-nested.
 | `reports/12_rbp/rbp_aggregate.tsv` | RBP + depolymerase counts, `has_depolymerase` |
 | `reports/14_therapeutic/therapeutic_aggregate.tsv` | **Genome-recovery class (complete/draft/partial) + features** |
 | `reports/13_compare/{sample}/compare_clusters.tsv` | Redundancy clusters + cocktail representatives |
+| `final/{sample}/00_SUMMARY/SUMMARY.md` | Hand-off summary: candidate table + reconciled-genome groups |
+| `final/{sample}/reconciled_genomes/G*_fragments.fasta` | Contigs of one fragmented genome (separate, unordered records) |
 | `reports/provenance.tsv` | Tool + database versions for the run |
 
 ---

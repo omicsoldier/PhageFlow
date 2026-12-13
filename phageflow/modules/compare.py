@@ -61,6 +61,10 @@ _FRAG_LEN_TOL      = 0.15   # CheckV expected genome lengths within ±15% → sa
 _FRAG_COV_RATIO    = 4.0    # mean depths within ≤4× → same population (vs co-infection)
 _FRAG_COMPLETE_MAX = 90.0   # only sub-complete candidates are treated as fragments
 
+# Cap enumerated multi-candidate groups in the console panel; the rest are
+# summarised as a count (the full assignment is always in compare_clusters.tsv).
+_GROUP_LIST_CAP = 10
+
 
 # ── Public entry point ────────────────────────────────────────────────────────
 
@@ -711,20 +715,32 @@ def _print_panel(sample_id, rpt_dir, cands, n_species, n_redundant,
         "",
         "[bold]Species-level groups[/bold] (cocktail should use one per group)",
     ]
-    # Quantify "same vs different": annotate each redundant group with the
+    # Only multi-member groups are worth enumerating — they are the redundancy /
+    # cocktail-relevant collapses. Singletons (one candidate = one species) are a
+    # distinct phage each, so a virome of mostly-distinct candidates would print
+    # one line per candidate; collapse them into a single count instead.
+    multi = [cl for cl in sorted(members) if len(members[cl]) > 1]
+    singletons = [cl for cl in sorted(members) if len(members[cl]) == 1]
+    # Quantify "same vs different": annotate each multi-member group with the
     # intergenomic similarity among its members (the evidence that they are the
     # SAME genome), reading the values already computed into `sim`.
-    for cl in sorted(members):
+    for cl in multi[:_GROUP_LIST_CAP]:
         mem = sorted(members[cl])
+        ps = [_pair_sim(sim, a, b)
+              for i, a in enumerate(mem) for b in mem[i + 1:]]
         tag = ""
-        if len(mem) > 1:
-            ps = [_pair_sim(sim, a, b)
-                  for i, a in enumerate(mem) for b in mem[i + 1:]]
-            if ps:
-                lo, hi = min(ps), max(ps)
-                rng = f"{lo:.1f}%" if (hi - lo) < 0.05 else f"{lo:.1f}–{hi:.1f}%"
-                tag = f"  [green]≡ same genome ({rng} ≥{species_t:.0f}%)[/green]"
+        if ps:
+            lo, hi = min(ps), max(ps)
+            rng = f"{lo:.1f}%" if (hi - lo) < 0.05 else f"{lo:.1f}–{hi:.1f}%"
+            tag = f"  [green]≡ same genome ({rng} ≥{species_t:.0f}%)[/green]"
         lines.append(f"  [cyan]group {cl}:[/cyan] {', '.join(mem)}{tag}")
+    if len(multi) > _GROUP_LIST_CAP:
+        lines.append(f"  [dim]… +{len(multi) - _GROUP_LIST_CAP} more "
+                     f"multi-candidate group(s) — see compare_clusters.tsv[/dim]")
+    if singletons:
+        lines.append(
+            f"  [dim]{len(singletons)} singleton group(s) "
+            f"(one distinct candidate each)[/dim]")
     # How distinct are the groups? One line with the strongest cross-group
     # similarity shows the separation is real (the "DIFFERENT phage" evidence).
     if n_species > 1:
