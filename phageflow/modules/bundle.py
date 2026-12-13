@@ -2,11 +2,12 @@
 
 The pipeline writes each candidate's artifacts across several module trees
 (``results/07_annotation/…``, ``reports/08_resistance/…`` and so on). This
-module gathers them into one curated folder per phage, named after the
-manifest ``display_name``, so a candidate's sequence, annotation, plots and
-reports sit together ready for hand-off or deposition::
+module gathers them into one curated folder per phage, named
+``{candidate_id}__{taxon}`` (id first so folders sort by candidate quality
+order, taxon as a readable tag), so a candidate's sequence, annotation, plots
+and reports sit together ready for hand-off or deposition::
 
-    final/{sample}/{display_name_slug}__{candidate_id}/
+    final/{sample}/{candidate_id}__{taxon}/
     ├── REPORT.md            human-readable one-page summary
     ├── candidate.json       the manifest row + the list of bundled files
     ├── sequence/            the annotation-ready genome FASTA
@@ -92,8 +93,8 @@ def run(
     for genome in candidates:
         candidate_id = Path(genome).stem
         row = manifest.get(candidate_id, {})
-        display = (row.get("display_name") or candidate_id).strip()
-        dest = final_root / f"{_slug(display)}__{candidate_id}"
+        # id first (folders sort by candidate quality order) + a short taxon tag.
+        dest = final_root / f"{candidate_id}__{_taxon_slug(row)}"
         bundled = _bundle_one(cfg, sample_id, candidate_id, genome, dest,
                               row, copy=copy, force=force)
         made.append(dest)
@@ -202,6 +203,18 @@ def _slug(text: str) -> str:
     """Filesystem-safe slug: word chars kept, runs of others → single underscore."""
     s = re.sub(r"[^0-9A-Za-z]+", "_", text).strip("_")
     return s or "unclassified"
+
+
+def _taxon_slug(row: dict) -> str:
+    """Short taxon tag for the final folder name, by descending rank precedence:
+    taxmyPHAGE genus → taxmyPHAGE family → geNomad family → ``unclassified``.
+    Rank words (``sp.``/``phage``) are intentionally omitted, and the candidate
+    id is not included here — the caller prepends it as ``{candidate_id}__``."""
+    for key in ("taxmyphage_genus", "taxmyphage_family", "genomad_family"):
+        v = (row.get(key) or "").strip()
+        if v and v != "Unknown":
+            return _slug(v)
+    return "unclassified"
 
 
 def _read_manifest(path: Path) -> dict[str, dict]:
