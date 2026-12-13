@@ -61,10 +61,21 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   routine per-candidate OK line to a hidden `log_detail` line while keeping WARN
   completions visible; the runner enables it automatically above
   `_SUMMARY_MIN_CANDIDATES` (12) candidates unless `--full` is passed, and drives
-  a coarse ~8-step progress heartbeat for the slow annotation module so it still
-  shows it is advancing. Small isolate runs stay below the threshold and keep the
-  readable one-line-per-candidate output. All per-candidate detail remains in the
-  report TSVs and the final Resumen table; `-v` restores the per-candidate lines.
+  a coarse progress heartbeat for the slow annotation module so it still shows it
+  is advancing. Small isolate runs stay below the threshold and keep the readable
+  one-line-per-candidate output. All per-candidate detail remains in the report
+  TSVs and the final Resumen table; `-v` restores the per-candidate lines.
+  - No per-candidate progress widget in summary mode (`utils/logger.py`,
+    `modules/annotate.py`, `modules/resistance.py`): a live Rich progress bar
+    cannot animate under `tee` (non-TTY) and left one blank line per candidate —
+    dozens of blank lines between heartbeats. Modules now build their bar via a
+    new `make_progress()` factory that returns a no-op in summary mode, so a
+    many-candidate run prints no blank-line noise; single/few-candidate runs keep
+    the animated bar unchanged.
+  - The annotation heartbeat now reports percent complete, elapsed time and a
+    running ETA (e.g. `Module 07 — annotation: 21/58 (36%) · 42m elapsed · ~1h18m
+    left`) and updates ~12 times instead of ~8, so the long module no longer
+    looks stalled.
 - **Quieter console in modules 04/06/07 on many-candidate samples
   (`modules/coverage.py`, `modules/quality.py`, `modules/annotate.py`).** Viromes
   produce thousands of contigs and dozens of candidates, which flooded the

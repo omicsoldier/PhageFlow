@@ -87,6 +87,45 @@ def is_summary() -> bool:
     return _summary
 
 
+class _NullProgress:
+    """No-op stand-in for :class:`rich.progress.Progress` used in summary mode.
+
+    A live progress widget cannot animate in a piped (non-TTY) log — it only
+    leaves one blank line per candidate — so a many-candidate run replaces it
+    with this. Supports the ``add_task``/``update``/``advance`` API the modules
+    use so call sites need no further guarding."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def add_task(self, *args, **kwargs):
+        return 0
+
+    def update(self, *args, **kwargs):
+        pass
+
+    def advance(self, *args, **kwargs):
+        pass
+
+
+def make_progress(*columns, **kwargs):
+    """Return a :class:`rich.progress.Progress` bound to the shared console, or a
+    no-op :class:`_NullProgress` in summary mode.
+
+    Per-candidate modules call this instead of constructing ``Progress``
+    directly, so that a many-candidate run does not render (and, under ``tee``,
+    scatter blank lines from) one progress widget per candidate. The runner's
+    coarse heartbeat provides progress for those runs instead."""
+    if _summary:
+        return _NullProgress()
+    from rich.progress import Progress
+    kwargs.setdefault("console", console)
+    return Progress(*columns, **kwargs)
+
+
 def log_completion(label: str, summary: str, render_full, *, warn: bool = False) -> None:
     """Emit a per-candidate module result.
 

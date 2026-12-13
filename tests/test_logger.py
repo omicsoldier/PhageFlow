@@ -83,3 +83,16 @@ def test_summary_ok_completion_visible_with_verbose(capsys):
     L.log_completion("CAND_OK", "all good", lambda: None)
     out = capsys.readouterr().out
     assert "CAND_OK" in out           # -v restores the per-candidate detail line
+
+
+def test_make_progress_is_noop_in_summary_mode():
+    from rich.progress import Progress
+    L.set_summary(True)
+    p = L.make_progress()
+    assert isinstance(p, L._NullProgress)
+    with p as prog:                   # the add/update/advance API must not raise
+        t = prog.add_task("x", total=2)
+        prog.update(t, description="y")
+        prog.advance(t)
+    L.set_summary(False)
+    assert isinstance(L.make_progress(), Progress)   # real widget otherwise

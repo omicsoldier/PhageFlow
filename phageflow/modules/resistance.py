@@ -66,14 +66,14 @@ from pathlib import Path
 
 from rich.panel import Panel
 from rich.progress import (
-    Progress, SpinnerColumn, TextColumn,
+    SpinnerColumn, TextColumn,
     BarColumn, MofNCompleteColumn, TimeElapsedColumn,
 )
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
     log_step, log_info, log_detail, log_ok, log_warn, console,
-    is_compact, log_completion,
+    is_compact, log_completion, make_progress,
 )
 from phageflow.utils.tools import mkdirs
 from phageflow.utils.tsv import upsert_aggregate, write_row_tsv
@@ -152,13 +152,12 @@ def run(
 
     active_warnings: list[str] = []
 
-    with Progress(
+    with make_progress(
         SpinnerColumn(spinner_name="dots2"),
         TextColumn("[bold cyan]{task.description:<60}"),
         BarColumn(bar_width=20, complete_style="cyan", finished_style="green"),
         MofNCompleteColumn(),
         TimeElapsedColumn(),
-        console=console,
         transient=True,
     ) as progress:
         task = progress.add_task("Initializing...", total=5)
