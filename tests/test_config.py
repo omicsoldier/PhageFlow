@@ -37,6 +37,35 @@ def test_bundled_config_matches_dataclass(tmp_path):
         assert getattr(cfg, section) == getattr(ref, section), section
 
 
+def test_viral_survey_defaults_on_and_db_unset():
+    cfg = Config()
+    assert cfg.host_removal.viral_survey is True
+    assert cfg.databases.kraken2_viral is None
+
+
+def test_kraken2_viral_and_survey_toggle_parse(tmp_path):
+    kv = tmp_path / "k2_viral_db"
+    kv.mkdir()
+    cfg_file = tmp_path / "config.yaml"
+    cfg_file.write_text(
+        "databases:\n"
+        f"  kraken2_viral: {kv}\n"
+        "host_removal:\n"
+        "  viral_survey: false\n"
+    )
+    cfg = load_config(cfg_file, workdir=tmp_path)
+    assert Path(cfg.databases.kraken2_viral) == kv
+    assert cfg.host_removal.viral_survey is False
+
+
+def test_kraken2_viral_from_env_db(tmp_path, monkeypatch):
+    root = tmp_path / "phageflow_databases"
+    (root / "k2_viral_db").mkdir(parents=True)
+    monkeypatch.setenv("PHAGEFLOW_DB", str(root))
+    cfg = load_config(BUNDLED, workdir=tmp_path, is_bundled=True)
+    assert Path(cfg.databases.kraken2_viral) == root / "k2_viral_db"
+
+
 def test_empty_config_file(tmp_path):
     p = tmp_path / "config" / "config.yaml"
     p.parent.mkdir()

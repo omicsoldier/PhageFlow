@@ -1053,6 +1053,7 @@ def cmd_doctor(config, project):
         ("geNomad (05)",       cfg.databases.genomad,       True),
         ("Pharokka (07)",      cfg.databases.pharokka,      True),
         ("Kraken2 (02)",       cfg.databases.kraken2,       False),
+        ("Kraken2 viral (02 survey)", cfg.databases.kraken2_viral, False),
         ("taxmyPHAGE (10)",    cfg.taxonomy.db,             False),
         ("dbAPIS (11)",        cfg.counterdefense.db,       False),
         ("PhageRBPdetect (12)", cfg.rbp.hmm_db,             False),
@@ -1429,6 +1430,33 @@ def _latest_kraken2_standard16_url() -> tuple[str, str]:
     return _KRAKEN2_S3_BASE + name, name
 
 
+# Pinned fallback for the viral-specific index (RefSeq viral); resolved live the
+# same way as Standard-16 so a stale date never 404s.
+_KRAKEN2_VIRAL_FALLBACK = "k2_viral_20261022.tar.gz"
+
+
+def _latest_kraken2_viral_url() -> tuple[str, str]:
+    """Return ``(url, filename)`` for the newest viral-specific Kraken2 database.
+
+    The viral index (``kraken/k2_viral_YYYYMMDD.tar.gz``) is small (~1 GB) and is
+    used only for the informational post-host-removal viral survey, never for
+    host removal itself. The build date is resolved from the public S3 listing,
+    falling back to the pinned build above.
+    """
+    import re
+    import urllib.request
+
+    try:
+        url = "https://genome-idx.s3.amazonaws.com/?list-type=2&prefix=kraken/k2_viral_"
+        with urllib.request.urlopen(url, timeout=60) as resp:
+            xml = resp.read().decode("utf-8", "replace")
+        dates = re.findall(r"kraken/k2_viral_(\d{8})\.tar\.gz", xml)
+        name = f"k2_viral_{max(dates)}.tar.gz" if dates else _KRAKEN2_VIRAL_FALLBACK
+    except Exception:
+        name = _KRAKEN2_VIRAL_FALLBACK
+    return _KRAKEN2_S3_BASE + name, name
+
+
 @cli.command("download-databases")
 @click.option("-o", "--output-dir", required=True,
               help="Directory to download databases into.")
@@ -1437,6 +1465,9 @@ def _latest_kraken2_standard16_url() -> tuple[str, str]:
 @click.option("--pharokka", is_flag=True, default=False, help="Download Pharokka database.")
 @click.option("--kraken2",  is_flag=True, default=False,
               help="Download Kraken2 standard-16GB database (~16 GB).")
+@click.option("--kraken2-viral", "kraken2_viral", is_flag=True, default=False,
+              help="Download viral-specific Kraken2 DB (~1 GB) for the "
+                   "informational post-host-removal viral survey.")
 @click.option("--taxmyphage", is_flag=True, default=False,
               help="Download taxmyPHAGE ICTV database (Module 10).")
 @click.option("--dbapis",   is_flag=True, default=False,
@@ -1449,7 +1480,8 @@ def _latest_kraken2_standard16_url() -> tuple[str, str]:
 @click.option("--all",      "all_dbs", is_flag=True, default=False,
               help="Download all databases (recommended for first-time setup).")
 def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
-                           taxmyphage, dbapis, phagerbpdetect, phastyle, all_dbs):
+                           kraken2_viral, taxmyphage, dbapis, phagerbpdetect,
+                           phastyle, all_dbs):
     """Download PhageFlow databases and write config to ~/.config/phageflow/config.yaml.
 
     \b
@@ -1478,6 +1510,7 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
     if all_dbs or genomad:    dbs_to_download.append("genomad")
     if all_dbs or pharokka:   dbs_to_download.append("pharokka")
     if all_dbs or kraken2:    dbs_to_download.append("kraken2")
+    if all_dbs or kraken2_viral: dbs_to_download.append("kraken2_viral")
     if all_dbs or taxmyphage: dbs_to_download.append("taxmyphage")
     if all_dbs or dbapis:     dbs_to_download.append("dbapis")
     if all_dbs or phagerbpdetect: dbs_to_download.append("phagerbpdetect")
@@ -1563,6 +1596,37 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
         k2_tar.unlink()
         db_paths["kraken2"] = str(db_dir)
         log_ok(f"  Kraken2 → {db_paths['kraken2']}")
+
+    def _dl_kraken2_viral():
+        import tarfile
+        import urllib.request
+        log_info("  Kraken2 viral database (~1 GB)")
+        db_dir = out / "k2_viral_db"
+        db_dir.mkdir(parents=True, exist_ok=True)
+        kv_url, kv_name = _latest_kraken2_viral_url()
+        kv_tar = db_dir / kv_name
+        log_info(f"  Downloading from {kv_url}")
+
+        def _progress(block_num, block_size, total_size):
+            if total_size > 0:
+                pct = min(100, block_num * block_size / total_size * 100)
+                if block_num % 500 == 0:
+                    log_info(f"    {pct:.1f}% ({block_num * block_size / 1e9:.2f} GB)")
+
+        urllib.request.urlretrieve(kv_url, kv_tar, reporthook=_progress)
+        log_info("  Extracting viral Kraken2 database...")
+        with tarfile.open(kv_tar) as tar:
+            try:
+                tar.extractall(db_dir, filter="data")  # PEP 706: block traversal
+            except TypeError:  # Python < 3.10.12 without extraction filters
+                tar.extractall(db_dir)
+        kv_tar.unlink()
+        # Validate the extracted index so a bad download fails here, not at run.
+        if not (db_dir / "hash.k2d").exists():
+            raise RuntimeError("extracted viral DB has no hash.k2d — download "
+                               "may be corrupt or incomplete")
+        db_paths["kraken2_viral"] = str(db_dir)
+        log_ok(f"  Kraken2 viral → {db_paths['kraken2_viral']}")
 
     def _dl_taxmyphage():
         log_info("  taxmyPHAGE ICTV database (~2-6 GB)")
@@ -1652,7 +1716,8 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
 
     _dispatch = {
         "checkv": _dl_checkv, "genomad": _dl_genomad, "pharokka": _dl_pharokka,
-        "kraken2": _dl_kraken2, "taxmyphage": _dl_taxmyphage,
+        "kraken2": _dl_kraken2, "kraken2_viral": _dl_kraken2_viral,
+        "taxmyphage": _dl_taxmyphage,
         "dbapis": _dl_dbapis, "phagerbpdetect": _dl_phagerbpdetect,
         "phastyle": _dl_phastyle,
     }

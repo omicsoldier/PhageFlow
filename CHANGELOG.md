@@ -6,6 +6,22 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Informational viral survey after host removal (Module 02).** A second,
+  optional Kraken2 pass with a **viral-specific** database (RefSeq viral)
+  classifies the reads retained after host removal, estimating how much of the
+  non-host fraction matches *known* viruses vs is unknown (potential novel
+  phage, recovered downstream by geNomad/CheckV). It is strictly read-only — it
+  never filters or rewrites reads — and self-skips when no viral DB is
+  configured or kraken2 is unavailable, so existing installs are unaffected.
+  Results are shown in a completion panel, persisted to
+  `reports/02_host_removal/{sample}/{sample}_viral_survey.tsv`, and summarised in
+  the bundle's `00_SUMMARY/SUMMARY.md`. On by default (`host_removal.viral_survey`);
+  the DB is `databases.kraken2_viral`.
+- **`download-databases --kraken2-viral`** fetches the newest viral Kraken2
+  build (`kraken/k2_viral_YYYYMMDD.tar.gz`, ~1 GB) from the public S3 index with
+  a pinned fallback, validates `hash.k2d`, and records it under
+  `databases.kraken2_viral`. Included in `--all`, and surfaced as a row in
+  `phageflow doctor`. Added `test_viral_survey.py` and CLI/config tests.
 - **`--tiers` filter to restrict annotation and downstream work by Module 06
   quality tier (`cli.py`, `modules/runner.py`).** By default every candidate is
   annotated (`--tiers all`). Passing e.g. `--tiers complete`, `--tiers complete,hq`
