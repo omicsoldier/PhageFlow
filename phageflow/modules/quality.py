@@ -281,6 +281,7 @@ def run(
         coverage = _read_recruitment_coverage(
             list(ann_phages.glob("*.fasta")),
             sample_id, cfg, rpt_dir, log_f, active_warnings,
+            metagenomic=_is_metagenomic(cfg, sample_id),
         )
         # Annotate rename_map with coverage metrics if available
         if coverage:
@@ -1590,6 +1591,48 @@ def _write_combined_reference(candidates: list, out_path: Path) -> dict:
     return seqname_to_cand
 
 
+# Metagenomic (Kraken2) samples contain hundreds of viral genomes at widely
+# differing abundance, so full read recruitment is both expensive and a poor
+# integrity signal (depth tracks abundance, CV is legitimately uneven). For those
+# we map only a representative subsample and report breadth without raising the
+# CV/breadth integrity warnings (which would be false positives). Purified
+# isolate (bwa-mem2) samples keep the full validation.
+_METAGENOME_COV_SAMPLE = 1_500_000   # read pairs sampled for metagenomic coverage
+
+
+def _is_metagenomic(cfg, sample_id: str) -> bool:
+    """True when host removal ran in Kraken2 (metagenomic) mode rather than
+    bwa-mem2 (purified isolate) mode.
+
+    Read from the authoritative ``host_removal_summary.tsv`` (``mode`` column)
+    so Module 06 reuses exactly what host removal decided. Defaults to False
+    (purified) when the record is absent, so coverage validation stays at full
+    strength unless the sample is known to be metagenomic."""
+    summary = cfg.reports("02_host_removal") / sample_id / "host_removal_summary.tsv"
+    if not Path(summary).exists():
+        return False
+    try:
+        with open(summary, newline="") as f:
+            for r in csv.DictReader(f, delimiter="\t"):
+                if (r.get("sample") or "").strip() == sample_id:
+                    return (r.get("mode") or "").strip() == "kraken2"
+    except OSError:
+        pass
+    return False
+
+
+def _subsample_pairs(r1: Path, r2: Path, out1: Path, out2: Path,
+                     n_pairs: int, log_f: Path) -> None:
+    """Subsample ``n_pairs`` read pairs with seqtk. The same seed on both mates
+    keeps pairing intact; seqtk emits all reads when the file has fewer."""
+    for src, dst in ((r1, out1), (r2, out2)):
+        with open(dst, "w") as fh:
+            subprocess.run(
+                ["seqtk", "sample", "-s", "100", str(src), str(n_pairs)],
+                stdout=fh, stderr=subprocess.DEVNULL, check=True, timeout=1800,
+            )
+
+
 def _read_recruitment_coverage(
     candidates:      list,
     sample_id:       str,
@@ -1597,6 +1640,7 @@ def _read_recruitment_coverage(
     rpt_dir:         Path,
     log_f:           Path,
     active_warnings: list[str],
+    metagenomic:     bool = False,
 ) -> dict:
     """Map post-host-removal reads to annotation_ready candidates.
 
@@ -1609,6 +1653,13 @@ def _read_recruitment_coverage(
     validation of phage genome integrity.
     Nayfach et al. 2021 (Nat Biotechnol 39:578) — read mapping for circular
     contig confirmation.
+
+    In *metagenomic* mode (host removal ran Kraken2, i.e. a virome rather than a
+    purified isolate) only a ``_METAGENOME_COV_SAMPLE``-pair subsample is mapped
+    and the CV/breadth *integrity warnings* are suppressed: depth reflects
+    abundance and CV is legitimately uneven across a community, so those warnings
+    would be false positives. The breadth/depth/CV metrics are still recorded for
+    inspection. Purified isolate mode keeps the full read set and both warnings.
 
     Reads auto-discovered from results/02_host_removal/{sample_id}_R*.
     Silently skipped if reads not found.
@@ -1632,6 +1683,24 @@ def _read_recruitment_coverage(
     depth_tsv = cov_dir / "depth.tsv"
     threads   = cfg.threads
 
+    # Metagenomic samples: map a representative subsample, not the full set.
+    map_r1, map_r2 = r1, r2
+    sub_files: list[Path] = []
+    if metagenomic:
+        sub_r1 = cov_dir / "subsample_R1.fastq"
+        sub_r2 = cov_dir / "subsample_R2.fastq"
+        try:
+            _subsample_pairs(r1, r2, sub_r1, sub_r2, _METAGENOME_COV_SAMPLE, log_f)
+            map_r1, map_r2 = sub_r1, sub_r2
+            sub_files = [sub_r1, sub_r2]
+            log_info(
+                f"  [coverage] metagenomic mode — breadth on a "
+                f"{_METAGENOME_COV_SAMPLE:,}-pair subsample "
+                "(CV/integrity warnings suppressed)"
+            )
+        except Exception as e:
+            log_warn(f"  [coverage] subsample failed: {e} — using full read set")
+
     # Combined reference with unique per-contig names (maps back to candidate).
     seqname_to_cand = _write_combined_reference(candidates, combined)
 
@@ -1641,7 +1710,7 @@ def _read_recruitment_coverage(
         # Default parameters used here (not permissive): coverage validation
         # measures genuine mapping of reads to their source genome.
         run_pipeline(
-            f"bwa-mem2 mem -t {threads} -M {q(combined)} {q(r1)} {q(r2)} "
+            f"bwa-mem2 mem -t {threads} -M {q(combined)} {q(map_r1)} {q(map_r2)} "
             f"| samtools view -@ {min(threads,8)} -bF 2304 -u "
             f"| samtools sort -@ {min(threads, 8)} -o {q(bam)}",
             log_file=log_f,
@@ -1694,6 +1763,10 @@ def _read_recruitment_coverage(
             f"  [coverage] {cand_id}: "
             f"depth={mean_d:.0f}x  breadth={breadth * 100:.1f}%  CV={cv:.2f}"
         )
+        if metagenomic:
+            # Metrics recorded, but depth/CV reflect community abundance, not
+            # integrity, so the breadth/CV warnings would be false positives.
+            continue
         if breadth < 0.95:
             msg = (
                 f"{cand_id}: breadth={breadth * 100:.1f}% (<95%) — "
@@ -1713,6 +1786,10 @@ def _read_recruitment_coverage(
             # with dozens of candidates it is pure noise; only the WARN branches
             # above (breadth/CV) surface at NORMAL.
             log_detail(f"  [coverage] {cand_id}: uniform coverage — genome integrity OK")
+
+    # Subsampled FASTQs are transient scratch — drop them once depth is parsed.
+    for sub in sub_files:
+        sub.unlink(missing_ok=True)
 
     return results
 

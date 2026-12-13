@@ -54,6 +54,20 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   reports PhageRBPdetect status.
 
 ### Changed
+- **Mode-aware read-recruitment coverage in Module 06 (`modules/quality.py`).**
+  The Step-6 coverage validation mapped the full post-host-removal read set back
+  to every candidate and raised breadth/CV "genome integrity" warnings. That is
+  sound for a purified isolate (bwa-mem2 host removal: ~uniform depth, ~100%
+  breadth expected) but misleading and slow for a metagenome/virome (Kraken2
+  host removal), where each candidate is one of hundreds of genomes at differing
+  abundance — depth tracks abundance, CV is legitimately uneven, so the warnings
+  are false positives and the full mapping costs ~hours. Module 06 now infers the
+  sample type from the authoritative `host_removal_summary.tsv` (`mode` column)
+  and, in metagenomic mode, maps only a `_METAGENOME_COV_SAMPLE` (1.5M)-pair
+  `seqtk` subsample and records breadth/depth/CV **without** raising the integrity
+  warnings. Purified isolate mode is unchanged (full read set, both warnings).
+  No new tool (seqtk is already a host-removal dependency) and no behavioural
+  change for isolate runs. Added `test_quality_coverage_mode.py`.
 - **Module 06 completion panel groups annotation-ready candidates by recovery
   class (`modules/quality.py`).** The panel previously printed one `✓ <id>` line
   per candidate — dozens of lines for a virome. It now groups candidates by
