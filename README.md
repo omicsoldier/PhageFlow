@@ -389,6 +389,14 @@ phageflow run \
     --r2 raw/sample_R2.fastq.gz \
     -o output/
 
+# Purified isolate WITHOUT a host reference — force isolate treatment
+# (full-strength coverage validation; geNomad auto) instead of metagenome mode
+phageflow run \
+    --r1 raw/sample_R1.fastq.gz \
+    --r2 raw/sample_R2.fastq.gz \
+    --mode isolate \
+    -o output/
+
 # Resume from a specific module
 phageflow run \
     --r1 raw/sample_R1.fastq.gz \
