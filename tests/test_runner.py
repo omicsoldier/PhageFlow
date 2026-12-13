@@ -195,6 +195,36 @@ def test_annotation_parallel_path_runs_all_candidates(cfg, tmp_path, monkeypatch
     assert sorted(annotated) == ["A_001", "A_002", "A_003"]
 
 
+def test_parse_tiers():
+    assert runner.parse_tiers(None) is None
+    assert runner.parse_tiers("") is None
+    assert runner.parse_tiers("all") is None
+    assert runner.parse_tiers("complete") == {"complete"}
+    assert runner.parse_tiers("complete,hq") == {"complete", "high-quality"}
+    assert runner.parse_tiers("mq, large , bin") == {
+        "medium-quality", "large-nd", "bin-rescue"}
+    with pytest.raises(ValueError):
+        runner.parse_tiers("bogus")
+
+
+def test_run_tier_filter_restricts_downstream(cfg, tmp_path, monkeypatch):
+    _install_stubs(monkeypatch, tmp_path)
+    _stub_three_candidates(monkeypatch, tmp_path)
+    rm = cfg.reports("06_quality") / "A" / "rename_map.tsv"
+    rm.parent.mkdir(parents=True, exist_ok=True)
+    rm.write_text("candidate_id\ttier\n"
+                  "A_001\tcomplete\nA_002\thigh-quality\nA_003\tmedium-quality\n")
+
+    annotated: list[str] = []
+    _stub(monkeypatch, "annotate",
+          lambda c, sample_id, **kw: annotated.append(Path(kw["genome"]).stem))
+
+    runner.run(cfg, [(tmp_path / "A_R1.fastq.gz", tmp_path / "A_R2.fastq.gz")],
+               tiers={"complete", "high-quality"})
+    # only complete + HQ candidates annotated; the medium-quality one is skipped
+    assert sorted(annotated) == ["A_001", "A_002"]
+
+
 def test_annotation_parallel_isolates_one_failure(cfg, tmp_path, monkeypatch):
     _install_stubs(monkeypatch, tmp_path)
     _stub_three_candidates(monkeypatch, tmp_path)

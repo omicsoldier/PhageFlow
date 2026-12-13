@@ -121,6 +121,57 @@ def _host_label(host_file: Optional[Path], accessions: Optional[list[str]]) -> s
     return "Kraken2"
 
 
+# Canonical Module 06 tier names and the aliases a user may pass to --tiers.
+_TIER_CANON = ("complete", "high-quality", "medium-quality", "large-nd", "bin-rescue")
+_TIER_ALIASES = {
+    "complete": "complete",
+    "hq": "high-quality", "high-quality": "high-quality", "high_quality": "high-quality",
+    "mq": "medium-quality", "medium-quality": "medium-quality",
+    "medium_quality": "medium-quality", "medium": "medium-quality",
+    "large-nd": "large-nd", "large_nd": "large-nd", "largend": "large-nd",
+    "large": "large-nd", "nd": "large-nd",
+    "bin": "bin-rescue", "bin-rescue": "bin-rescue", "bin_rescue": "bin-rescue",
+}
+
+
+def parse_tiers(spec: Optional[str]) -> Optional[set[str]]:
+    """Parse a --tiers spec ("complete,hq") into a set of canonical tier names.
+
+    None / empty / "all" → None (no filter, keep every candidate). Unknown
+    tokens raise ValueError naming the accepted values."""
+    if not spec:
+        return None
+    tokens = [t.strip().lower() for t in spec.replace(";", ",").split(",") if t.strip()]
+    if not tokens or "all" in tokens:
+        return None
+    out: set[str] = set()
+    for t in tokens:
+        if t not in _TIER_ALIASES:
+            raise ValueError(
+                f"unknown tier '{t}'. Accepted: {', '.join(_TIER_CANON)} "
+                f"(aliases: hq, mq, large, bin) or 'all'.")
+        out.add(_TIER_ALIASES[t])
+    return out
+
+
+def _candidate_tiers(cfg, sample_id: str) -> dict[str, str]:
+    """candidate_id → tier, read from Module 06's rename_map.tsv (empty if absent)."""
+    import csv
+    path = cfg.reports("06_quality") / sample_id / "rename_map.tsv"
+    out: dict[str, str] = {}
+    if not Path(path).exists():
+        return out
+    try:
+        with open(path, newline="") as f:
+            for r in csv.DictReader(f, delimiter="\t"):
+                cid = (r.get("candidate_id") or "").strip()
+                if cid:
+                    out[cid] = (r.get("tier") or "").strip().lower()
+    except OSError:
+        return {}
+    return out
+
+
 def run(
     cfg:         Config,
     pairs:       list[tuple[Path, Path]],
@@ -131,6 +182,7 @@ def run(
     sample_ids:  Optional[list[str]] = None,
     full:        bool                = False,
     rescue:      bool                = True,
+    tiers:       Optional[set[str]]  = None,
 ) -> dict[str, str]:
     """Execute the full pipeline for every (r1, r2) pair.
 
@@ -207,7 +259,7 @@ def run(
         try:
             _run_sample(
                 cfg, sample_id, r1, r2,
-                force, host_file, accessions, start_idx, full, rescue,
+                force, host_file, accessions, start_idx, full, rescue, tiers,
             )
             results[sample_id] = "ok"
             log_ok(f"  Sample {sample_id} — pipeline complete")
@@ -249,6 +301,7 @@ def _run_sample(
     start_idx:   int,
     full:        bool = False,
     rescue:      bool = True,
+    tiers:       Optional[set[str]] = None,
 ) -> None:
     """Execute all pipeline modules for a single sample."""
 
@@ -382,6 +435,17 @@ def _run_sample(
 
     # Candidates for per-genome modules
     candidates = sorted(ann_ready.glob("*.fasta")) if ann_ready.exists() else []
+    # Optional quality-tier filter (--tiers): annotate and run downstream only on
+    # candidates of the chosen Module 06 tiers (e.g. complete, or complete+HQ).
+    if tiers and candidates:
+        tier_of = _candidate_tiers(cfg, sample_id)
+        kept = [g for g in candidates if tier_of.get(g.stem, "") in tiers]
+        n_drop = len(candidates) - len(kept)
+        if n_drop:
+            log_info(f"  [{sample_id}] tier filter ({', '.join(sorted(tiers))}): "
+                     f"{len(kept)}/{len(candidates)} candidate(s) kept, "
+                     f"{n_drop} skipped")
+        candidates = kept
     if not candidates:
         log_warn(f"  [{sample_id}] No annotation_ready candidates — skipping per-candidate modules")
         for module in ("annotate", "resistance", "lifestyle", "taxonomy",

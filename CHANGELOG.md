@@ -5,6 +5,18 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **`--tiers` filter to restrict annotation and downstream work by Module 06
+  quality tier (`cli.py`, `modules/runner.py`).** By default every candidate is
+  annotated (`--tiers all`). Passing e.g. `--tiers complete`, `--tiers complete,hq`
+  or `--tiers hq` limits Module 07 (annotation) and everything downstream to
+  candidates whose tier matches, reading the tier from
+  `reports/06_quality/{sample}/rename_map.tsv`. Accepts canonical names
+  (`complete`, `high-quality`, `medium-quality`, `large-nd`, `bin-rescue`) and
+  short aliases (`hq`, `mq`, `large`, `bin`); an unknown tier aborts with a clear
+  error before any work starts. Skipped candidates are reported in a log line.
+  Added `parse_tiers` / `_candidate_tiers` and tests.
+
 ### Fixed
 - **Kraken2-mode host removal no longer reports a misleading `0 → N` with
   `phage=N/A host=N/A` (`modules/host_removal.py`).** The completion panel's

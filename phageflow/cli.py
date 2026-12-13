@@ -789,9 +789,16 @@ def _dispatch_candidate(module_name, config, workdir, output_dir, reports_dir,
          "confidence + fragment reconciliation) after coverage. On by default; "
          "use --no-rescue to skip it.",
 )
+@click.option(
+    "--tiers", default=None,
+    help="Annotate and run downstream (modules 07–14 + bundle) only on "
+         "candidates of these Module 06 quality tiers. Comma-separated: "
+         "complete, high-quality (hq), medium-quality (mq), large-nd (large), "
+         "bin-rescue (bin) — e.g. --tiers complete,hq. Default: all tiers.",
+)
 def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
             raw_dir, r1_list, r2_list, host_file, accessions, sample_id, from_module,
-            full, rescue):
+            full, rescue, tiers):
     """Run the full pipeline for all samples.
 
     \b
@@ -872,7 +879,15 @@ def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
         log_info(f"  Sample ID : {sample_id}  (candidates → {sample_id}_001, …)")
 
     # ── Run pipeline ──────────────────────────────────────────────────────────
-    from phageflow.modules.runner import run
+    from phageflow.modules.runner import parse_tiers, run
+    try:
+        tier_set = parse_tiers(tiers)
+    except ValueError as e:
+        log_error(f"--tiers: {e}")
+        sys.exit(1)
+    if tier_set:
+        log_info(f"  Tier filter : {', '.join(sorted(tier_set))} "
+                 "(downstream modules + bundle)")
     results = run(
         cfg,
         pairs=pairs,
@@ -883,6 +898,7 @@ def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
         sample_ids=sample_ids,
         full=full,
         rescue=rescue,
+        tiers=tier_set,
     )
     # Non-zero exit when any sample failed, so schedulers (SLURM, CI, make)
     # can detect partial failures.
