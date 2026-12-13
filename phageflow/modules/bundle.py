@@ -21,10 +21,16 @@ The quality tiers are ``1_complete``, ``2_high-quality``, ``3_medium-quality``,
 in ``9_other``); the numeric prefix keeps the alphabetical sort in quality
 order.
 
-One extra folder is written once per *sample* (the assembly graph is shared by
-all of a sample's candidates), as a backup for visual inspection in Bandage::
+Three folders are written once per *sample* (shared by all of its candidates)::
 
-    final/{sample}/assembly_graph/   SPAdes GFA / FASTG (open in Bandage)
+    final/{sample}/00_SUMMARY/           run-level provenance:
+      ├── SUMMARY.md                     candidate table + genome-group section
+      ├── candidates_manifest.tsv        the master candidate table
+      └── compare_*.tsv                  Module 13 fragments / clusters / matrix
+    final/{sample}/reconciled_genomes/   for each Module 13 fragment group, its
+      └── G*_fragments.fasta             member contigs as SEPARATE records
+                                         (unordered — not a single sequence)
+    final/{sample}/assembly_graph/       SPAdes GFA / FASTG (open in Bandage)
 
 By default artifacts are *linked* (hard link, falling back to a symlink) so the
 bundle adds no disk footprint; pass ``copy=True`` for a self-contained,
@@ -50,6 +56,11 @@ from phageflow.utils.tools import find_annotation_proteins, mkdirs
 _ANNOTATION = "07_annotation"
 _QUALITY = "06_quality"
 _ASSEMBLY = "03_assembly"
+_COMPARE = "13_compare"
+
+# Run-level folders written once per sample (sort before the numbered tiers).
+_SUMMARY_DIR = "00_SUMMARY"
+_RECONCILED_DIR = "reconciled_genomes"
 
 # SPAdes assembly-graph files retained by Module 03's cleanup, backed up once per
 # sample for visual inspection in Bandage (preferred graph first).
@@ -93,12 +104,25 @@ def run(
 
     log_step(f"Final output bundle  [{sample_id}]")
     manifest = _read_manifest(cfg.reports_dir / MANIFEST_NAME)
+    # Which candidates Module 13 reconciled into one fragmented genome, so each
+    # candidate's bundle can say it is a fragment (and not be mistaken for a
+    # separate phage), and the group's contigs can be gathered in one place.
+    frag_by_cand, frag_groups = _read_fragment_groups(
+        cfg.reports(_COMPARE) / sample_id / "compare_fragments.tsv")
     final_root = cfg.final_dir / sample_id
+    genome_by_cand = {Path(g).stem: Path(g) for g in candidates}
 
     made: list[Path] = []
     for genome in candidates:
         candidate_id = Path(genome).stem
-        row = manifest.get(candidate_id, {})
+        row = dict(manifest.get(candidate_id, {}))
+        # Surface the reconciliation group (computed by Module 13) on the row so
+        # candidate.json / REPORT.md record it.
+        frag = frag_by_cand.get(candidate_id)
+        if frag:
+            row["genome_group"] = frag["fragment_group"]
+            row["genome_group_members"] = ", ".join(frag["members"])
+            row["genome_group_completeness"] = frag["group_combined_completeness"]
         # Group by Module 06 quality tier (complete / high-quality / …) in a
         # numbered subfolder so a file browser lists the best candidates first.
         # Within it: id first + a short taxon tag. A single hyphen marks the
@@ -114,6 +138,12 @@ def run(
             f"  {candidate_id} → {dest}  ({len(bundled)} file(s))")
 
     _place_assembly_graph(cfg, sample_id, final_root, copy=copy, force=force)
+
+    # Run-level: a summary folder (tables + a readable page) and, for each
+    # reconciled multi-fragment genome, its member contigs gathered in one file.
+    _write_run_summary(cfg, sample_id, final_root, manifest, candidates,
+                       frag_groups, force=force)
+    _write_reconciled_genomes(final_root, frag_groups, genome_by_cand, force=force)
 
     log_info(f"  {len(made)} bundle(s) under {final_root}")
     return made
@@ -248,6 +278,41 @@ def _tier_dir(row: dict) -> str:
     return _TIER_DIRS.get(tier, _TIER_DIR_OTHER)
 
 
+def _read_fragment_groups(path: Path):
+    """Read Module 13's ``compare_fragments.tsv`` into reconciliation groups.
+
+    Returns ``(by_cand, groups)`` where ``groups`` maps a group id (``G1`` …) to
+    ``{members, completeness}`` and ``by_cand`` maps each member candidate to its
+    group. Singletons and unreadable/absent files yield empty maps."""
+    path = Path(path)
+    groups: dict[str, dict] = {}
+    by_cand: dict[str, dict] = {}
+    if not path.exists():
+        return by_cand, groups
+    try:
+        with open(path, newline="") as f:
+            for r in csv.DictReader(f, delimiter="\t"):
+                gid = (r.get("fragment_group") or "").strip()
+                cid = (r.get("candidate_id") or "").strip()
+                if not cid or gid.lower() in ("", "singleton"):
+                    continue
+                g = groups.setdefault(gid, {
+                    "members": [],
+                    "completeness": (r.get("group_combined_completeness") or "").strip(),
+                })
+                g["members"].append(cid)
+    except OSError:
+        return {}, {}
+    for gid, g in groups.items():
+        for cid in g["members"]:
+            by_cand[cid] = {
+                "fragment_group": gid,
+                "members": g["members"],
+                "group_combined_completeness": g["completeness"],
+            }
+    return by_cand, groups
+
+
 def _read_manifest(path: Path) -> dict[str, dict]:
     path = Path(path)
     out: dict[str, dict] = {}
@@ -286,6 +351,17 @@ def _report_md(candidate_id: str, row: dict, placed: list[str]) -> str:
         "",
         "> `display_name` is a provisional label — confirm before deposition.",
         "",
+    ]
+    if row.get("genome_group"):
+        lines += [
+            f"> **Fragment of reconciled genome {row['genome_group']}** — "
+            f"Module 13 links candidates {row.get('genome_group_members', '')} "
+            f"as fragments of one genome (combined completeness "
+            f"{row.get('genome_group_completeness', '?')}%). Treat them as ONE "
+            f"phage, not several; see `00_SUMMARY/` and `reconciled_genomes/`.",
+            "",
+        ]
+    lines += [
         "## Bundled files",
         "",
     ]
@@ -295,3 +371,98 @@ def _report_md(candidate_id: str, row: dict, placed: list[str]) -> str:
               "per-module `results/` and `reports/` trees. Re-run with `--copy` "
               "for a self-contained, portable bundle.", ""]
     return "\n".join(lines)
+
+
+def _write_run_summary(cfg, sample_id, final_root, manifest, candidates,
+                       groups, *, force) -> None:
+    """Write ``final/{sample}/00_SUMMARY/``: copies of the run-level tables that
+    explain the candidate set (manifest + Module 13 comparison) plus a readable
+    ``SUMMARY.md``, so the bundle carries its own provenance (MIUViG-style)."""
+    sdir = final_root / _SUMMARY_DIR
+    mkdirs(sdir)
+    # The summary folder is the portable face of the bundle, so always copy
+    # (never link) these small tables.
+    _place(cfg.reports_dir / MANIFEST_NAME, sdir / MANIFEST_NAME, [],
+           copy=True, force=force)
+    comp = cfg.reports(_COMPARE) / sample_id
+    for name in ("compare_fragments.tsv", "compare_clusters.tsv",
+                 "compare_similarity_matrix.tsv"):
+        _place(comp / name, sdir / name, [], copy=True, force=force)
+    (sdir / "SUMMARY.md").write_text(
+        _summary_md(sample_id, manifest, candidates, groups))
+
+
+def _summary_md(sample_id, manifest, candidates, groups) -> str:
+    """One-page run summary: a candidate table (in the given quality order) and a
+    genome-groups section listing reconciled fragments."""
+    lines = [
+        f"# PhageFlow summary — {sample_id}",
+        "",
+        f"{len(candidates)} candidate(s) bundled, grouped by Module 06 quality "
+        "tier under `../`.",
+        "",
+        "| candidate | tier | length (bp) | compl % | topology | taxonomy | lifestyle | genome group |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for genome in candidates:
+        cid = Path(genome).stem
+        r = manifest.get(cid, {})
+        def g(k, d="—"):
+            v = (r.get(k) or "").strip()
+            return v if v else d
+        tax = g("taxmyphage_genus") if g("taxmyphage_genus") != "—" else g("genomad_family")
+        lines.append(
+            f"| `{cid}` | {g('tier', g('checkv_quality'))} | {g('length_bp')} | "
+            f"{g('completeness_pct')} | {g('topology')} | {tax} | {g('lifestyle')} | "
+            f"{g('genome_group') if r.get('genome_group') else '—'} |")
+    if groups:
+        lines += ["", "## Reconciled genome groups",
+                  "",
+                  "Module 13 links these candidates as **fragments of one "
+                  "genome** (short reads cannot span the repeats that break "
+                  "them). Count each group as ONE phage. The member contigs are "
+                  "gathered — unordered, not scaffolded — in "
+                  "`../reconciled_genomes/`; long-read or hybrid sequencing is "
+                  "needed to close them (Elek et al. 2023; Nayfach et al. 2021).",
+                  ""]
+        for gid, grp in sorted(groups.items()):
+            comp = grp.get("completeness") or "?"
+            lines.append(f"- **{gid}** ({comp}% combined): "
+                         f"{', '.join(grp['members'])}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _write_reconciled_genomes(final_root, groups, genome_by_cand,
+                              *, force) -> None:
+    """For each multi-fragment group, gather its member contigs into one
+    MULTI-RECORD FASTA. Fragments are kept as separate records — never
+    concatenated into one sequence, since they are not ordered or oriented
+    (INSDC deposits a split genome as separate contigs, not a fused sequence)."""
+    multi = {gid: g for gid, g in groups.items()
+             if len([m for m in g["members"] if m in genome_by_cand]) >= 2}
+    if not multi:
+        return
+    out_dir = final_root / _RECONCILED_DIR
+    mkdirs(out_dir)
+    (out_dir / "README.txt").write_text(
+        "Each G*.fasta holds the contigs that Module 13 reconciled into ONE\n"
+        "genome, as SEPARATE records. They are NOT ordered, oriented or\n"
+        "scaffolded — do not treat a file as a single contiguous sequence.\n"
+        "Long-read or hybrid sequencing is needed to close these genomes.\n")
+    for gid, g in multi.items():
+        members = [m for m in g["members"] if m in genome_by_cand]
+        dest = out_dir / f"{gid}_fragments.fasta"
+        if dest.exists() and not force:
+            continue
+        chunks: list[str] = []
+        for cid in members:
+            try:
+                text = Path(genome_by_cand[cid]).read_text()
+            except OSError:
+                continue
+            if text and not text.endswith("\n"):
+                text += "\n"
+            chunks.append(text)
+        if chunks:
+            dest.write_text("".join(chunks))
