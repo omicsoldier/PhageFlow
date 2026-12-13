@@ -6,6 +6,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **Kraken2-mode host removal no longer reports a misleading `0 → N` with
+  `phage=N/A host=N/A` (`modules/host_removal.py`).** The completion panel's
+  "reads in" total was derived only from the Kraken2 report's `root` row, but a
+  sample where Kraken2 classifies nothing has no `root` row, so the total stayed
+  0 while the retained count was in the millions — printing e.g.
+  `Read pairs : 0 → 3,325,912  phage=N/A host=N/A`, which reads like a failure.
+  The total is now computed as `unclassified + root` via a new pure
+  `_count_kraken2_reads` helper, so a 100 %-unclassified sample reports
+  `N → N  phage=100% host=0%` (all read pairs retained as non-host), explained by
+  the existing high-unclassified-fraction warning. Added `test_host_removal_kraken2.py`.
 - **Coverage validation no longer aborts on multi-contig candidates
   (`modules/quality.py`).** The Module 06 read-recruitment coverage step wrote
   every contig of a candidate under the bare candidate id, so a multi-contig
@@ -54,6 +64,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   best-first and makes each class explicit. The per-candidate detail stays in
   `rename_map.tsv` and `candidates_manifest.tsv`. Added
   `test_quality_candidate_groups.py`.
+- **Summary console tier for many-candidate samples (`utils/logger.py`,
+  `modules/runner.py`).** Compact mode still printed one OK line per candidate
+  for each of modules 07–14, so a virome with dozens of candidates emitted
+  hundreds of lines. A new summary tier (`set_summary`/`is_summary`) collapses the
+  routine per-candidate OK line to a hidden `log_detail` line while keeping WARN
+  completions visible; the runner enables it automatically above
+  `_SUMMARY_MIN_CANDIDATES` (12) candidates unless `--full` is passed, and drives
+  a coarse ~8-step progress heartbeat for the slow annotation module so it still
+  shows it is advancing. Small isolate runs stay below the threshold and keep the
+  readable one-line-per-candidate output. All per-candidate detail remains in the
+  report TSVs and the final Resumen table; `-v` restores the per-candidate lines.
 - **Quieter console in modules 04/06/07 on many-candidate samples
   (`modules/coverage.py`, `modules/quality.py`, `modules/annotate.py`).** Viromes
   produce thousands of contigs and dozens of candidates, which flooded the
