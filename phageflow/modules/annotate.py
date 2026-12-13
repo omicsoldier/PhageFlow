@@ -53,14 +53,14 @@ from pathlib import Path
 from rich.panel import Panel
 from rich.text import Text
 from rich.progress import (
-    Progress, SpinnerColumn, TextColumn,
+    SpinnerColumn, TextColumn,
     BarColumn, MofNCompleteColumn, TimeElapsedColumn,
 )
 
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
     log_step, log_info, log_detail, log_ok, log_warn, log_error, console,
-    is_compact, log_completion,
+    is_compact, log_completion, make_progress,
 )
 from phageflow.utils.tools import (
     require_tools, run_silent, human_size, mkdirs, fasta_stats,
@@ -176,13 +176,12 @@ def run(
 
     tier1: dict = {}
 
-    with Progress(
+    with make_progress(
         SpinnerColumn(spinner_name="dots2"),
         TextColumn("[bold cyan]{task.description:<60}"),
         BarColumn(bar_width=20, complete_style="cyan", finished_style="green"),
         MofNCompleteColumn(),
         TimeElapsedColumn(),
-        console=console,
         transient=True,
     ) as progress:
         task = progress.add_task("Initializing...", total=2)
@@ -695,7 +694,6 @@ def _print_completion_panel(
         title=f"[bold cyan]Annotation complete — {candidate_id}[/bold cyan]",
         border_style="cyan",
         padding=(0, 2),
-        width=120,
     ))
 
 # ── Per-CDS report headers ─────────────────────────────────────────────────────

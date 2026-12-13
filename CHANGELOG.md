@@ -85,10 +85,37 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   routine per-candidate OK line to a hidden `log_detail` line while keeping WARN
   completions visible; the runner enables it automatically above
   `_SUMMARY_MIN_CANDIDATES` (12) candidates unless `--full` is passed, and drives
-  a coarse ~8-step progress heartbeat for the slow annotation module so it still
-  shows it is advancing. Small isolate runs stay below the threshold and keep the
-  readable one-line-per-candidate output. All per-candidate detail remains in the
-  report TSVs and the final Resumen table; `-v` restores the per-candidate lines.
+  a coarse progress heartbeat for the slow annotation module so it still shows it
+  is advancing. Small isolate runs stay below the threshold and keep the readable
+  one-line-per-candidate output. All per-candidate detail remains in the report
+  TSVs and the final Resumen table; `-v` restores the per-candidate lines.
+  - No per-candidate progress widget in summary mode (`utils/logger.py`,
+    `modules/annotate.py`, `modules/resistance.py`): a live Rich progress bar
+    cannot animate under `tee` (non-TTY) and left one blank line per candidate —
+    dozens of blank lines between heartbeats. Modules now build their bar via a
+    new `make_progress()` factory that returns a no-op in summary mode, so a
+    many-candidate run prints no blank-line noise; single/few-candidate runs keep
+    the animated bar unchanged.
+  - The annotation heartbeat now reports percent complete, elapsed time and a
+    running ETA (e.g. `Module 07 — annotation: 21/58 (36%) · 42m elapsed · ~1h18m
+    left`) and updates ~12 times instead of ~8, so the long module no longer
+    looks stalled.
+  - One compact completion line per per-candidate module in summary mode
+    (`modules/runner.py`): modules 08–14 are no longer silent (or near-silent)
+    on a many-candidate sample — each prints `[<module>] N candidate(s)
+    processed` after its loop instead of nothing or one line per candidate. The
+    per-candidate content stays in the final summary table and the per-module
+    TSVs.
+  - The final output bundle (`modules/bundle.py`) no longer prints one line per
+    candidate in summary mode — the per-candidate line routes to detail (`-v`)
+    and only the `N bundle(s) under …` total remains.
+- **Console output fully in English; panels/tables use the full terminal width
+  (`utils/logger.py`, `modules/sample_summary.py`, 11 module panels).** The
+  per-sample summary table (columns, header and fragment notes) was the last
+  Spanish console text and is now English. Completion panels no longer hard-code
+  `width=120`; the shared Rich console takes the terminal width (120-column floor
+  so a piped log stays readable, 200-column cap; `COLUMNS` overrides), and panels
+  inherit it via the new `panel_width()`.
 - **Quieter console in modules 04/06/07 on many-candidate samples
   (`modules/coverage.py`, `modules/quality.py`, `modules/annotate.py`).** Viromes
   produce thousands of contigs and dozens of candidates, which flooded the

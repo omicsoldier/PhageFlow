@@ -35,6 +35,7 @@ Error handling
 """
 
 from __future__ import annotations
+import time
 import traceback
 from collections import Counter
 from contextlib import contextmanager
@@ -55,6 +56,18 @@ from phageflow.utils.logger import (
 # Small isolate runs stay below the threshold and keep the readable one-line-per-
 # candidate output.
 _SUMMARY_MIN_CANDIDATES = 12
+
+
+def _fmt_dur(seconds: float) -> str:
+    """Compact human duration: ``45s`` / ``12m`` / ``1h23m`` (for heartbeats)."""
+    s = int(max(0, seconds))
+    if s < 60:
+        return f"{s}s"
+    m, _ = divmod(s, 60)
+    if m < 60:
+        return f"{m}m"
+    h, m = divmod(m, 60)
+    return f"{h}h{m:02d}m"
 
 # Module order for --from-module resume
 _MODULE_ORDER = [
@@ -370,18 +383,32 @@ def _run_sample(
             log_module_header(f"{title} ({n_cand} candidates)")
 
     def _heartbeat(title: str, genomes):
-        """Yield candidates; in summary mode print ~8 coarse progress lines so a
-        long per-candidate module (annotation) still shows it is advancing
-        without one line per candidate. A no-op outside summary mode."""
+        """Yield candidates; in summary mode print ~12 coarse progress lines so a
+        long per-candidate module (annotation) shows it is advancing — with
+        elapsed time and a running ETA — without one line per candidate. A no-op
+        outside summary mode."""
         if not is_summary():
             yield from genomes
             return
         total = len(genomes)
-        step = max(1, total // 8)
+        step = max(1, total // 12)
+        t0 = time.monotonic()
         for i, genome in enumerate(genomes, 1):
             yield genome
             if i == total or i % step == 0:
-                log_info(f"  {title}: {i}/{total}")
+                elapsed = time.monotonic() - t0
+                eta = (elapsed / i) * (total - i)
+                tail = "" if i == total else f" · ~{_fmt_dur(eta)} left"
+                log_info(f"  {title}: {i}/{total} ({i * 100 // total}%) · "
+                         f"{_fmt_dur(elapsed)} elapsed{tail}")
+
+    def _module_done(label: str) -> None:
+        """One compact completion line per per-candidate module in summary mode,
+        so modules 08–14 are not silent on a many-candidate sample (the detail
+        is in the final summary table and the per-module TSVs). No-op otherwise —
+        small runs already print one OK line per candidate."""
+        if is_summary():
+            log_ok(f"  [{label}] {n_cand} candidate(s) processed")
 
     # ── 06 Annotate (per candidate) ───────────────────────────────────────────
     if not _skip("annotate"):
@@ -415,6 +442,7 @@ def _run_sample(
                     )
                 except Exception as e:
                     log_warn(f"  [resistance] {genome.stem}: {e} — continuing")
+        _module_done("resistance")
 
     # ── 08 Lifestyle (per candidate) ──────────────────────────────────────────
     if not _skip("lifestyle"):
@@ -426,6 +454,7 @@ def _run_sample(
                     life_run(cfg, sample_id=sample_id, genome=genome, force=force)
                 except Exception as e:
                     log_warn(f"  [lifestyle] {genome.stem}: {e} — continuing")
+        _module_done("lifestyle")
 
     # ── 09 Taxonomy (per candidate) ───────────────────────────────────────────
     if not _skip("taxonomy"):
@@ -437,6 +466,7 @@ def _run_sample(
                     tax_run(cfg, sample_id=sample_id, genome=genome, force=force)
                 except Exception as e:
                     log_warn(f"  [taxonomy] {genome.stem}: {e} — continuing")
+        _module_done("taxonomy")
 
     # ── 10 Counter-defense arsenal (per candidate) ─────────────────────────────
     if not _skip("counterdefense"):
@@ -448,6 +478,7 @@ def _run_sample(
                     cdef_run(cfg, sample_id=sample_id, genome=genome, force=force)
                 except Exception as e:
                     log_warn(f"  [counterdefense] {genome.stem}: {e} — continuing")
+        _module_done("counterdefense")
 
     # ── 11 RBP + depolymerase detection (per candidate) ────────────────────────
     if not _skip("rbp"):
@@ -459,6 +490,7 @@ def _run_sample(
                     rbp_run(cfg, sample_id=sample_id, genome=genome, force=force)
                 except Exception as e:
                     log_warn(f"  [rbp] {genome.stem}: {e} — continuing")
+        _module_done("rbp")
 
     # ── 13 Comparative genomics (run-level: all candidates at once) ────────────
     if not _skip("compare"):
@@ -479,6 +511,7 @@ def _run_sample(
                     ther_run(cfg, sample_id=sample_id, genome=genome, force=force)
                 except Exception as e:
                     log_warn(f"  [therapeutic] {genome.stem}: {e} — continuing")
+        _module_done("therapeutic")
 
     # ── Run-level candidates manifest (read-only synthesis; never fatal) ───────
     try:

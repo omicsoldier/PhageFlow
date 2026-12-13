@@ -128,3 +128,14 @@ def test_resume_missing_input_fails_clearly(cfg, tmp_path, monkeypatch):
     res = runner.run(cfg, [(tmp_path / "A_R1.fastq.gz", tmp_path / "A_R2.fastq.gz")],
                      from_module="viral-id")
     assert res["A"].startswith("failed") and "Resume input" in res["A"]
+
+
+def test_fmt_dur_formats_human_durations():
+    assert runner._fmt_dur(0) == "0s"
+    assert runner._fmt_dur(45) == "45s"
+    assert runner._fmt_dur(59.9) == "59s"
+    assert runner._fmt_dur(60) == "1m"
+    assert runner._fmt_dur(12 * 60) == "12m"
+    assert runner._fmt_dur(3600) == "1h00m"
+    assert runner._fmt_dur(3600 + 23 * 60) == "1h23m"
+    assert runner._fmt_dur(-5) == "0s"        # never negative

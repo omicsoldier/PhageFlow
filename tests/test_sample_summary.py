@@ -50,7 +50,7 @@ def test_fragment_note_from_reconciliation(tmp_path):
     # Two groups link multiple contigs → "possibly parts of one genome".
     rows = [{"tier": "complete"}, {"tier": "complete"}]
     note = ss._fragment_note(rows, recon=[3, 2, 1], n_candidates=2)
-    assert any("reconciliación" in n for n in note)
+    assert any("reconciliation" in n for n in note)
     assert any("3 contigs" in n for n in note)
 
 
@@ -61,13 +61,13 @@ def test_fragment_note_from_redundancy_clusters(tmp_path):
         {"species_cluster": "C1", "tier": "partial"},
     ]
     note = ss._fragment_note(rows, recon=[], n_candidates=3)
-    assert any("1 genoma" in n for n in note)
+    assert any("1 genome" in n for n in note)
 
 
 def test_fragment_note_fallback_incompletes(tmp_path):
     rows = [{"tier": "medium-quality"}, {"tier": "low-quality"}]
     note = ss._fragment_note(rows, recon=[], n_candidates=2)
-    assert any("incompletos" in n for n in note)
+    assert any("incomplete candidates" in n for n in note)
 
 
 def test_no_note_single_complete(tmp_path):
@@ -89,6 +89,6 @@ def test_summarize_end_to_end_prints(tmp_path, capsys):
                     "taxmyphage_genus": "Taipeivirus", "lifestyle": "Lytic"})
     _reconciliation(cfg, "uce04", [3, 2])
     ss.summarize(cfg, "uce04", [tmp_path / "uce04_001.fasta"],
-                 host_label="bwa-mem2 (3 accesiones)")
+                 host_label="bwa-mem2 (3 accessions)")
     out = capsys.readouterr().out
-    assert "Resumen" in out and "uce04" in out
+    assert "Summary" in out and "uce04" in out

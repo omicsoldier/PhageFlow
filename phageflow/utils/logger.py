@@ -12,6 +12,7 @@ the structured Rich panels still summarise it. Warnings and errors print at
 every level so nothing safety-relevant is ever silenced.
 """
 
+import shutil
 from datetime import datetime
 from rich.console import Console
 from rich.theme import Theme
@@ -25,7 +26,26 @@ _THEME = Theme({
     "muted":   "dim white",
 })
 
-console = Console(theme=_THEME)
+
+def _console_width() -> int:
+    """Use the full terminal width, with a 120-column floor so a piped log — where
+    Rich cannot detect the width and would fall back to 80 — stays readable, and a
+    200-column cap so panels/tables do not over-stretch on very wide monitors.
+    ``COLUMNS`` (honoured by ``shutil.get_terminal_size``) overrides detection,
+    e.g. ``COLUMNS=200 phageflow run … | tee log`` for a wider piped log."""
+    cols = shutil.get_terminal_size(fallback=(120, 40)).columns
+    return max(120, min(cols, 200))
+
+
+# Panels and tables inherit this width; no call passes an explicit width, so the
+# whole console scales together with the terminal.
+console = Console(theme=_THEME, width=_console_width())
+
+
+def panel_width() -> int:
+    """Current panel width (the shared console width). Kept as a function so call
+    sites read intent; equals ``console.width``."""
+    return console.width
 
 VERBOSITY_QUIET   = 0
 VERBOSITY_NORMAL  = 1
@@ -85,6 +105,45 @@ def set_summary(value: bool) -> None:
 
 def is_summary() -> bool:
     return _summary
+
+
+class _NullProgress:
+    """No-op stand-in for :class:`rich.progress.Progress` used in summary mode.
+
+    A live progress widget cannot animate in a piped (non-TTY) log — it only
+    leaves one blank line per candidate — so a many-candidate run replaces it
+    with this. Supports the ``add_task``/``update``/``advance`` API the modules
+    use so call sites need no further guarding."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def add_task(self, *args, **kwargs):
+        return 0
+
+    def update(self, *args, **kwargs):
+        pass
+
+    def advance(self, *args, **kwargs):
+        pass
+
+
+def make_progress(*columns, **kwargs):
+    """Return a :class:`rich.progress.Progress` bound to the shared console, or a
+    no-op :class:`_NullProgress` in summary mode.
+
+    Per-candidate modules call this instead of constructing ``Progress``
+    directly, so that a many-candidate run does not render (and, under ``tee``,
+    scatter blank lines from) one progress widget per candidate. The runner's
+    coarse heartbeat provides progress for those runs instead."""
+    if _summary:
+        return _NullProgress()
+    from rich.progress import Progress
+    kwargs.setdefault("console", console)
+    return Progress(*columns, **kwargs)
 
 
 def log_completion(label: str, summary: str, render_full, *, warn: bool = False) -> None:
