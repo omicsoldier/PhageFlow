@@ -131,15 +131,19 @@ class _NullProgress:
         pass
 
 
-def make_progress(*columns, **kwargs):
+def make_progress(*columns, enabled: bool = True, **kwargs):
     """Return a :class:`rich.progress.Progress` bound to the shared console, or a
-    no-op :class:`_NullProgress` in summary mode.
+    no-op :class:`_NullProgress` in summary mode (or when ``enabled`` is False).
 
     Per-candidate modules call this instead of constructing ``Progress``
     directly, so that a many-candidate run does not render (and, under ``tee``,
     scatter blank lines from) one progress widget per candidate. The runner's
-    coarse heartbeat provides progress for those runs instead."""
-    if _summary:
+    coarse heartbeat provides progress for those runs instead.
+
+    ``enabled=False`` also forces the no-op: rich permits only one live display
+    at a time, so a caller running several candidates concurrently passes it to
+    keep the shared console free of clashing ``Live`` widgets."""
+    if _summary or not enabled:
         return _NullProgress()
     from rich.progress import Progress
     kwargs.setdefault("console", console)

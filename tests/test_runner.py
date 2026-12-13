@@ -138,4 +138,77 @@ def test_fmt_dur_formats_human_durations():
     assert runner._fmt_dur(12 * 60) == "12m"
     assert runner._fmt_dur(3600) == "1h00m"
     assert runner._fmt_dur(3600 + 23 * 60) == "1h23m"
+
+
+class _CfgStub:
+    """Minimal cfg for _resolve_annotate_jobs (threads + annotate.jobs)."""
+    def __init__(self, threads, jobs):
+        self.threads = threads
+        self.annotate = types.SimpleNamespace(jobs=jobs)
+
+
+def test_resolve_annotate_jobs_auto_scales_and_caps():
+    # auto: one job per ~6 threads, capped at 3; per_job splits the budget.
+    assert runner._resolve_annotate_jobs(_CfgStub(21, "auto"), 9) == (3, 7)
+    assert runner._resolve_annotate_jobs(_CfgStub(12, "auto"), 9) == (2, 6)
+    assert runner._resolve_annotate_jobs(_CfgStub(4,  "auto"), 9) == (1, 4)
+    # cap at 3 even with a large budget
+    jobs, _ = runner._resolve_annotate_jobs(_CfgStub(64, "auto"), 9)
+    assert jobs == 3
+
+
+def test_resolve_annotate_jobs_respects_candidate_count():
+    # never spin up more workers than candidates
+    assert runner._resolve_annotate_jobs(_CfgStub(21, "auto"), 1) == (1, 21)
+    assert runner._resolve_annotate_jobs(_CfgStub(21, "auto"), 2)[0] == 2
+
+
+def test_resolve_annotate_jobs_explicit_and_serial():
+    assert runner._resolve_annotate_jobs(_CfgStub(20, "2"), 9) == (2, 10)
+    assert runner._resolve_annotate_jobs(_CfgStub(20, "1"), 9) == (1, 20)
+    # a garbage value falls back to serial rather than raising
+    assert runner._resolve_annotate_jobs(_CfgStub(20, "weird"), 9) == (1, 20)
+
+
+def _stub_three_candidates(monkeypatch, tmp_path):
+    def three(cfg, sample_id, **kw):
+        d = tmp_path / "ann3" / sample_id
+        d.mkdir(parents=True, exist_ok=True)
+        for i in (1, 2, 3):
+            (d / f"{sample_id}_{i:03d}.fasta").write_text("x")
+        return d, tmp_path / "drafts"
+    _stub(monkeypatch, "quality", three)
+
+
+def test_annotation_parallel_path_runs_all_candidates(cfg, tmp_path, monkeypatch):
+    _install_stubs(monkeypatch, tmp_path)
+    _stub_three_candidates(monkeypatch, tmp_path)
+
+    annotated: list[str] = []
+    _stub(monkeypatch, "annotate",
+          lambda c, sample_id, **kw: annotated.append(Path(kw["genome"]).stem))
+
+    cfg.annotate.jobs = "3"   # force the concurrent path
+    res = runner.run(cfg, [(tmp_path / "A_R1.fastq.gz", tmp_path / "A_R2.fastq.gz")])
+    assert res == {"A": "ok"}
+    # every candidate annotated exactly once, regardless of completion order
+    assert sorted(annotated) == ["A_001", "A_002", "A_003"]
+
+
+def test_annotation_parallel_isolates_one_failure(cfg, tmp_path, monkeypatch):
+    _install_stubs(monkeypatch, tmp_path)
+    _stub_three_candidates(monkeypatch, tmp_path)
+
+    def ann(c, sample_id, **kw):
+        if Path(kw["genome"]).stem.endswith("002"):
+            raise RuntimeError("boom 002")
+    _stub(monkeypatch, "annotate", ann)
+
+    cfg.annotate.jobs = "3"
+    res = runner.run(cfg, [(tmp_path / "A_R1.fastq.gz", tmp_path / "A_R2.fastq.gz")])
+    # one candidate failed, but the sample still completes and the rest annotate
+    assert res == {"A": "ok"}
+    notes = [r.get("notes") or "" for r in status.get_all(cfg.reports_dir)
+             if r["module"] == "annotate"]
+    assert any("A_002" in n for n in notes)
     assert runner._fmt_dur(-5) == "0s"        # never negative

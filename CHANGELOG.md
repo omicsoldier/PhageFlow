@@ -54,6 +54,25 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   reports PhageRBPdetect status.
 
 ### Changed
+- **Module 07 annotation now runs candidates concurrently
+  (`modules/annotate.py`, `modules/runner.py`, `utils/config.py`).** Each
+  Pharokka invocation reloads its databases, so the per-candidate cost is
+  dominated by fixed startup — on a many-candidate virome this serial tail is
+  the single largest chunk of a run (≈45% on a 9-candidate metagenome). The
+  runner now annotates several candidates at once through a thread pool, which
+  overlaps that startup and cuts module-07 wall-clock roughly linearly. A new
+  `annotate.jobs` setting controls it: `auto` (default) scales with the thread
+  budget, capped at 3; an integer forces that many jobs; `1` keeps the serial
+  path. The per-candidate thread budget is split across jobs so N concurrent
+  Pharokka runs do not oversubscribe the CPU, and the only cost is one database
+  copy in RAM per job. Per-candidate output is **byte-for-byte identical** to the
+  serial path — same gene caller (PHANOTATE single / prodigal-gv meta), genetic
+  code, dnaapler probe and locus tags; only the live progress widget is
+  suppressed while parallel (one rich `Live` slot) and completion lines arrive
+  as each candidate finishes. The shared `annotation_summary.tsv` write and the
+  in-process pyGenomeViz plot (matplotlib is not thread-safe) are serialized
+  with locks. Added tests for job resolution, thread-share pass-through,
+  concurrent-write safety and the parallel runner path.
 - **Final bundle folders are now named `{candidate_id}-{taxon}`
   (`modules/bundle.py`).** Each candidate's folder under `final/{sample}/`
   previously carried only the bare candidate id, so a virome's final output
