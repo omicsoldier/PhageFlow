@@ -54,8 +54,8 @@ def test_bundle_collects_and_names_by_display_name(tmp_path: Path):
     dests = bundle.run(cfg, sample_id=sample)
     assert len(dests) == 1
     dest = dests[0]
-    # folder named {candidate_id}__{taxon} (id first → sorts by quality order)
-    assert dest.name == f"{cid}__Taipeivirus"
+    # folder named {candidate_id}-{taxon} (id first → sorts by quality order)
+    assert dest.name == f"{cid}-Taipeivirus"
     assert dest.parent == tmp_path / "final" / sample
 
     # the expected artifacts landed
@@ -123,7 +123,7 @@ def test_bundle_unknown_candidate_falls_back_to_unclassified(tmp_path: Path):
     cfg, sample, cid = _make_tree(tmp_path)
     (tmp_path / "reports" / "candidates_manifest.tsv").unlink()
     dest = bundle.run(cfg, sample_id=sample)[0]
-    assert dest.name == f"{cid}__unclassified"
+    assert dest.name == f"{cid}-unclassified"
 
 
 def test_bundle_backs_up_assembly_graph(tmp_path: Path):

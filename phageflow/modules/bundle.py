@@ -3,11 +3,11 @@
 The pipeline writes each candidate's artifacts across several module trees
 (``results/07_annotation/…``, ``reports/08_resistance/…`` and so on). This
 module gathers them into one curated folder per phage, named
-``{candidate_id}__{taxon}`` (id first so folders sort by candidate quality
+``{candidate_id}-{taxon}`` (id first so folders sort by candidate quality
 order, taxon as a readable tag), so a candidate's sequence, annotation, plots
 and reports sit together ready for hand-off or deposition::
 
-    final/{sample}/{candidate_id}__{taxon}/
+    final/{sample}/{candidate_id}-{taxon}/
     ├── REPORT.md            human-readable one-page summary
     ├── candidate.json       the manifest row + the list of bundled files
     ├── sequence/            the annotation-ready genome FASTA
@@ -94,7 +94,9 @@ def run(
         candidate_id = Path(genome).stem
         row = manifest.get(candidate_id, {})
         # id first (folders sort by candidate quality order) + a short taxon tag.
-        dest = final_root / f"{candidate_id}__{_taxon_slug(row)}"
+        # A single hyphen marks the id/taxon boundary: ids and slugs only ever
+        # contain word chars and underscores, so '-' is never ambiguous.
+        dest = final_root / f"{candidate_id}-{_taxon_slug(row)}"
         bundled = _bundle_one(cfg, sample_id, candidate_id, genome, dest,
                               row, copy=copy, force=force)
         made.append(dest)
@@ -209,7 +211,7 @@ def _taxon_slug(row: dict) -> str:
     """Short taxon tag for the final folder name, by descending rank precedence:
     taxmyPHAGE genus → taxmyPHAGE family → geNomad family → ``unclassified``.
     Rank words (``sp.``/``phage``) are intentionally omitted, and the candidate
-    id is not included here — the caller prepends it as ``{candidate_id}__``."""
+    id is not included here — the caller prepends it as ``{candidate_id}-``."""
     for key in ("taxmyphage_genus", "taxmyphage_family", "genomad_family"):
         v = (row.get(key) or "").strip()
         if v and v != "Unknown":
