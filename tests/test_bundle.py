@@ -163,6 +163,82 @@ def test_bundle_no_assembly_graph_dir_is_silent(tmp_path: Path):
     assert not (tmp_path / "final" / sample / "assembly_graph").exists()
 
 
+def test_bundle_writes_run_summary_folder(tmp_path: Path):
+    """00_SUMMARY/ carries the manifest, Module 13 tables and a SUMMARY.md."""
+    cfg, sample, cid = _make_tree(tmp_path)
+    comp = tmp_path / "reports" / "13_compare" / sample
+    comp.mkdir(parents=True)
+    (comp / "compare_fragments.tsv").write_text(
+        "candidate_id\tfragment_group\n" f"{cid}\tsingleton\n")
+    (comp / "compare_clusters.tsv").write_text("candidate_id\tcluster\n")
+
+    bundle.run(cfg, sample_id=sample)
+
+    sdir = tmp_path / "final" / sample / "00_SUMMARY"
+    assert (sdir / "candidates_manifest.tsv").exists()
+    assert (sdir / "compare_fragments.tsv").exists()
+    assert (sdir / "compare_clusters.tsv").exists()
+    body = (sdir / "SUMMARY.md").read_text()
+    assert sample in body and cid in body
+
+
+def _make_two_fragment_tree(base: Path, sample="uce01"):
+    """A tree with two candidates reconciled into one genome group G1."""
+    cfg, _, cid1 = _make_tree(base, sample=sample, cid=f"{sample}_001")
+    # second candidate FASTA + manifest row
+    phages = base / "results" / "06_quality" / sample / "annotation_ready" / "phages"
+    cid2 = f"{sample}_002"
+    (phages / f"{cid2}.fasta").write_text(">c2\nTTTTGGGGCCCC\n")
+    man = base / "reports" / "candidates_manifest.tsv"
+    man.write_text(man.read_text() +
+                   f"{cid2}\tPhage sp. {cid2}\tUnknown\tlarge-nd\tpartial\tLytic\n")
+    # Module 13 puts both in one fragment group
+    comp = base / "reports" / "13_compare" / sample
+    comp.mkdir(parents=True)
+    (comp / "compare_fragments.tsv").write_text(
+        "candidate_id\tfragment_group\tgroup_combined_completeness\n"
+        f"{cid1}\tG1\t97.5\n{cid2}\tG1\t97.5\n")
+    return cfg, sample, cid1, cid2
+
+
+def test_bundle_reconciled_genome_group(tmp_path: Path):
+    """Fragments of one genome are flagged per-candidate and gathered in one
+    multi-record FASTA (never concatenated into a single sequence)."""
+    cfg, sample, cid1, cid2 = _make_two_fragment_tree(tmp_path)
+    dests = bundle.run(cfg, sample_id=sample,
+                       candidates=sorted(
+                           (tmp_path / "results" / "06_quality" / sample
+                            / "annotation_ready" / "phages").glob("*.fasta")))
+    assert len(dests) == 2
+
+    # per-candidate: candidate.json + REPORT.md record the group
+    for d in dests:
+        data = json.loads((d / "candidate.json").read_text())
+        assert data["candidate"]["genome_group"] == "G1"
+        assert "reconciled genome G1" in (d / "REPORT.md").read_text()
+
+    # multi-record FASTA: both fragments present as SEPARATE records
+    frag = tmp_path / "final" / sample / "reconciled_genomes" / "G1_fragments.fasta"
+    assert frag.exists()
+    assert frag.read_text().count(">") == 2
+    assert (tmp_path / "final" / sample / "reconciled_genomes" / "README.txt").exists()
+    # SUMMARY.md lists the group
+    summ = (tmp_path / "final" / sample / "00_SUMMARY" / "SUMMARY.md").read_text()
+    assert "G1" in summ and cid1 in summ and cid2 in summ
+
+
+def test_read_fragment_groups_skips_singletons(tmp_path: Path):
+    p = tmp_path / "compare_fragments.tsv"
+    p.write_text("candidate_id\tfragment_group\tgroup_combined_completeness\n"
+                 "c1\tG1\t90\nc2\tG1\t90\nc3\tsingleton\t\n")
+    by_cand, groups = bundle._read_fragment_groups(p)
+    assert set(groups) == {"G1"}
+    assert groups["G1"]["members"] == ["c1", "c2"]
+    assert "c3" not in by_cand
+    # absent file → empty maps, no raise
+    assert bundle._read_fragment_groups(tmp_path / "nope.tsv") == ({}, {})
+
+
 def test_taxon_slug_rank_precedence():
     # genus > family > genomad_family > unclassified
     assert bundle._taxon_slug({"taxmyphage_genus": "Taipeivirus",

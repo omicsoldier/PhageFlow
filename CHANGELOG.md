@@ -54,6 +54,24 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   reports PhageRBPdetect status.
 
 ### Changed
+- **Final bundle now carries run-level provenance and reconciled-genome groups
+  (`modules/bundle.py`).** Previously a reader of `final/` could not tell which
+  candidates were fragments of one genome, nor find the run summary (it was
+  console-only). Three additions, all computed already and surfaced where they
+  are useful (MIUViG-style hand-off; Roux et al. 2019):
+  (1) `final/{sample}/00_SUMMARY/` with a generated `SUMMARY.md` (candidate
+  table + a genome-groups section) and copies of `candidates_manifest.tsv` and
+  Module 13's `compare_fragments.tsv` / `compare_clusters.tsv` /
+  similarity matrix; (2) each candidate's `candidate.json` and `REPORT.md` now
+  record its reconciliation group (e.g. "fragment of genome G1 with …"), so
+  co-linear fragments are not mistaken for separate phages; (3)
+  `final/{sample}/reconciled_genomes/G*_fragments.fasta` gathers each group's
+  member contigs as **separate records** — never concatenated into one
+  sequence, since the fragments are unordered and unoriented (INSDC deposits a
+  split genome as separate contigs; long-read/hybrid closes it — Elek et al.
+  2023, Nayfach et al. 2021) — with a `README.txt` stating the caveat. Added
+  `_read_fragment_groups`, `_write_run_summary`, `_write_reconciled_genomes`
+  and tests.
 - **Final bundles are grouped by Module 06 quality tier
   (`modules/bundle.py`).** Each candidate's folder now sits inside a numbered
   tier subfolder — `final/{sample}/1_complete/`, `2_high-quality/`,
