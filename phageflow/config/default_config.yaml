@@ -106,6 +106,14 @@ checkv:
 # ─────────────────────────────────────────────────────────────────────────────
 annotate:
   genetic_code: 11
+  # Genome plots are single-threaded and run per candidate, adding a long serial
+  # tail on a many-candidate virome. Which candidates get a plot:
+  #   auto (default) — all on a small isolate run; only complete/high-quality on
+  #                    a many-candidate / metagenomic run
+  #   all            — every candidate   |   none — no plots
+  #   top            — only complete/high-quality candidates
+  # Annotation data (GBK/GFF/TSV) is unaffected; only the PNG/plot is skipped.
+  plots: auto
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Module 09 — Lifestyle prediction (lytic vs temperate)

@@ -54,6 +54,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   reports PhageRBPdetect status.
 
 ### Changed
+- **Genome plots in Module 07 are gated by quality on many-candidate runs
+  (`modules/annotate.py`, `utils/config.py`).** The per-candidate genome plot
+  (pharokka circular / pyGenomeViz linear) is single-threaded and ran for every
+  candidate, adding a long serial tail on a virome (~dozens of plots). A new
+  `annotate.plots` setting controls it: `auto` (default) draws all plots on a
+  small isolate run but only complete/high-quality candidates on a
+  many-candidate / metagenomic run (`is_summary()`); `all`/`none` force either
+  extreme; `top` always restricts to top-quality. An unknown tier (e.g. a
+  standalone annotate run with no `rename_map.tsv`) always plots, so plots are
+  never silently dropped. Annotation data (GBK/GFF/TSV) is unaffected — only the
+  PNG/plot is skipped. Added `test_annotate_plots.py`.
 - **Mode-aware read-recruitment coverage in Module 06 (`modules/quality.py`).**
   The Step-6 coverage validation mapped the full post-host-removal read set back
   to every candidate and raised breadth/CV "genome integrity" warnings. That is

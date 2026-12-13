@@ -91,6 +91,14 @@ class CheckvConfig:
 @dataclass
 class AnnotateConfig:
     genetic_code:        int   = 11
+    # Genome plots (Module 07) are single-threaded and run per candidate, so on a
+    # many-candidate virome they add a long serial tail. `plots` selects which
+    # candidates get a plot: "auto" (default) draws all on a small isolate run and
+    # only the top-quality candidates (complete / high-quality) on a
+    # many-candidate / metagenomic run; "all" and "none" force either extreme;
+    # "top" always restricts to top-quality. Annotation data (GBK/GFF/TSV) is
+    # unaffected — only the PNG/plot is skipped.
+    plots:               str   = "auto"
 
 
 @dataclass
@@ -433,6 +441,7 @@ def load_config(
     if raw.get("annotate"):
         a = raw["annotate"]
         cfg.annotate.genetic_code        = int(  a.get("genetic_code",        cfg.annotate.genetic_code))
+        cfg.annotate.plots               = str(  a.get("plots",               cfg.annotate.plots)).lower()
 
     # lifestyle
     if raw.get("lifestyle"):
