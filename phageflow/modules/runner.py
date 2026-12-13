@@ -46,7 +46,15 @@ from phageflow.utils.config import Config
 from phageflow.utils.logger import (
     log_step, log_info, log_ok, log_warn, log_error,
     set_compact, is_compact, log_module_header,
+    set_summary, is_summary,
 )
+
+# Above this many annotation-ready candidates (and without --full), collapse the
+# per-candidate OK lines of modules 07–14 to hidden detail lines (summary mode):
+# a virome yields dozens of candidates, so one OK line each is hundreds of lines.
+# Small isolate runs stay below the threshold and keep the readable one-line-per-
+# candidate output.
+_SUMMARY_MIN_CANDIDATES = 12
 
 # Module order for --from-module resume
 _MODULE_ORDER = [
@@ -355,10 +363,25 @@ def _run_sample(
     # (a single header printed here per module), unless the user forced --full.
     n_cand = len(candidates)
     set_compact(n_cand > 1 and not full)
+    set_summary(n_cand > _SUMMARY_MIN_CANDIDATES and not full)
 
     def _module_header(title: str) -> None:
         if is_compact():
             log_module_header(f"{title} ({n_cand} candidates)")
+
+    def _heartbeat(title: str, genomes):
+        """Yield candidates; in summary mode print ~8 coarse progress lines so a
+        long per-candidate module (annotation) still shows it is advancing
+        without one line per candidate. A no-op outside summary mode."""
+        if not is_summary():
+            yield from genomes
+            return
+        total = len(genomes)
+        step = max(1, total // 8)
+        for i, genome in enumerate(genomes, 1):
+            yield genome
+            if i == total or i % step == 0:
+                log_info(f"  {title}: {i}/{total}")
 
     # ── 06 Annotate (per candidate) ───────────────────────────────────────────
     if not _skip("annotate"):
@@ -366,7 +389,7 @@ def _run_sample(
         _module_header("Module 07 — annotation")
         failed: list[str] = []
         with _track("annotate"):
-            for genome in candidates:
+            for genome in _heartbeat("Module 07 — annotation", candidates):
                 try:
                     ann_run(cfg, sample_id=sample_id, genome=genome, force=force)
                 except Exception as e:
@@ -480,5 +503,6 @@ def _run_sample(
         log_warn(f"  [summary] {sample_id}: {e} — continuing")
 
     # Leave global console state as we found it, so the run-level summary and any
-    # following sample are not affected by this sample's compact setting.
+    # following sample are not affected by this sample's compact/summary setting.
     set_compact(False)
+    set_summary(False)

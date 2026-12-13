@@ -9,8 +9,12 @@ from phageflow.utils import logger as L
 @pytest.fixture(autouse=True)
 def _restore_verbosity():
     saved = L.get_verbosity()
+    saved_compact = L.is_compact()
+    saved_summary = L.is_summary()
     yield
     L.set_verbosity(saved)
+    L.set_compact(saved_compact)
+    L.set_summary(saved_summary)
 
 
 def _emit_all():
@@ -46,3 +50,36 @@ def test_quiet_only_warn_and_error(capsys):
     assert "INFO_LINE" not in out
     assert "OK_LINE" not in out
     assert "DETAIL_LINE" not in out
+
+
+def test_compact_completion_prints_one_ok_line(capsys):
+    L.set_verbosity(L.VERBOSITY_NORMAL)
+    L.set_summary(False)
+    L.set_compact(True)
+    called = []
+    L.log_completion("CAND_A", "SUMMARY_A", lambda: called.append(True))
+    out = capsys.readouterr().out
+    assert "CAND_A" in out and "SUMMARY_A" in out   # one line, not the panel
+    assert called == []                              # render_full not invoked
+
+
+def test_summary_hides_ok_completion_but_keeps_warn(capsys):
+    L.set_verbosity(L.VERBOSITY_NORMAL)
+    L.set_compact(True)
+    L.set_summary(True)
+    panel = []
+    L.log_completion("CAND_OK", "all good", lambda: panel.append(True))
+    L.log_completion("CAND_BAD", "needs review", lambda: panel.append(True), warn=True)
+    out = capsys.readouterr().out
+    assert "CAND_OK" not in out       # routine OK collapsed to a hidden detail line
+    assert "CAND_BAD" in out          # WARN completion still surfaces
+    assert panel == []                # never renders the full panel in summary mode
+
+
+def test_summary_ok_completion_visible_with_verbose(capsys):
+    L.set_verbosity(L.VERBOSITY_VERBOSE)
+    L.set_compact(True)
+    L.set_summary(True)
+    L.log_completion("CAND_OK", "all good", lambda: None)
+    out = capsys.readouterr().out
+    assert "CAND_OK" in out           # -v restores the per-candidate detail line

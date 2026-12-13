@@ -626,6 +626,39 @@ def _classify_kraken2(sample_id, r1, r2, db, tmp_dir, rpt_dir, log_f, threads) -
     ], log_file=log_f)
     return report, k2_out
 
+def _count_kraken2_reads(report: Path) -> tuple[int, int, int]:
+    """Parse a Kraken2 report → ``(n_total, n_unclassified, n_viral)`` read-pair
+    counts.
+
+    ``n_total`` is ``unclassified + root-clade classified``. Deriving it this way
+    (rather than only from the ``root`` row) keeps it correct when nothing is
+    classified: a 100 %-unclassified sample has no ``root`` row, so the old
+    ``root``-only logic left ``n_total = 0`` and the completion panel showed a
+    misleading ``0 → N  phage=N/A host=N/A``. With this, that sample reports
+    ``N → N  phage=100% host=0%`` — all read pairs retained as non-host, which
+    the existing unclassified-fraction warning explains.
+    """
+    n_unclass = n_root = n_viral = 0
+    if report.exists():
+        with open(report) as f:
+            for line in f:
+                p = line.strip().split("\t")
+                if len(p) < 6:
+                    continue
+                try:
+                    count = int(p[1])
+                except ValueError:
+                    continue
+                name = p[5].strip()
+                if name == "unclassified":
+                    n_unclass = count
+                elif name == "root":
+                    n_root = count
+                elif name == "Viruses":
+                    n_viral = count
+    return n_unclass + n_root, n_unclass, n_viral
+
+
 def _extract_phage_kraken2(sample_id, r1, r2, r1_out, r2_out,
                             report, k2_out, tmp_dir, log_f) -> dict:
     un_r1 = tmp_dir / f"{sample_id}_unclassified_1.fastq"
@@ -637,18 +670,7 @@ def _extract_phage_kraken2(sample_id, r1, r2, r1_out, r2_out,
     log_info(f"  Kraken2 : {len(viral_taxids)} viral taxid(s) | {n_viral_reads:,} viral reads")
     _merge_reads(un_r1, un_r2, r1, r2, r1_out, r2_out, viral_ids, n_viral_reads, log_f)
 
-    n_total = n_unclass = n_viral = 0
-    if report.exists():
-        with open(report) as f:
-            for line in f:
-                p = line.strip().split("\t")
-                if len(p) < 6: continue
-                try:
-                    count = int(p[1]); name = p[5].strip()
-                    if name == "unclassified": n_unclass = count
-                    if name == "root":         n_total   = count + n_unclass
-                    if name == "Viruses":      n_viral   = count
-                except ValueError: pass
+    n_total, n_unclass, n_viral = _count_kraken2_reads(report)
 
     for p in (k2_out, viral_ids, un_r1, un_r2):
         if p and Path(p).exists(): Path(p).unlink()

@@ -65,15 +65,42 @@ def is_compact() -> bool:
     return _compact
 
 
+# ── Summary per-candidate output ────────────────────────────────────────────────
+# Compact mode still prints one OK line per candidate. For a sample with many
+# candidates (a virome yields dozens), even that is a flood: modules 07–14 would
+# emit hundreds of OK lines. Summary mode collapses the routine per-candidate OK
+# line to a hidden detail line (still visible with -v and always in the report
+# TSVs / final Resumen table); WARN completions still print so nothing
+# safety-relevant is silenced. The runner enables it automatically above a
+# candidate threshold (unless --full) and drives a coarse progress heartbeat for
+# the slow annotation step. Summary implies compact.
+_summary = False
+
+
+def set_summary(value: bool) -> None:
+    """Enable/disable summary per-candidate output (routine OK lines hidden)."""
+    global _summary
+    _summary = bool(value)
+
+
+def is_summary() -> bool:
+    return _summary
+
+
 def log_completion(label: str, summary: str, render_full, *, warn: bool = False) -> None:
     """Emit a per-candidate module result.
 
-    Compact mode prints a single ``label  summary`` line (OK, or WARN when
-    *warn*); otherwise it calls *render_full* (a zero-arg callable that prints
-    the module's full Rich panel). Modules keep building their panel as before
-    and pass a concise one-line *summary* for the compact path.
+    Summary mode routes the routine OK line to :func:`log_detail` (hidden at
+    NORMAL) so a many-candidate run does not print hundreds of lines; a *warn*
+    completion still prints. Compact mode prints a single ``label  summary`` line
+    (OK, or WARN when *warn*). Otherwise it calls *render_full* (a zero-arg
+    callable that prints the module's full Rich panel). Modules keep building
+    their panel as before and pass a concise one-line *summary* for the
+    compact/summary path.
     """
-    if _compact:
+    if _summary:
+        (log_warn if warn else log_detail)(f"{label}  {summary}")
+    elif _compact:
         (log_warn if warn else log_ok)(f"{label}  {summary}")
     else:
         render_full()
