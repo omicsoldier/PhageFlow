@@ -60,7 +60,7 @@ from rich.progress import (
 from phageflow.utils.config import Config
 from phageflow.utils.logger import (
     log_step, log_info, log_detail, log_ok, log_warn, log_error, console,
-    is_compact, log_completion, make_progress,
+    is_compact, is_summary, log_completion, make_progress,
 )
 from phageflow.utils.tools import (
     require_tools, run_silent, human_size, mkdirs, fasta_stats,
@@ -110,6 +110,47 @@ def _info(msg: str) -> None:
     (log_detail if is_compact() else log_info)(msg)
 
 
+# ── Plot gating (speed: skip the single-threaded plot for lesser candidates) ────
+
+# Recovery tiers that always keep their plot under "top"/"auto" plot modes.
+_PLOT_TOP_TIERS = {"complete", "high-quality"}
+
+
+def _candidate_tier(cfg: Config, sample_id: str, candidate_id: str) -> str:
+    """Recovery tier of a candidate from Module 06's rename_map.tsv, or '' when
+    unknown (e.g. annotate run standalone without a quality step)."""
+    rename_map = cfg.reports("06_quality") / sample_id / "rename_map.tsv"
+    if not rename_map.exists():
+        return ""
+    try:
+        with open(rename_map, newline="") as f:
+            for r in csv.DictReader(f, delimiter="\t"):
+                if (r.get("candidate_id") or "").strip() == candidate_id:
+                    return (r.get("tier") or "").strip()
+    except OSError:
+        pass
+    return ""
+
+
+def _should_plot(cfg: Config, sample_id: str, candidate_id: str) -> bool:
+    """Decide whether to draw this candidate's genome plot.
+
+    ``cfg.annotate.plots``: ``all`` always, ``none`` never, ``top`` only for
+    complete/high-quality candidates, ``auto`` (default) = all on a small isolate
+    run but top-only on a many-candidate/metagenomic run (``is_summary()``). An
+    unknown tier always plots, so a standalone run never silently drops plots."""
+    mode = getattr(cfg.annotate, "plots", "auto")
+    if mode == "all":
+        return True
+    if mode == "none":
+        return False
+    if mode == "auto" and not is_summary():
+        return True
+    # "top", or "auto" on a many-candidate run → restrict to top-quality tiers.
+    tier = _candidate_tier(cfg, sample_id, candidate_id)
+    return tier == "" or tier in _PLOT_TOP_TIERS
+
+
 # ── Public entry point ────────────────────────────────────────────────────────
 
 def run(
@@ -150,11 +191,15 @@ def run(
     n_ctg = s["n"]
     mode  = "meta" if n_ctg > 1 else "single"
 
-    plot_strategy = (
-        "pharokka plot (circular)"
-        if n_ctg == 1
-        else f"pyGenomeViz linear ({n_ctg} tracks)"
-    )
+    do_plot = _should_plot(cfg, sample_id, candidate_id)
+    if do_plot:
+        plot_strategy = (
+            "pharokka plot (circular)"
+            if n_ctg == 1
+            else f"pyGenomeViz linear ({n_ctg} tracks)"
+        )
+    else:
+        plot_strategy = f"skipped (plots={getattr(cfg.annotate, 'plots', 'auto')})"
 
     # These per-candidate descriptive lines are hidden at NORMAL in compact mode
     # (several candidates) to keep the console clean — the detail still prints at
@@ -201,10 +246,12 @@ def run(
             )
         progress.advance(task)
 
-        # 2/2 — Plot (pharokka circular OR pyGenomeViz linear)
+        # 2/2 — Plot (pharokka circular OR pyGenomeViz linear) — may be skipped
+        # for lesser candidates on a many-candidate run (see _should_plot).
         progress.update(task, description=f"[2/2] plot      — {plot_strategy}")
-        _run_plots(candidate_id, genome, gbk, pharokka_dir, plots_dir,
-                   log_dir, n_ctg, force)
+        if do_plot:
+            _run_plots(candidate_id, genome, gbk, pharokka_dir, plots_dir,
+                       log_dir, n_ctg, force)
         progress.advance(task)
 
     # ── Build and save per-CDS annotation report ──────────────────────────────
