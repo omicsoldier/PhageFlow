@@ -35,6 +35,7 @@ Error handling
 """
 
 from __future__ import annotations
+import time
 import traceback
 from collections import Counter
 from contextlib import contextmanager
@@ -55,6 +56,18 @@ from phageflow.utils.logger import (
 # Small isolate runs stay below the threshold and keep the readable one-line-per-
 # candidate output.
 _SUMMARY_MIN_CANDIDATES = 12
+
+
+def _fmt_dur(seconds: float) -> str:
+    """Compact human duration: ``45s`` / ``12m`` / ``1h23m`` (for heartbeats)."""
+    s = int(max(0, seconds))
+    if s < 60:
+        return f"{s}s"
+    m, _ = divmod(s, 60)
+    if m < 60:
+        return f"{m}m"
+    h, m = divmod(m, 60)
+    return f"{h}h{m:02d}m"
 
 # Module order for --from-module resume
 _MODULE_ORDER = [
@@ -370,18 +383,24 @@ def _run_sample(
             log_module_header(f"{title} ({n_cand} candidates)")
 
     def _heartbeat(title: str, genomes):
-        """Yield candidates; in summary mode print ~8 coarse progress lines so a
-        long per-candidate module (annotation) still shows it is advancing
-        without one line per candidate. A no-op outside summary mode."""
+        """Yield candidates; in summary mode print ~12 coarse progress lines so a
+        long per-candidate module (annotation) shows it is advancing — with
+        elapsed time and a running ETA — without one line per candidate. A no-op
+        outside summary mode."""
         if not is_summary():
             yield from genomes
             return
         total = len(genomes)
-        step = max(1, total // 8)
+        step = max(1, total // 12)
+        t0 = time.monotonic()
         for i, genome in enumerate(genomes, 1):
             yield genome
             if i == total or i % step == 0:
-                log_info(f"  {title}: {i}/{total}")
+                elapsed = time.monotonic() - t0
+                eta = (elapsed / i) * (total - i)
+                tail = "" if i == total else f" · ~{_fmt_dur(eta)} left"
+                log_info(f"  {title}: {i}/{total} ({i * 100 // total}%) · "
+                         f"{_fmt_dur(elapsed)} elapsed{tail}")
 
     # ── 06 Annotate (per candidate) ───────────────────────────────────────────
     if not _skip("annotate"):
