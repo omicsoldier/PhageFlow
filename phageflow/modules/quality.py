@@ -1615,6 +1615,11 @@ def _is_metagenomic(cfg, sample_id: str) -> bool:
         with open(summary, newline="") as f:
             for r in csv.DictReader(f, delimiter="\t"):
                 if (r.get("sample") or "").strip() == sample_id:
+                    # Prefer the explicit resolved sample type (honours --mode);
+                    # fall back to the host-removal engine for older summaries.
+                    sm = (r.get("sample_mode") or "").strip().lower()
+                    if sm in ("isolate", "metagenome"):
+                        return sm == "metagenome"
                     return (r.get("mode") or "").strip() == "kraken2"
     except OSError:
         pass

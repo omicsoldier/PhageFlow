@@ -95,6 +95,7 @@ def run(
     accessions:      Optional[List[str]] = None,
     accessions_file: Optional[Path]      = None,
     kraken_db:       Optional[Path]      = None,
+    sample_mode:     str                 = "auto",
 ) -> tuple:
     r1 = Path(r1); r2 = Path(r2)
     out_dir  = cfg.results(STEP)
@@ -248,6 +249,16 @@ def run(
         pass
 
     mode = "bwa-mem2" if use_bwa else "kraken2"
+    # Resolved sample type (isolate vs metagenome). An explicit --mode wins;
+    # otherwise infer it from the host-removal engine (bwa-mem2 ⇒ a purified
+    # isolate with a known host; Kraken2 ⇒ an unknown-host metagenome). Recorded
+    # so downstream modules (coverage validation, geNomad) treat the sample
+    # consistently — e.g. a purified isolate with no host reference available can
+    # still be run with --mode isolate and get full-strength coverage checks.
+    sm = (sample_mode or "auto").lower()
+    resolved_mode = sm if sm in ("isolate", "metagenome") else (
+        "isolate" if use_bwa else "metagenome")
+    stats["sample_mode"] = resolved_mode
     if composition is not None:
         stats["viral_read_fraction"] = f"{composition.viral_read_fraction:.4f}"
         stats["bacterial_read_pct"] = f"{composition.bacterial_pct:.2f}"
@@ -996,7 +1007,7 @@ def _print_completion_panel(
 # ── TSV summary ───────────────────────────────────────────────────────────────
 
 _TSV_HEADERS = [
-    "sample", "mode", "reads_in", "reads_phage", "reads_singleton",
+    "sample", "mode", "sample_mode", "reads_in", "reads_phage", "reads_singleton",
     "pct_host", "pct_phage", "pct_singleton", "k2_unclass", "k2_viral",
     "viral_survey_total", "viral_survey_known", "viral_survey_known_pct",
 ]

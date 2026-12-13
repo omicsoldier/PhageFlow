@@ -5,6 +5,30 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **`phageflow run --mode {auto,isolate,metagenome}` — explicit sample type.**
+  Until now the pipeline inferred "purified isolate" vs "metagenome" implicitly
+  from whether a host reference was given (`--host-file`/`--accessions` ⇒
+  bwa-mem2 ⇒ isolate; otherwise Kraken2 ⇒ metagenome), which mis-treated a
+  **purified isolate with no host reference** as a metagenome (coverage
+  validation suppressed, geNomad left on `auto`). `--mode` makes the choice
+  explicit and coherent across modules: `isolate` ⇒ full-strength Module 06
+  coverage validation and geNomad `auto`; `metagenome` ⇒ subsampled coverage and
+  geNomad `metagenome` calibration (unless a composition is pinned in config).
+  `auto` (default) reproduces the previous inference, so nothing changes unless
+  the flag is passed. The resolved type is recorded as a `sample_mode` column in
+  `host_removal_summary.tsv` and honoured by Module 06. Added tests.
+
+### Fixed
+- **Single-contig genome plots no longer silently fail for small phages.**
+  `pharokka_plotter.py` crashes on genomes it cannot build a circular map for —
+  e.g. `np.quantile` over an empty gene-length list when the contig has no
+  plottable CDS (common for tiny Microviridae/CRESS), which left candidates such
+  as ds6_017/018/023 with a WARN and no figure. Module 07 now falls back to the
+  linear pyGenomeViz renderer (built from the same Pharokka GBK) when the
+  circular plotter produces no PNG, so every single-contig candidate still gets a
+  plot; the circular failure is demoted to a detail line. Added tests.
+
 ### Changed
 - **Module 14 (genome synthesis) no longer prints one line per candidate in
   summary mode.** For a many-candidate metagenome nearly every candidate is
