@@ -255,8 +255,26 @@ def run(
     _save_tsv({**stats, "sample": sample_id, "mode": mode},
               rpt_dir / "host_removal_summary.tsv")
     _check_warnings(stats, mode, active_warnings)
+
+    # Informational viral survey (read-only, never fatal): a second Kraken2 pass
+    # with a viral-specific DB over the reads we just retained, to estimate how
+    # much of the non-host fraction matches *known* viruses vs is unknown
+    # (potential novel phage, recovered downstream by geNomad/CheckV).
+    survey = None
+    if cfg.host_removal.viral_survey:
+        survey = _viral_survey(cfg, sample_id, r1_out, r2_out, rpt_dir, cfg.threads, log_f)
+        if survey is not None:
+            stats["viral_survey_total"]     = str(survey["total"])
+            stats["viral_survey_known"]     = str(survey["classified"])
+            stats["viral_survey_known_pct"] = f"{survey['pct_known']:.2f}"
+            # Re-write the summary TSV so the headline survey metrics are captured.
+            _save_tsv({**stats, "sample": sample_id, "mode": mode},
+                      rpt_dir / "host_removal_summary.tsv")
+
     _print_completion_panel(sample_id, r1_out, r2_out, singleton_out,
                             rpt_dir, stats, mode, active_warnings)
+    if survey is not None:
+        _print_viral_survey_panel(sample_id, survey)
     return r1_out, r2_out, singleton_out
 
 # ── samtools version check ────────────────────────────────────────────────────
@@ -737,6 +755,143 @@ def _merge_reads(un_r1, un_r2, src_r1, src_r2, r1_out, r2_out,
         script += " " + " && ".join(f"wait $p{i}" for i in range(len(cmds)))
         run_pipeline(script, log_file=log_f)
 
+# ── Viral survey (informational second Kraken2 pass) ───────────────────────────
+
+_VIRAL_SURVEY_TOP        = 8     # top species shown in the panel / TSV
+_VIRAL_SURVEY_CONFIDENCE = 0.1   # lenient: a sensitivity-oriented survey, not a filter
+
+
+def _viral_survey(cfg, sample_id, r1_out, r2_out, rpt_dir, threads, log_f):
+    """Classify the retained (non-host) reads against a viral-specific Kraken2 DB.
+
+    Purely informational: it never filters, drops or rewrites reads. Returns a
+    summary dict ``{total, classified, unclassified, pct_known, top, db}`` (``top``
+    = list of ``(name, pct, clade_reads)`` species tuples), or ``None`` when the
+    survey cannot run (viral DB not configured, kraken2 unavailable, empty input).
+    Any failure degrades to ``None`` with an info line — it is never fatal.
+    """
+    db = cfg.databases.kraken2_viral
+    if not db or not Path(db).exists():
+        log_info("  [viral-survey] skipped — no viral Kraken2 DB configured "
+                 "(databases.kraken2_viral). Run: phageflow download-databases "
+                 "--kraken2-viral")
+        return None
+    if not shutil.which("kraken2"):
+        log_info("  [viral-survey] skipped — kraken2 not available")
+        return None
+    for p in (r1_out, r2_out):
+        if not Path(p).exists() or Path(p).stat().st_size == 0:
+            log_info("  [viral-survey] skipped — no retained reads to survey")
+            return None
+
+    report = rpt_dir / f"{sample_id}_viral_survey.report"
+    try:
+        run_silent([
+            "kraken2", "--db", str(db), "--report", str(report),
+            "--output", "/dev/null", "--gzip-compressed", "--paired",
+            "--confidence", str(_VIRAL_SURVEY_CONFIDENCE),
+            "--threads", str(threads), str(r1_out), str(r2_out),
+        ], log_file=log_f)
+    except Exception as e:  # noqa: BLE001 — informational step, never fatal
+        log_warn(f"  [viral-survey] skipped — kraken2 failed: {e}")
+        return None
+
+    survey = _parse_viral_survey_report(report)
+    if survey is None:
+        log_info("  [viral-survey] skipped — empty or unreadable report")
+        return None
+    survey["db"] = Path(str(db)).name
+    _write_viral_survey_tsv(rpt_dir / f"{sample_id}_viral_survey.tsv", survey)
+    return survey
+
+
+def _parse_viral_survey_report(report: Path):
+    """Parse a viral-DB Kraken2 report → survey summary dict (or ``None``).
+
+    In a viral-only DB every classified read is a known virus, so
+    ``classified`` = the ``root`` clade count and ``unclassified`` = the
+    ``unclassified`` row. Species-rank rows feed the ``top`` list.
+    """
+    if not report.exists():
+        return None
+    n_unclass = n_root = 0
+    species: list[tuple[str, float, int]] = []
+    with open(report) as f:
+        for line in f:
+            p = line.rstrip("\n").split("\t")
+            if len(p) < 6:
+                continue
+            try:
+                pct   = float(p[0])
+                clade = int(p[1])
+                rank  = p[3].strip()
+            except ValueError:
+                continue
+            name = p[5].strip()
+            if name == "unclassified":
+                n_unclass = clade
+            elif name == "root":
+                n_root = clade
+            elif rank == "S" and clade > 0:
+                species.append((name, pct, clade))
+    total = n_unclass + n_root
+    if total == 0:
+        return None
+    species.sort(key=lambda t: t[2], reverse=True)
+    return {
+        "total":        total,
+        "classified":   n_root,
+        "unclassified": n_unclass,
+        "pct_known":    n_root / total * 100.0,
+        "top":          species[:_VIRAL_SURVEY_TOP],
+    }
+
+
+def _write_viral_survey_tsv(path: Path, survey: dict) -> None:
+    with open(path, "w") as f:
+        f.write("# Viral survey (informational): reads retained after host "
+                "removal, classified against a viral-specific Kraken2 DB "
+                f"({survey.get('db', '?')}).\n")
+        f.write("# A low known-viral fraction is expected — novel phages do not "
+                "match reference viruses and are recovered downstream by "
+                "geNomad/CheckV.\n")
+        f.write("metric\tvalue\tpct\n")
+        f.write(f"total_pairs\t{survey['total']}\t100.00\n")
+        f.write(f"known_viral\t{survey['classified']}\t{survey['pct_known']:.2f}\n")
+        unk_pct = survey['unclassified'] / survey['total'] * 100.0
+        f.write(f"unknown\t{survey['unclassified']}\t{unk_pct:.2f}\n")
+        f.write("\n")
+        f.write("rank\tspecies\tclade_pairs\tpct\n")
+        for name, pct, clade in survey["top"]:
+            f.write(f"S\t{name}\t{clade}\t{pct:.2f}\n")
+
+
+def _print_viral_survey_panel(sample_id, survey: dict) -> None:
+    pct = survey["pct_known"]
+    colour = "green" if pct >= 10 else ("yellow" if pct >= 1 else "dim")
+    lines = [
+        "[bold]Known-virus content of retained reads[/bold]  [dim](informational)[/dim]",
+        f"  [cyan]Pairs surveyed :[/cyan] {survey['total']:,}",
+        f"  [cyan]Known viral    :[/cyan] [{colour}]{survey['classified']:,} "
+        f"({pct:.2f}%)[/{colour}]",
+        f"  [cyan]Unknown        :[/cyan] {survey['unclassified']:,} "
+        f"({100 - pct:.2f}%)  [dim]→ potential novel phage (geNomad/CheckV)[/dim]",
+    ]
+    if survey["top"]:
+        lines.append("")
+        lines.append("[bold]Top known viral species[/bold]")
+        for name, tpct, clade in survey["top"]:
+            lines.append(f"  [dim]{tpct:5.2f}%[/dim]  {name}  [dim]({clade:,} pairs)[/dim]")
+    lines += [
+        "",
+        "[dim]A low known-viral % is normal for novel-phage libraries; it does "
+        "not mean few phages.[/dim]",
+    ]
+    console.print(Panel("\n".join(lines),
+                        title=f"[bold magenta]Viral survey — {sample_id}[/bold magenta]",
+                        border_style="magenta", padding=(0, 2)))
+
+
 # ── Validation & warnings ─────────────────────────────────────────────────────
 
 def _validate_output(r1_out, r2_out, singleton_out, stats, active_warnings) -> None:
@@ -843,6 +998,7 @@ def _print_completion_panel(
 _TSV_HEADERS = [
     "sample", "mode", "reads_in", "reads_phage", "reads_singleton",
     "pct_host", "pct_phage", "pct_singleton", "k2_unclass", "k2_viral",
+    "viral_survey_total", "viral_survey_known", "viral_survey_known_pct",
 ]
 
 def _save_tsv(row: dict, path: Path) -> None:

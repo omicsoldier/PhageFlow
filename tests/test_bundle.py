@@ -49,6 +49,32 @@ def _make_tree(base: Path, sample="uce01", cid="uce01_001"):
     return cfg, sample, cid
 
 
+def test_summary_includes_viral_survey_when_present(tmp_path: Path):
+    cfg, sample, cid = _make_tree(tmp_path)
+    hr = tmp_path / "reports" / "02_host_removal" / sample
+    hr.mkdir(parents=True)
+    (hr / f"{sample}_viral_survey.tsv").write_text(
+        "# viral survey (informational)\n"
+        "metric\tvalue\tpct\n"
+        "total_pairs\t1000\t100.00\n"
+        "known_viral\t200\t20.00\n"
+        "unknown\t800\t80.00\n")
+    bundle.run(cfg, sample_id=sample)
+    sdir = tmp_path / "final" / sample / "00_SUMMARY"
+    summary = (sdir / "SUMMARY.md").read_text()
+    assert "Viral survey" in summary
+    assert "200 (20.00%)" in summary
+    # the TSV itself is copied into the portable summary folder
+    assert (sdir / f"{sample}_viral_survey.tsv").exists()
+
+
+def test_summary_omits_viral_survey_when_absent(tmp_path: Path):
+    cfg, sample, cid = _make_tree(tmp_path)
+    bundle.run(cfg, sample_id=sample)
+    summary = (tmp_path / "final" / sample / "00_SUMMARY" / "SUMMARY.md").read_text()
+    assert "Viral survey" not in summary
+
+
 def test_bundle_collects_and_names_by_display_name(tmp_path: Path):
     cfg, sample, cid = _make_tree(tmp_path)
     dests = bundle.run(cfg, sample_id=sample)

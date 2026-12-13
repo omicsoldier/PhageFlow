@@ -197,6 +197,58 @@ def test_download_databases_partial_failure_still_writes_config(tmp_path, monkey
     assert "Failed" in res.output and "checkv" in res.output
 
 
+def test_latest_kraken2_viral_url_falls_back_when_s3_unreachable(monkeypatch):
+    """A dead/unreadable S3 listing must not hard-fail: fall back to the pinned
+    viral build so the download still resolves a URL."""
+    import urllib.request
+    from phageflow import cli as climod
+
+    def _boom(*a, **kw):
+        raise OSError("network down")
+
+    monkeypatch.setattr(urllib.request, "urlopen", _boom)
+    url, name = climod._latest_kraken2_viral_url()
+    assert name == climod._KRAKEN2_VIRAL_FALLBACK
+    assert url.endswith(climod._KRAKEN2_VIRAL_FALLBACK)
+    assert url.startswith(climod._KRAKEN2_S3_BASE)
+
+
+def test_download_databases_kraken2_viral_writes_config(tmp_path, monkeypatch):
+    """--kraken2-viral extracts the index, validates hash.k2d and records the
+    path under databases.kraken2_viral."""
+    import tarfile
+    import urllib.request
+    from phageflow import cli as climod
+
+    monkeypatch.setattr(climod.Path, "home", staticmethod(lambda: tmp_path))
+    monkeypatch.setattr(
+        climod, "_latest_kraken2_viral_url",
+        lambda: ("https://example.invalid/k2_viral_20261022.tar.gz",
+                 "k2_viral_20261022.tar.gz"))
+
+    def _fake_urlretrieve(url, dest, reporthook=None):
+        # Build a minimal but valid Kraken2 index tarball (hash.k2d present).
+        dest = Path(dest)
+        payload = dest.parent / "hash.k2d"
+        payload.write_bytes(b"\x00" * 16)
+        with tarfile.open(dest, "w") as tar:
+            tar.add(payload, arcname="hash.k2d")
+        payload.unlink()
+
+    monkeypatch.setattr(urllib.request, "urlretrieve", _fake_urlretrieve)
+
+    out = tmp_path / "dbs"
+    res = CliRunner().invoke(
+        cli, ["download-databases", "--kraken2-viral", "-o", str(out)])
+    assert res.exit_code == 0, res.output
+    assert (out / "k2_viral_db" / "hash.k2d").exists()
+
+    import yaml
+    data = yaml.safe_load(
+        (tmp_path / ".config" / "phageflow" / "config.yaml").read_text())
+    assert data["databases"]["kraken2_viral"].endswith("k2_viral_db")
+
+
 def test_download_databases_none_selected_is_noop(tmp_path):
     res = CliRunner().invoke(cli, ["download-databases", "-o", str(tmp_path / "d")])
     assert res.exit_code == 0

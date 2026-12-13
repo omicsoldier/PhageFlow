@@ -388,11 +388,40 @@ def _write_run_summary(cfg, sample_id, final_root, manifest, candidates,
     for name in ("compare_fragments.tsv", "compare_clusters.tsv",
                  "compare_similarity_matrix.tsv"):
         _place(comp / name, sdir / name, [], copy=True, force=force)
+    survey = _read_viral_survey(cfg, sample_id)
+    if survey:
+        _place(survey["path"], sdir / survey["path"].name, [],
+               copy=True, force=force)
     (sdir / "SUMMARY.md").write_text(
-        _summary_md(sample_id, manifest, candidates, groups))
+        _summary_md(sample_id, manifest, candidates, groups, survey))
 
 
-def _summary_md(sample_id, manifest, candidates, groups) -> str:
+def _read_viral_survey(cfg, sample_id):
+    """Read the Module 02 viral-survey TSV headline, if present. Returns
+    ``{total, known, pct, path}`` or ``None`` (the survey is optional)."""
+    path = cfg.reports("02_host_removal") / sample_id / f"{sample_id}_viral_survey.tsv"
+    if not path.exists():
+        return None
+    total = known = None
+    pct = ""
+    try:
+        with open(path) as f:
+            for line in f:
+                if line.startswith("#") or not line.strip():
+                    continue
+                cols = line.rstrip("\n").split("\t")
+                if cols[0] == "total_pairs" and len(cols) >= 2:
+                    total = cols[1]
+                elif cols[0] == "known_viral" and len(cols) >= 3:
+                    known, pct = cols[1], cols[2]
+    except OSError:
+        return None
+    if total is None or known is None:
+        return None
+    return {"total": total, "known": known, "pct": pct, "path": path}
+
+
+def _summary_md(sample_id, manifest, candidates, groups, survey=None) -> str:
     """One-page run summary: a candidate table (in the given quality order) and a
     genome-groups section listing reconciled fragments."""
     lines = [
@@ -429,6 +458,16 @@ def _summary_md(sample_id, manifest, candidates, groups) -> str:
             comp = grp.get("completeness") or "?"
             lines.append(f"- **{gid}** ({comp}% combined): "
                          f"{', '.join(grp['members'])}")
+    if survey:
+        lines += ["", "## Viral survey (informational)",
+                  "",
+                  f"Of {survey['total']} read pairs retained after host "
+                  f"removal, **{survey['known']} ({survey['pct']}%)** match "
+                  "known viruses (viral-specific Kraken2 DB). A low fraction is "
+                  "expected — novel phages do not match reference viruses and "
+                  "are recovered by geNomad/CheckV. See "
+                  f"`{survey['path'].name}`.",
+                  ""]
     lines.append("")
     return "\n".join(lines)
 

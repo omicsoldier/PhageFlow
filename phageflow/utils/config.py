@@ -58,6 +58,11 @@ class HostRemovalConfig:
     kraken2_postfilter:        bool  = False
     postfilter_min_pct:        float = 1.0
     contamination_warn_pct:    float = 5.0
+    # Informational second Kraken2 pass with a viral-specific database
+    # (``databases.kraken2_viral``) over the reads retained after host removal.
+    # Purely a read-level characterisation — it never filters or drops reads.
+    # On by default; self-skips when the viral DB is not configured.
+    viral_survey:              bool  = True
 
 
 @dataclass
@@ -164,6 +169,9 @@ class DatabaseConfig:
     pharokka: Path           = Path("databases/pharokka_db")
     genomad:  Path           = Path("databases/genomad_db")
     kraken2:  Optional[Path] = None
+    # Viral-specific Kraken2 DB (RefSeq viral) for the informational post-host-
+    # removal survey. Optional: when unset, the survey self-skips.
+    kraken2_viral: Optional[Path] = None
 
 
 @dataclass
@@ -305,6 +313,7 @@ _ENV_DB_LAYOUT = {
     "genomad":  Path("genomad_db"),
     "pharokka": Path("pharokka_db"),
     "kraken2":  Path("k2_db"),
+    "kraken2_viral": Path("k2_viral_db"),
     # Optional, module-scoped databases (resolved into their own config sections,
     # not the top-level ``databases:`` block).
     "taxmyphage": Path("taxmyphage_db"),
@@ -382,6 +391,15 @@ def load_config(
         elif key != "kraken2":
             setattr(cfg.databases, key, _resolve(getattr(cfg.databases, key)))
 
+    # Viral-survey DB (optional, same resolution order as kraken2: explicit
+    # config entry, else the k2_viral_db sub-dir under $PHAGEFLOW_DB). Only set
+    # when it actually resolves to a path so the survey can self-skip cleanly.
+    kv_explicit = db_raw.get("kraken2_viral")
+    if kv_explicit and not (is_bundled and "kraken2_viral" in env_paths):
+        cfg.databases.kraken2_viral = _resolve(kv_explicit)
+    elif "kraken2_viral" in env_paths and env_paths["kraken2_viral"].exists():
+        cfg.databases.kraken2_viral = env_paths["kraken2_viral"]
+
     if raw.get("envs"):
         cfg.envs.main = raw["envs"].get("main", cfg.envs.main)
 
@@ -417,6 +435,7 @@ def load_config(
         cfg.host_removal.kraken2_postfilter        = bool(hr.get("kraken2_postfilter",   cfg.host_removal.kraken2_postfilter))
         cfg.host_removal.postfilter_min_pct        = float(hr.get("postfilter_min_pct",  cfg.host_removal.postfilter_min_pct))
         cfg.host_removal.contamination_warn_pct    = float(hr.get("contamination_warn_pct", cfg.host_removal.contamination_warn_pct))
+        cfg.host_removal.viral_survey              = bool(hr.get("viral_survey", cfg.host_removal.viral_survey))
 
     # genomad
     if raw.get("genomad"):

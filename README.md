@@ -269,6 +269,7 @@ phageflow download-databases --kraken2 -o ~/phageflow_databases
 | `--genomad` | geNomad | ~7 GB | geNomad release |
 | `--pharokka` | Pharokka | ~2 GB | Pharokka databases |
 | `--kraken2` | Kraken2 standard-16GB | ~16 GB | AWS genome-idx |
+| `--kraken2-viral` | Kraken2 viral DB (Module 02 viral survey) | ~1 GB | AWS genome-idx |
 | `--taxmyphage` | taxmyPHAGE ICTV DB (Module 10) | ~2–6 GB | `taxmyphage install` |
 | `--dbapis` | dbAPIS anti-defense HMMs (Module 11) | ~30 MB | GitHub (azureycy/dbAPIS) |
 | `--phagerbpdetect` | PhageRBPdetect RBP HMMs (Module 12) | ~12 MB | GitHub (dimiboeckaerts/PhageRBPdetection) |
@@ -287,7 +288,7 @@ Database paths are resolved in this order (highest first):
 
 `PHAGEFLOW_DB` must contain the layout created by `download-databases`
 (`checkv_db/checkv-db-vX.Y`, `genomad_db`, `pharokka_db`, `k2_db`,
-and optionally `taxmyphage_db`, `dbapis/dbAPIS.hmm`,
+and optionally `k2_viral_db`, `taxmyphage_db`, `dbapis/dbAPIS.hmm`,
 `phagerbpdetect/RBPdetect_phageRBPs.hmm`, `PhaStyle`).
 Keys missing from a project/user config fall back to `PHAGEFLOW_DB`.
 
@@ -310,6 +311,16 @@ Alternatively, download any pre-built index manually from
 and set `databases.kraken2` in config.yaml. Standard-16 (capped at 16 GB) is
 recommended: Kraken2 loads the whole database into RAM, so the full ~80 GB
 Standard will not fit a typical workstation.
+
+**Viral survey (optional).** `phageflow download-databases --kraken2-viral`
+fetches the small (~1 GB) viral-specific Kraken2 index and wires
+`databases.kraken2_viral`. When set, Module 02 runs an **informational** second
+Kraken2 pass over the reads retained after host removal, reporting how much of
+the non-host fraction matches *known* viruses vs is unknown (potential novel
+phage). It never filters reads and self-skips when the DB is absent; turn it off
+with `host_removal.viral_survey: false`. A low known-viral fraction is expected
+for novel-phage libraries — those reads are recovered downstream by
+geNomad/CheckV.
 
 ### Verify the install (`phageflow doctor`)
 

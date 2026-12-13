@@ -20,6 +20,9 @@ databases:
   pharokka: databases/pharokka_db
   genomad:  databases/genomad_db
   kraken2:  databases/k2_db
+  # Viral-specific Kraken2 DB (RefSeq viral) for the informational viral survey
+  # (Module 02). Optional — leave unset to disable the survey.
+  # kraken2_viral: databases/k2_viral_db
 
 envs:
   main: phageflow
@@ -57,6 +60,10 @@ host_removal:
   contamination_warn_pct: 5.0
   kraken2_postfilter: false
   postfilter_min_pct: 1.0
+  # Informational second Kraken2 pass with a viral-specific DB over the reads
+  # retained after host removal. Read-only — never filters reads. Self-skips
+  # when databases.kraken2_viral is unset. Set false to turn the survey off.
+  viral_survey: true
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Module 03 — Assembly (SPAdes + MEGAHIT + cd-hit-est)
