@@ -555,6 +555,16 @@ Singletons passed via `--s1` (DTR/ITR boundary recovery).
 `--min-count 2` filters sequencing errors. `--no-mercy` is NOT used — mercy k-mers
 retain divergent viral sequences at low coverage (Li et al. 2015).
 
+#### metaviralSPAdes (optional third assembler)
+
+Off by default. Enable with `phageflow run --metaviral` or `assembly.metaviral: true`.
+`spades.py --metaviral` (Antipov et al. 2020) is specialised for recovering
+full-length viral genomes from metagenomes, so its contigs complement the
+general SPAdes + MEGAHIT pool on fragmented viromes. It reuses the **same SPAdes
+binary — no extra dependency**. Its contigs are added to the pool before the
+cd-hit-est NR step; a run that finds no viral component is logged and skipped
+(never fatal).
+
 #### k-mer range auto-selection
 
 | Read length | SPAdes k-max | MEGAHIT k-max |
@@ -994,6 +1004,7 @@ criteria.
 |-----------|---------|-------------|
 | `kmers` | `"21,33,55,77,99,127"` | Base k-mer list (SPAdes max=127; MEGAHIT extended automatically) |
 | `min_length` | 200 | Minimum contig length (bp) for NR pool |
+| `metaviral` | `false` | Add metaviralSPAdes as a 3rd assembler (also `run --metaviral`); same SPAdes binary, no new dependency |
 
 ### Viral Identification (`genomad:`)
 

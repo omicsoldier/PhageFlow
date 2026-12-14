@@ -217,6 +217,13 @@ def run(
     require_tools(*REQUIRED_TOOLS)
     active_warnings: list[str] = []
 
+    # Optional third assembler: metaviralSPAdes (`spades.py --metaviral`,
+    # Antipov et al. 2020). Same SPAdes binary — no new dependency. Its
+    # contigs join the SPAdes+MEGAHIT pool before cd-hit-est dedup.
+    do_metaviral = bool(getattr(cfg.assembly, "metaviral", False)) and check_tool("spades.py")
+    metaviral_dir = out_dir / f"{sample_id}_metaviral"
+    metaviral_fa: Optional[Path] = None
+
     # Auto-detect read length and select optimal k-mer ranges
     detected_rl = _detect_read_length(r1)
     spades_kmers, megahit_kmers = _kmers_for_read_length(detected_rl, cfg.assembly.kmers)
@@ -237,9 +244,12 @@ def run(
         console=console,
         transient=True,
     ) as progress:
-        task = progress.add_task("Initializing...", total=4)
+        n_steps = 5 if do_metaviral else 4
+        task = progress.add_task("Initializing...", total=n_steps)
+        step = 0
 
-        progress.update(task, description="[1/4] SPAdes  — standard mode + singletons")
+        step += 1
+        progress.update(task, description=f"[{step}/{n_steps}] SPAdes  — standard mode + singletons")
         if check_tool("spades.py"):
             spades_ok = _run_spades(
                 r1, r2, s1 if use_s1 else None,
@@ -255,7 +265,20 @@ def run(
             log_warn(f"  {msg}"); active_warnings.append(msg)
         progress.advance(task)
 
-        progress.update(task, description="[2/4] MEGAHIT — paired + singletons")
+        if do_metaviral:
+            step += 1
+            progress.update(task, description=f"[{step}/{n_steps}] metaviralSPAdes — viral component")
+            metaviral_fa = _run_metaviral_spades(
+                r1, r2, metaviral_dir, log_f, cfg.threads, cfg.memory_gb, force,
+                kmers=spades_kmers,
+            )
+            if metaviral_fa is None:
+                msg = "metaviralSPAdes produced no viral component — pool uses SPAdes+MEGAHIT only."
+                log_info(f"  {msg}")
+            progress.advance(task)
+
+        step += 1
+        progress.update(task, description=f"[{step}/{n_steps}] MEGAHIT — paired + singletons")
         megahit_ok = _run_megahit(
             r1, r2, megahit_dir, sample_id,
             megahit_kmers, log_f, cfg.threads, force,
@@ -272,26 +295,31 @@ def run(
             log_warn(f"  {msg}"); active_warnings.append(msg)
         progress.advance(task)
 
-        progress.update(task, description="[3/4] cd-hit-est — combine + NR reduction")
+        step += 1
+        progress.update(task, description=f"[{step}/{n_steps}] cd-hit-est — combine + NR reduction")
         stats = _combine_and_dereplicate(
             spades_dir if spades_ok else None,
             megahit_dir / f"{sample_id}.contigs.fa" if megahit_ok else None,
             contigs_out, cfg.assembly.min_length,
             cfg.threads, log_f, active_warnings,
+            metaviral_fa=metaviral_fa,
         )
         progress.advance(task)
 
-        progress.update(task, description="[4/4] Computing assembly stats")
+        step += 1
+        progress.update(task, description=f"[{step}/{n_steps}] Computing assembly stats")
         _check_assembly_warnings(stats, active_warnings)
         _save_tsv({**stats, "sample": sample_id,
                    "kmers": cfg.assembly.kmers,
                    "singletons_used": str(use_s1),
                    "spades_ok": str(spades_ok),
-                   "megahit_ok": str(megahit_ok)},
+                   "megahit_ok": str(megahit_ok),
+                   "metaviral_ok": str(metaviral_fa is not None)},
                   rpt_dir / "assembly_summary.tsv")
         _print_completion_panel(
             sample_id, contigs_out, rpt_dir, stats,
             spades_ok, megahit_ok, use_s1, active_warnings,
+            metaviral_ok=(metaviral_fa is not None) if do_metaviral else None,
         )
         progress.advance(task)
 
@@ -346,6 +374,63 @@ def _run_spades(
            f"largest={s['largest_bp']:,} bp")
     _cleanup_spades(out_dir)
     return True
+
+def _run_metaviral_spades(
+    r1: Path, r2: Path,
+    out_dir: Path, log_f: Path,
+    threads: int, memory_gb: int, force: bool,
+    kmers: str = "21,33,55,77,99,127",
+) -> Optional[Path]:
+    """Run metaviralSPAdes (``spades.py --metaviral``) as an extra assembler.
+
+    metaviralSPAdes (Antipov et al. 2020, Bioinformatics 36:4126) is specialised
+    for recovering full-length viral genomes from metagenomes, so its contigs
+    complement the general SPAdes + MEGAHIT pool on fragmented viromes. It uses
+    the SAME SPAdes binary — no new dependency. Paired reads only (no --s1).
+
+    Returns the path to its contigs FASTA, or ``None`` on failure / no output
+    (never fatal: it is an additive, opt-in assembler).
+    """
+    contigs_fa = out_dir / "contigs.fasta"
+    if contigs_fa.exists() and contigs_fa.stat().st_size > 0 and not force:
+        log_info("  [metaviralSPAdes] already assembled — skipping")
+        return contigs_fa
+
+    if out_dir.exists() and force:
+        shutil.rmtree(out_dir, ignore_errors=True)
+    out_dir.parent.mkdir(parents=True, exist_ok=True)
+
+    cmd = [
+        "spades.py", "--metaviral",
+        "--pe1-1", str(r1), "--pe1-2", str(r2),
+        "-k", kmers,
+        "--phred-offset", "33",
+        "-t", str(threads), "-m", str(memory_gb),
+        "-o", str(out_dir),
+    ]
+    try:
+        run_silent(cmd, log_file=log_f)
+    except Exception as e:
+        # metaviralSPAdes legitimately exits non-zero when it finds no circular
+        # viral component — that is not a pipeline error, just "nothing extra".
+        log_warn(f"  [metaviralSPAdes] no viral assembly produced ({e}) — "
+                 "continuing with SPAdes + MEGAHIT")
+        return None
+
+    # metaviralSPAdes writes putative viral genomes to contigs.fasta; fall back
+    # to any FASTA it produced so a layout change does not silently drop output.
+    if not (contigs_fa.exists() and contigs_fa.stat().st_size > 0):
+        alt = sorted(out_dir.glob("*.fasta"))
+        contigs_fa = alt[0] if alt else contigs_fa
+    if not (contigs_fa.exists() and contigs_fa.stat().st_size > 0):
+        log_info("  [metaviralSPAdes] no contigs produced — continuing")
+        return None
+
+    s = _fasta_stats(contigs_fa)
+    log_ok(f"  [metaviralSPAdes] {s['n']:,} viral contig(s)  "
+           f"N50={s['n50_bp']:,} bp  largest={s['largest_bp']:,} bp")
+    return contigs_fa
+
 
 def _cleanup_spades(out_dir: Path) -> None:
     """Remove SPAdes intermediates; keep contigs, the assembly graph, spades.log.
@@ -452,8 +537,10 @@ def _combine_and_dereplicate(
     threads:         int,
     log_f:           Path,
     active_warnings: list[str],
+    metaviral_fa:    Optional[Path] = None,
 ) -> dict:
-    """Combine SPAdes + MEGAHIT contigs, filter by length, run cd-hit-est NR.
+    """Combine SPAdes + MEGAHIT (+ optional metaviralSPAdes) contigs, filter by
+    length, run cd-hit-est NR.
 
     cd-hit-est: -c 1.00 -aS 0.85 -n 8 (Fu et al. 2012)
     """
@@ -464,6 +551,8 @@ def _combine_and_dereplicate(
             inputs.append(("SPAdes", sp_fa))
     if megahit_fa and megahit_fa.exists() and megahit_fa.stat().st_size > 0:
         inputs.append(("MEGAHIT", megahit_fa))
+    if metaviral_fa and metaviral_fa.exists() and metaviral_fa.stat().st_size > 0:
+        inputs.append(("metaviralSPAdes", metaviral_fa))
 
     if not inputs:
         raise RuntimeError("No contig FASTA files found from either assembler.")
@@ -484,8 +573,9 @@ def _combine_and_dereplicate(
         log_warn(f"  {msg}"); active_warnings.append(msg)
         combined_fa.unlink(missing_ok=True)
         contigs_out.write_text("")
-        return {"n_spades": "0", "n_megahit": "0", "n_combined": "0",
-                "n_final": "0", "total_bp": "0", "largest_bp": "0", "n50_bp": "0"}
+        return {"n_spades": "0", "n_megahit": "0", "n_metaviral": "0",
+                "n_combined": "0", "n_final": "0", "total_bp": "0",
+                "largest_bp": "0", "n50_bp": "0"}
 
     run_silent(
         ["cd-hit-est",
@@ -512,6 +602,7 @@ def _combine_and_dereplicate(
     return {
         "n_spades":   str(n_raw.get("SPAdes",  0)),
         "n_megahit":  str(n_raw.get("MEGAHIT", 0)),
+        "n_metaviral": str(n_raw.get("metaviralSPAdes", 0)),
         "n_combined": str(total_raw),
         "n_final":    str(stats["n"]),
         "total_bp":   str(stats["total_bp"]),
@@ -622,6 +713,7 @@ def _print_completion_panel(
     megahit_ok: bool,
     singletons: bool,
     active_warnings: list[str],
+    metaviral_ok: Optional[bool] = None,
 ) -> None:
     def _f(val) -> str:
         v = str(val)
@@ -638,18 +730,25 @@ def _print_completion_panel(
     megahit_str = "[green]✓[/green]" if megahit_ok else "[red]✗ failed[/red]"
     s1_str      = "[green]✓[/green]" if singletons else "[dim]none[/dim]"
 
+    metaviral_pool = (
+        f"  metaviralSPAdes={_f(stats.get('n_metaviral'))}"
+        if metaviral_ok is not None else ""
+    )
     lines = [
         "[bold]Assembly statistics[/bold]",
         f"  [cyan]Final contigs  :[/cyan] {_green(stats.get('n_final', 0))} "
         f"  [dim](raw={_f(stats.get('n_combined'))}  "
         f"SPAdes={_f(stats.get('n_spades'))}  "
-        f"MEGAHIT={_f(stats.get('n_megahit'))})[/dim]",
+        f"MEGAHIT={_f(stats.get('n_megahit'))}{metaviral_pool})[/dim]",
         f"  [cyan]N50            :[/cyan] {_f(stats.get('n50_bp'))} bp",
         f"  [cyan]Largest contig :[/cyan] {_f(stats.get('largest_bp'))} bp",
         f"  [cyan]Total assembly :[/cyan] {_f(stats.get('total_bp'))} bp",
         "",
         "[bold]Assemblers[/bold]",
-        f"  SPAdes : {spades_str}  MEGAHIT : {megahit_str}  Singletons : {s1_str}",
+        f"  SPAdes : {spades_str}  MEGAHIT : {megahit_str}  Singletons : {s1_str}"
+        + ("  metaviralSPAdes : "
+           + ("[green]✓[/green]" if metaviral_ok else "[dim]no viral component[/dim]")
+           if metaviral_ok is not None else ""),
         "",
         "[bold]Output[/bold]",
         f"  NR contigs : {contigs_out}",
@@ -668,8 +767,8 @@ def _print_completion_panel(
 # ── TSV summary ───────────────────────────────────────────────────────────────
 
 _TSV_HEADERS = [
-    "sample", "spades_ok", "megahit_ok", "singletons_used",
-    "n_spades", "n_megahit", "n_combined", "n_final",
+    "sample", "spades_ok", "megahit_ok", "metaviral_ok", "singletons_used",
+    "n_spades", "n_megahit", "n_metaviral", "n_combined", "n_final",
     "total_bp", "largest_bp", "n50_bp", "kmers",
 ]
 

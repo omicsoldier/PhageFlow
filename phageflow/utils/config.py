@@ -50,6 +50,10 @@ class AssemblyConfig:
     kmers:      str  = "21,33,55,77,99,127"  # SPAdes v4.x max k=127; MEGAHIT extended automatically
     min_length: int  = 200
     iterative_refinement: bool = False
+    # Optional third assembler: metaviralSPAdes (`spades.py --metaviral`,
+    # Antipov et al. 2020). Same SPAdes binary — no new dependency. Off by
+    # default; its contigs are added to the SPAdes+MEGAHIT pool before dedup.
+    metaviral:  bool = False
 
 
 @dataclass
@@ -427,6 +431,7 @@ def load_config(
         cfg.assembly.kmers               = a.get("kmers",      cfg.assembly.kmers)
         cfg.assembly.min_length          = int(a.get("min_length", cfg.assembly.min_length))
         cfg.assembly.iterative_refinement = bool(a.get("iterative_refinement", cfg.assembly.iterative_refinement))
+        cfg.assembly.metaviral           = bool(a.get("metaviral", cfg.assembly.metaviral))
 
     # host_removal
     if raw.get("host_removal"):
