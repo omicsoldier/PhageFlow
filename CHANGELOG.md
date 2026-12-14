@@ -6,6 +6,18 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Per-candidate relative abundance (RPKM/TPM-style) in the manifest.** The
+  run-level `candidates_manifest.tsv` now carries `mean_depth`,
+  `rel_abundance_pct` and `rel_abundance_tpm` for every candidate. Mean read
+  depth (already computed by Modules 04/06, no re-mapping) is proportional to
+  reads-per-base, so normalising it across a sample's candidates gives a
+  length-corrected relative abundance: `rel_abundance_pct` = depth ÷ Σ depth ×
+  100, and `rel_abundance_tpm` the same on the TPM scale (× 1e6, summing to
+  1e6). This quantifies which recovered phages dominate a virome vs which are
+  minor — e.g. ranking the many ds6 candidates by prevalence. Candidates with
+  no coverage data are left blank. The per-sample digest table gains an
+  `abund%` column. Pure computation over existing data — no new dependency.
+  Added tests.
 - **Module 13 over-completeness diagnostic for fragment groups.** When several
   candidates reconcile into one genome, their summed CheckV completeness should
   be ≈100%; a value far above that means the fragments *over-cover* the

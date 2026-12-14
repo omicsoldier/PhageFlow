@@ -1173,7 +1173,8 @@ is accepted and normalised to the parent — the tree is never double-nested.
 │   │                                         geNomad family + taxmyPHAGE genus/species
 │   │                                         + lifestyle + genome-recovery class +
 │   │                                         species_cluster/representative + display_name
-│   │                                         (tracked provisional→final name)
+│   │                                         (tracked provisional→final name) +
+│   │                                         mean_depth + rel_abundance_pct/_tpm
 │   ├── logs/{sample}/                      ← all pipeline logs, consolidated here
 │   │   ├── qc.log · host_removal.log · assembly.log · coverage.log
 │   │   ├── viral_id.log · quality.log
