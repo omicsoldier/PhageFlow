@@ -6,6 +6,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **`phageflow run --metaviral` — optional third assembler (metaviralSPAdes).**
+  `spades.py --metaviral` (Antipov et al. 2020, *Bioinformatics* 36:4126) is
+  specialised for recovering full-length viral genomes from metagenomes, so its
+  contigs complement the general SPAdes + MEGAHIT pool on fragmented viromes
+  (e.g. the N50≈439 bp, 128k-contig ds6 assembly). It uses the **same SPAdes
+  binary — no new dependency**, is **off by default**, and is additive: its
+  contigs join the SPAdes+MEGAHIT pool before the cd-hit-est NR dedup, and a
+  run that finds no viral component is logged and ignored (never fatal). Enable
+  per-run with `--metaviral` or persistently with `assembly.metaviral: true`.
+  Module 03 reports the metaviral contig count in the completion panel and adds
+  `metaviral_ok` / `n_metaviral` columns to `assembly_summary.tsv`. Added tests.
 - **`phageflow run --mode {auto,isolate,metagenome}` — explicit sample type.**
   Until now the pipeline inferred "purified isolate" vs "metagenome" implicitly
   from whether a host reference was given (`--host-file`/`--accessions` ⇒
