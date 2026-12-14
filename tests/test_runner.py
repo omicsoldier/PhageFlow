@@ -199,6 +199,26 @@ def test_annotation_parallel_path_runs_all_candidates(cfg, tmp_path, monkeypatch
     assert sorted(annotated) == ["A_001", "A_002", "A_003"]
 
 
+def test_run_rejects_invalid_mode(cfg):
+    with pytest.raises(ValueError):
+        runner.run(cfg, [], mode="bogus")
+
+
+def test_metagenome_mode_sets_genomad_composition(cfg, tmp_path, monkeypatch):
+    _install_stubs(monkeypatch, tmp_path)
+    assert cfg.genomad.composition == "auto"
+    runner.run(cfg, [(tmp_path / "A_R1.fastq.gz", tmp_path / "A_R2.fastq.gz")],
+               mode="metagenome")
+    assert cfg.genomad.composition == "metagenome"
+
+
+def test_isolate_mode_keeps_genomad_auto(cfg, tmp_path, monkeypatch):
+    _install_stubs(monkeypatch, tmp_path)
+    runner.run(cfg, [(tmp_path / "A_R1.fastq.gz", tmp_path / "A_R2.fastq.gz")],
+               mode="isolate")
+    assert cfg.genomad.composition == "auto"
+
+
 def test_parse_tiers():
     assert runner.parse_tiers(None) is None
     assert runner.parse_tiers("") is None

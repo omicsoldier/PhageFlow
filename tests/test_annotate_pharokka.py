@@ -112,6 +112,45 @@ def test_pharokka_threads_override(tmp_path, monkeypatch):
     assert cmd[cmd.index("--threads") + 1] == "5"   # per-job share, not 20
 
 
+def test_single_contig_plot_falls_back_to_linear_on_failure(tmp_path, monkeypatch):
+    """pharokka_plotter.py crashes on genomes it cannot draw a circular map for
+    (e.g. np.quantile over an empty gene-length list). The single-contig path
+    must fall back to the linear renderer so the candidate still gets a plot."""
+    genome = tmp_path / "s_001.fasta"; genome.write_text(">s_001\nACGT\n")
+    gbk = tmp_path / "s_001.gbk"; gbk.write_text("LOCUS x\n")
+    pdir = tmp_path / "pharokka"; pdir.mkdir()
+    plots = tmp_path / "plots"; plots.mkdir()
+    rpt = tmp_path / "rpt"; rpt.mkdir()
+
+    # circular plotter "fails" (produces no PNG) → returns False
+    monkeypatch.setattr(annotate, "_run_pharokka_plot_single",
+                        lambda *a, **kw: False)
+    called = {"linear": 0}
+
+    def _fake_linear(candidate_id, gbk_, plots_dir, log_dir, n_ctg):
+        called["linear"] += 1
+
+    monkeypatch.setattr(annotate, "_run_pygenomeviz_multi", _fake_linear)
+    annotate._run_plots("s_001", genome, gbk, pdir, plots, rpt, n_ctg=1, force=False)
+    assert called["linear"] == 1          # fallback fired for a single contig
+
+
+def test_single_contig_plot_no_fallback_on_success(tmp_path, monkeypatch):
+    genome = tmp_path / "s_001.fasta"; genome.write_text(">s_001\nACGT\n")
+    gbk = tmp_path / "s_001.gbk"; gbk.write_text("LOCUS x\n")
+    pdir = tmp_path / "pharokka"; pdir.mkdir()
+    plots = tmp_path / "plots"; plots.mkdir()
+    rpt = tmp_path / "rpt"; rpt.mkdir()
+
+    monkeypatch.setattr(annotate, "_run_pharokka_plot_single",
+                        lambda *a, **kw: True)
+    called = {"linear": 0}
+    monkeypatch.setattr(annotate, "_run_pygenomeviz_multi",
+                        lambda *a, **kw: called.__setitem__("linear", 1))
+    annotate._run_plots("s_001", genome, gbk, pdir, plots, rpt, n_ctg=1, force=False)
+    assert called["linear"] == 0          # circular succeeded → no fallback
+
+
 def test_summary_tsv_concurrent_writes_keep_all_rows(tmp_path):
     """The aggregate annotation_summary.tsv is read-modify-written per candidate;
     under the module lock, concurrent writers must not drop each other's rows."""

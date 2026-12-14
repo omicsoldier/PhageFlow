@@ -183,6 +183,7 @@ def run(
     full:        bool                = False,
     rescue:      bool                = True,
     tiers:       Optional[set[str]]  = None,
+    mode:        str                 = "auto",
 ) -> dict[str, str]:
     """Execute the full pipeline for every (r1, r2) pair.
 
@@ -214,7 +215,21 @@ def run(
                 f"Valid options: {', '.join(_MODULE_ORDER)}"
             )
 
+    mode = (mode or "auto").lower()
+    if mode not in ("auto", "isolate", "metagenome"):
+        raise ValueError(
+            f"--mode must be auto, isolate or metagenome (got '{mode}')")
+
     log_step(f"PhageFlow run — {len(pairs)} sample(s)")
+    if mode != "auto":
+        log_info(f"  Sample mode    : {mode} (explicit)")
+    # An explicit metagenome run uses geNomad's metagenome calibration (unless
+    # the user pinned a composition in config). Isolate keeps 'auto'. This is a
+    # run-level choice, applied once for all samples.
+    if (mode == "metagenome"
+            and (cfg.genomad.composition or "auto").lower() == "auto"):
+        cfg.genomad.composition = "metagenome"
+        log_info("  geNomad        : composition=metagenome (from --mode)")
 
     # Record software + database provenance up front (reproducibility).
     # Never let a provenance hiccup abort the run.
@@ -260,6 +275,7 @@ def run(
             _run_sample(
                 cfg, sample_id, r1, r2,
                 force, host_file, accessions, start_idx, full, rescue, tiers,
+                mode,
             )
             results[sample_id] = "ok"
             log_ok(f"  Sample {sample_id} — pipeline complete")
@@ -302,6 +318,7 @@ def _run_sample(
     full:        bool = False,
     rescue:      bool = True,
     tiers:       Optional[set[str]] = None,
+    mode:        str = "auto",
 ) -> None:
     """Execute all pipeline modules for a single sample."""
 
@@ -361,6 +378,7 @@ def _run_sample(
                 force=force,
                 host_file=host_file,
                 accessions=accessions,
+                sample_mode=mode,
             )
     else:
         r1_hr = cfg.results("02_host_removal") / f"{sample_id}_R1.fastq.gz"

@@ -470,8 +470,14 @@ def _run_plots(
 
     if n_ctg == 1:
         # Subprocess (pharokka_plotter.py) — safe to run concurrently.
-        _run_pharokka_plot_single(candidate_id, genome, pharokka_dir,
-                                  plots_dir, log_dir)
+        produced = _run_pharokka_plot_single(candidate_id, genome, pharokka_dir,
+                                              plots_dir, log_dir)
+        if not produced:
+            # The circular plotter can fail on genomes with no plottable CDS;
+            # render a linear figure from the same GBK so the candidate still
+            # gets a plot. In-process matplotlib → serialize across candidates.
+            with _PLOT_LOCK:
+                _run_pygenomeviz_multi(candidate_id, gbk, plots_dir, log_dir, n_ctg)
     else:
         # In-process matplotlib — serialize across concurrent candidates.
         with _PLOT_LOCK:
@@ -512,21 +518,28 @@ def _run_pharokka_plot_single(
     ]
     try:
         run_silent(cmd, log_file=log_dir / f"{candidate_id}_plot.log")
-        # pharokka_plotter writes {plot_name}.png into the pharokka output dir;
-        # move it next to the other plots so bundle.py finds it under plots/.
-        src = pharokka_dir / f"{candidate_id}.png"
-        if not src.exists():
-            # Fall back to any new PNG the plotter produced in the output dir.
-            pngs = sorted(pharokka_dir.glob("*.png"))
-            src = pngs[0] if pngs else src
-        if src.exists():
-            dest = plots_dir / f"{candidate_id}.png"
-            shutil.move(str(src), str(dest))
-            _ok(f"  [pharokka plot] 1 PNG → {plots_dir}")
-        else:
-            log_warn("  [pharokka plot] no PNG produced — see plot log")
     except Exception as e:
-        log_warn(f"  [pharokka plot] warning: {e}")
+        # pharokka_plotter.py crashes on genomes it cannot build a circular map
+        # for — e.g. np.quantile over an empty gene-length list when the contig
+        # has no plottable CDS (common for tiny Microviridae/CRESS). This is not
+        # fatal: the caller falls back to the linear renderer, so log at detail.
+        log_detail(f"  [pharokka plot] circular map unavailable "
+                   f"({type(e).__name__}) — using linear fallback")
+        return False
+    # pharokka_plotter writes {plot_name}.png into the pharokka output dir;
+    # move it next to the other plots so bundle.py finds it under plots/.
+    src = pharokka_dir / f"{candidate_id}.png"
+    if not src.exists():
+        # Fall back to any new PNG the plotter produced in the output dir.
+        pngs = sorted(pharokka_dir.glob("*.png"))
+        src = pngs[0] if pngs else src
+    if src.exists():
+        dest = plots_dir / f"{candidate_id}.png"
+        shutil.move(str(src), str(dest))
+        _ok(f"  [pharokka plot] 1 PNG → {plots_dir}")
+        return True
+    log_detail("  [pharokka plot] no PNG produced — using linear fallback")
+    return False
 
 
 def _run_pygenomeviz_multi(

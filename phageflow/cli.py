@@ -796,9 +796,18 @@ def _dispatch_candidate(module_name, config, workdir, output_dir, reports_dir,
          "complete, high-quality (hq), medium-quality (mq), large-nd (large), "
          "bin-rescue (bin) — e.g. --tiers complete,hq. Default: all tiers.",
 )
+@click.option(
+    "--mode", "mode", type=click.Choice(["auto", "isolate", "metagenome"],
+                                        case_sensitive=False),
+    default="auto", show_default=True,
+    help="Sample type. 'isolate' = purified single phage (full-strength "
+         "coverage validation; geNomad auto). 'metagenome' = virome/complex "
+         "sample (subsampled coverage, geNomad metagenome calibration). "
+         "'auto' infers it from whether a host reference is given.",
+)
 def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
             raw_dir, r1_list, r2_list, host_file, accessions, sample_id, from_module,
-            full, rescue, tiers):
+            full, rescue, tiers, mode):
     """Run the full pipeline for all samples.
 
     \b
@@ -899,6 +908,7 @@ def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
         full=full,
         rescue=rescue,
         tiers=tier_set,
+        mode=mode,
     )
     # Non-zero exit when any sample failed, so schedulers (SLURM, CI, make)
     # can detect partial failures.
