@@ -67,6 +67,16 @@ class HostRemovalConfig:
     # Purely a read-level characterisation — it never filters or drops reads.
     # On by default; self-skips when the viral DB is not configured.
     viral_survey:              bool  = True
+    # Kraken2 host-removal stringency (only when no host reference is given).
+    # A read pair is removed as host only if Kraken2 classifies it as non-viral
+    # at this confidence. 0.5 (the old hard-coded value) was so strict that even
+    # bacteria-rich soil metagenomes came back ~0% classified, so host removal
+    # removed almost nothing. 0.1 is the usual host-depletion setting: it removes
+    # real host while sparing divergent phage reads with only incidental k-mer
+    # matches. Raise toward 0.5 to protect phage reads at the cost of leaving
+    # host in; lower to 0.0 for aggressive depletion (risks removing some phage).
+    kraken2_confidence:        float = 0.1
+    kraken2_min_hit_groups:    int   = 2
 
 
 @dataclass
@@ -441,6 +451,8 @@ def load_config(
         cfg.host_removal.postfilter_min_pct        = float(hr.get("postfilter_min_pct",  cfg.host_removal.postfilter_min_pct))
         cfg.host_removal.contamination_warn_pct    = float(hr.get("contamination_warn_pct", cfg.host_removal.contamination_warn_pct))
         cfg.host_removal.viral_survey              = bool(hr.get("viral_survey", cfg.host_removal.viral_survey))
+        cfg.host_removal.kraken2_confidence        = float(hr.get("kraken2_confidence", cfg.host_removal.kraken2_confidence))
+        cfg.host_removal.kraken2_min_hit_groups    = int(hr.get("kraken2_min_hit_groups", cfg.host_removal.kraken2_min_hit_groups))
 
     # genomad
     if raw.get("genomad"):
