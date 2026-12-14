@@ -7,7 +7,8 @@ row (100 % unclassified).
 """
 from __future__ import annotations
 
-from phageflow.modules.host_removal import _count_kraken2_reads
+from phageflow.modules import host_removal
+from phageflow.modules.host_removal import _classify_kraken2, _count_kraken2_reads
 
 
 def _write_report(tmp_path, body: str):
@@ -40,6 +41,39 @@ def test_mixed_report_total_is_unclassified_plus_root(tmp_path):
     assert n_unclass == 400
     assert n_total == 1000             # 400 unclassified + 600 root-clade
     assert n_viral == 500
+
+
+def test_classify_kraken2_passes_confidence(tmp_path, monkeypatch):
+    """The configured confidence / min-hit-groups must reach the kraken2 CLI.
+
+    Regression guard: the old hard-coded --confidence 0.5 classified ~0% on
+    bacteria-rich metagenomes, so host removal removed almost nothing.
+    """
+    captured = {}
+
+    def _fake_run_silent(cmd, log_file=None, **kw):
+        captured["cmd"] = list(cmd)
+
+    monkeypatch.setattr(host_removal, "run_silent", _fake_run_silent)
+    _classify_kraken2(
+        "s", tmp_path / "r1.fq", tmp_path / "r2.fq", tmp_path / "db",
+        tmp_path, tmp_path, tmp_path / "log", threads=4,
+        confidence=0.1, min_hit_groups=2,
+    )
+    cmd = captured["cmd"]
+    ci = cmd.index("--confidence")
+    assert cmd[ci + 1] == "0.1"
+    mi = cmd.index("--minimum-hit-groups")
+    assert cmd[mi + 1] == "2"
+    assert "--paired" in cmd
+
+
+def test_classify_kraken2_default_is_not_overstrict():
+    """Defaults must not reinstate the 0.5 value that broke host removal."""
+    import inspect
+    sig = inspect.signature(_classify_kraken2)
+    assert sig.parameters["confidence"].default == 0.1
+    assert sig.parameters["min_hit_groups"].default == 2
 
 
 def test_missing_report_returns_zeros(tmp_path):

@@ -28,10 +28,15 @@ Kraken2 (alternative)
   Unclassified reads + viral-classified reads are retained.
   Appropriate when no host genome is available.
 
-  Parameters: --confidence 0.5 --minimum-hit-groups 3
-  Strict confidence prevents false-positive host classification of
-  divergent viral reads with partial k-mer matches to bacterial sequences.
-  Wood et al. 2019 (Genome Biol 20:257) — Kraken2.
+  Parameters (configurable via host_removal.kraken2_confidence /
+  kraken2_min_hit_groups): default --confidence 0.1 --minimum-hit-groups 2.
+  Confidence trades host depletion against phage retention. A very strict
+  value (e.g. 0.5) spares divergent viral reads with partial k-mer matches to
+  bacteria but, on RefSeq-poor communities such as soil, classifies almost
+  nothing — leaving host in. 0.1 is the usual host-depletion setting: it
+  removes real host while sparing reads with only incidental matches. Raise it
+  to protect phage reads at the cost of leaving host; lower to 0.0 for
+  aggressive depletion. Wood et al. 2019 (Genome Biol 20:257) — Kraken2.
 
   Optional Level B post-filter: bwa-mem2 alignment against bacterial
   species detected at >postfilter_min_pct by Kraken2. Recovers singletons
@@ -204,7 +209,9 @@ def run(
         else:
             progress.update(task, description="[1/2] Kraken2  — classifying reads")
             report, k2_out = _classify_kraken2(
-                sample_id, r1, r2, Path(db), tmp_dir, rpt_dir, log_f, cfg.threads
+                sample_id, r1, r2, Path(db), tmp_dir, rpt_dir, log_f, cfg.threads,
+                confidence=cfg.host_removal.kraken2_confidence,
+                min_hit_groups=cfg.host_removal.kraken2_min_hit_groups,
             )
             progress.advance(task)
             log_ok("  [1/2] Kraken2  — complete")
@@ -643,14 +650,17 @@ def _download_by_taxids(taxids: list[int], dest_dir: Path, rpt_dir: Path) -> Lis
 
 # ── Kraken2 pipeline ──────────────────────────────────────────────────────────
 
-def _classify_kraken2(sample_id, r1, r2, db, tmp_dir, rpt_dir, log_f, threads) -> tuple:
+def _classify_kraken2(sample_id, r1, r2, db, tmp_dir, rpt_dir, log_f, threads,
+                      confidence: float = 0.1, min_hit_groups: int = 2) -> tuple:
     report = rpt_dir / f"{sample_id}_k2.report"
     k2_out = tmp_dir  / f"{sample_id}_k2.tsv"
     run_silent([
         "kraken2", "--db", str(db), "--report", str(report),
         "--output", str(k2_out),
         "--unclassified-out", str(tmp_dir / f"{sample_id}_unclassified#.fastq"),
-        "--paired", "--confidence", "0.5", "--minimum-hit-groups", "3",
+        "--paired",
+        "--confidence", str(confidence),
+        "--minimum-hit-groups", str(min_hit_groups),
         "--threads", str(threads), str(r1), str(r2),
     ], log_file=log_f)
     return report, k2_out

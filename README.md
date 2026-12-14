@@ -526,8 +526,14 @@ Host references: NCBI accession (`--accessions`), local FASTA (`--host-file`), o
 #### Kraken2 mode (alternative)
 
 Used when no host genome is available. Retains unclassified + viral reads (taxid 10239).
-Parameters: `--confidence 0.5 --minimum-hit-groups 3` (strict, prevents false-positive
-host classification of divergent viral sequences; Wood et al. 2019, Genome Biol 20:257).
+Default parameters: `--confidence 0.1 --minimum-hit-groups 2`, configurable via
+`host_removal.kraken2_confidence` / `kraken2_min_hit_groups` (Wood et al. 2019, Genome
+Biol 20:257). Confidence trades host depletion against phage retention: a very strict
+value such as 0.5 spares divergent viral reads but, on RefSeq-poor communities (e.g.
+soil), classifies almost nothing and so removes almost no host; 0.1 is the usual
+host-depletion setting. Raise it to protect phage reads at the cost of leaving host in;
+lower to 0.0 for aggressive depletion. Pairs are classified and retained/removed together
+(`--paired`), so output R1/R2 stay mate-synchronised.
 
 #### Level A contamination check
 

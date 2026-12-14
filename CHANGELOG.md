@@ -5,6 +5,23 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **Kraken2 host-removal confidence lowered 0.5 → 0.1 (now configurable).** The
+  Kraken2 host-removal pass (used when no host reference is given) was
+  hard-coded to `--confidence 0.5 --minimum-hit-groups 3`. That is so strict
+  that even a bacteria-rich soil metagenome classified only ~0.01% of reads, so
+  host removal removed essentially nothing. A confidence sweep on that sample
+  showed 26.3% classified at 0.0, 4.3% at 0.1, 0.06% at 0.3 and 0.00% at 0.5 —
+  i.e. 0.5 suppressed classification by three orders of magnitude. The default
+  is now `--confidence 0.1 --minimum-hit-groups 2` (the usual host-depletion
+  setting: removes real host while sparing divergent phage reads with only
+  incidental k-mer matches), and both are exposed as
+  `host_removal.kraken2_confidence` / `kraken2_min_hit_groups`. Raise toward 0.5
+  to protect phage reads at the cost of leaving host in; lower to 0.0 for
+  aggressive depletion. geNomad/CheckV still filter viral contigs downstream, so
+  this does not change which phages are called — only how much host is removed
+  before assembly. Added tests.
+
 ### Added
 - **Per-candidate relative abundance (RPKM/TPM-style) in the manifest.** The
   run-level `candidates_manifest.tsv` now carries `mean_depth`,
