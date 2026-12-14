@@ -31,6 +31,7 @@ _HEADERS = [
     "provisional_name", "display_name", "name_source", "name_changed",
     "species_cluster", "is_representative", "n_redundant_with",
     "length_bp", "completeness_pct", "topology", "checkv_quality", "tier",
+    "mean_depth", "rel_abundance_pct", "rel_abundance_tpm",
     "genomad_family",
     "taxmyphage_family", "taxmyphage_genus", "taxmyphage_species", "taxonomy_status",
     "lifestyle", "genome_class",
@@ -53,6 +54,14 @@ def build(cfg: Config, sample_id: str, candidates: list[Path]) -> Path | None:
     rescue_cal = _read_rescue_calibrated(
         cfg.results(_RESCUE) / sample_id / f"{sample_id}_rescue_scored.tsv")
     manifest_path = cfg.reports_dir / MANIFEST_NAME
+
+    # Relative abundance across THIS sample's candidates, from the mean read
+    # depth already computed by Module 04/06 (no re-mapping). mean_depth is
+    # proportional to reads-per-base (depth = reads × read_len / length), so a
+    # depth-normalised share is a length-corrected relative abundance: TPM_i =
+    # depth_i / Σ depth × 1e6 (read length is uniform within a sample and
+    # cancels). Candidates with no coverage data are left blank.
+    rel_pct, rel_tpm = _relative_abundance(candidates, rename)
 
     for genome in candidates:
         candidate_id = Path(genome).stem
@@ -96,6 +105,9 @@ def build(cfg: Config, sample_id: str, candidates: list[Path]) -> Path | None:
             "topology":           (meta.get("topology") or "").strip(),
             "checkv_quality":     (meta.get("checkv_quality") or "").strip(),
             "tier":               (meta.get("tier") or "").strip(),
+            "mean_depth":         (meta.get("mean_depth") or "").strip(),
+            "rel_abundance_pct":  rel_pct.get(candidate_id, ""),
+            "rel_abundance_tpm":  rel_tpm.get(candidate_id, ""),
             "genomad_family":     genomad_family or "Unknown",
             "taxmyphage_family":  tax_family,
             "taxmyphage_genus":   tax_genus,
@@ -252,6 +264,38 @@ def _first_row(path: Path) -> dict:
     except Exception:
         return {}
     return {}
+
+
+def _relative_abundance(candidates: list, rename: dict[str, dict]
+                        ) -> tuple[dict[str, str], dict[str, str]]:
+    """Per-candidate relative abundance from mean read depth.
+
+    ``mean_depth`` (Module 04/06, already in ``rename_map``) is proportional to
+    reads-per-base, so it is a length-corrected abundance signal. Normalising it
+    across the sample's candidates gives:
+
+      * ``rel_abundance_pct`` : share of summed depth (``depth_i / Σ depth × 100``)
+      * ``rel_abundance_tpm`` : the same on the TPM scale (``× 1e6``), the
+        standard transcripts/fragments-per-million style metric.
+
+    Returns ``(pct, tpm)`` dicts keyed by candidate_id, holding formatted
+    strings only for candidates with positive depth. When no candidate has
+    coverage data both dicts are empty, so the manifest columns stay blank.
+    """
+    depth: dict[str, float] = {}
+    for genome in candidates:
+        cid = Path(genome).stem
+        d = _float_or_none((rename.get(cid, {}) or {}).get("mean_depth"))
+        if d and d > 0:
+            depth[cid] = d
+
+    total = sum(depth.values())
+    if total <= 0:
+        return {}, {}
+
+    pct = {cid: f"{d / total * 100.0:.2f}" for cid, d in depth.items()}
+    tpm = {cid: f"{d / total * 1_000_000.0:.1f}" for cid, d in depth.items()}
+    return pct, tpm
 
 
 def _read_rename_map(path: Path) -> dict[str, dict]:

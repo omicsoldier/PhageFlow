@@ -219,3 +219,77 @@ def test_manifest_build_no_candidates_returns_none(tmp_path: Path):
     cfg.workdir = tmp_path
     cfg._reports_dir = tmp_path / "reports"
     assert manifest.build(cfg, sample_id="S1", candidates=[]) is None
+
+
+# ── Relative abundance (RPKM/TPM-style from mean depth) ──────────────────────────
+
+def test_relative_abundance_normalises_depth(tmp_path: Path):
+    cands = [tmp_path / "S1_candidate_001.fasta",
+             tmp_path / "S1_candidate_002.fasta",
+             tmp_path / "S1_candidate_003.fasta"]
+    for c in cands:
+        c.write_text(">x\nACGT\n")
+    rename = {
+        "S1_candidate_001": {"mean_depth": "300.0"},
+        "S1_candidate_002": {"mean_depth": "100.0"},
+        "S1_candidate_003": {"mean_depth": "100.0"},
+    }
+    pct, tpm = manifest._relative_abundance(cands, rename)
+    assert pct["S1_candidate_001"] == "60.00"
+    assert pct["S1_candidate_002"] == "20.00"
+    # TPM sums to 1e6 across candidates with coverage
+    assert abs(sum(float(v) for v in tpm.values()) - 1_000_000.0) < 1.0
+    assert tpm["S1_candidate_001"] == "600000.0"
+
+
+def test_relative_abundance_blank_without_depth(tmp_path: Path):
+    cands = [tmp_path / "S1_candidate_001.fasta"]
+    cands[0].write_text(">x\nACGT\n")
+    # No mean_depth column at all → no coverage data → blank
+    pct, tpm = manifest._relative_abundance(cands, {"S1_candidate_001": {}})
+    assert pct == {} and tpm == {}
+
+
+def test_relative_abundance_skips_zero_depth(tmp_path: Path):
+    cands = [tmp_path / "S1_candidate_001.fasta",
+             tmp_path / "S1_candidate_002.fasta"]
+    for c in cands:
+        c.write_text(">x\nACGT\n")
+    rename = {
+        "S1_candidate_001": {"mean_depth": "0.0"},
+        "S1_candidate_002": {"mean_depth": "50.0"},
+    }
+    pct, tpm = manifest._relative_abundance(cands, rename)
+    # candidate with zero depth is excluded; the covered one is 100%
+    assert "S1_candidate_001" not in pct
+    assert pct["S1_candidate_002"] == "100.00"
+
+
+def test_manifest_build_writes_relative_abundance(tmp_path: Path):
+    cfg = Config()
+    cfg.workdir = tmp_path
+    cfg._output_dir  = tmp_path / "results"
+    cfg._reports_dir = tmp_path / "reports"
+    sid = "S1"
+    genomes = []
+    rows_rm = [["seq_name", "candidate_id", "tier", "completeness",
+                "contig_length", "mean_depth"]]
+    for i, depth in enumerate((750.0, 250.0), start=1):
+        cid = f"S1_candidate_{i:03d}"
+        g = tmp_path / f"{cid}.fasta"
+        g.write_text(">x\nACGT\n")
+        genomes.append(g)
+        rows_rm.append([f"ctg{i}", cid, "medium-quality", "60.0", "40000", str(depth)])
+
+    rm_path = cfg.reports("06_quality") / sid / "rename_map.tsv"
+    rm_path.parent.mkdir(parents=True, exist_ok=True)
+    rm_path.write_text("\n".join("\t".join(r) for r in rows_rm) + "\n")
+
+    path = manifest.build(cfg, sample_id=sid, candidates=genomes)
+    import csv
+    with open(path, newline="") as f:
+        rows = {r["candidate_id"]: r for r in csv.DictReader(f, delimiter="\t")}
+    assert rows["S1_candidate_001"]["rel_abundance_pct"] == "75.00"
+    assert rows["S1_candidate_002"]["rel_abundance_pct"] == "25.00"
+    assert rows["S1_candidate_001"]["mean_depth"] == "750.0"
+    assert rows["S1_candidate_001"]["rel_abundance_tpm"] == "750000.0"
