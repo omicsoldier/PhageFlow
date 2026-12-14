@@ -217,7 +217,7 @@ def run(
             if cfg.host_removal.kraken2_postfilter:
                 r1_k2 = tmp_dir / f"{sample_id}_k2_R1.fastq.gz"
                 r2_k2 = tmp_dir / f"{sample_id}_k2_R2.fastq.gz"
-                progress.update(task, description="[2/3] seqtk    — extracting Kraken2 phage reads")
+                progress.update(task, description="[2/3] seqtk    — extracting Kraken2 non-host reads")
                 stats_k2 = _extract_phage_kraken2(
                     sample_id, r1, r2, r1_k2, r2_k2, report, k2_out, tmp_dir, log_f,
                 )
@@ -229,13 +229,13 @@ def run(
                 )
                 progress.advance(task)
                 stats = {**stats_k2,
-                         "reads_phage":     stats_bwa["reads_phage"],
+                         "reads_nonhost":     stats_bwa["reads_nonhost"],
                          "reads_singleton": stats_bwa["reads_singleton"],
-                         "pct_phage":       stats_bwa["pct_phage"],
+                         "pct_nonhost":       stats_bwa["pct_nonhost"],
                          "pct_host":        stats_bwa["pct_host"],
                          "pct_singleton":   stats_bwa["pct_singleton"]}
             else:
-                progress.update(task, description="[2/2] seqtk    — extracting phage reads")
+                progress.update(task, description="[2/2] seqtk    — extracting non-host reads")
                 stats = _extract_phage_kraken2(
                     sample_id, r1, r2, r1_out, r2_out, report, k2_out, tmp_dir, log_f,
                 )
@@ -436,8 +436,8 @@ def _run_bwa_pipeline(
         log_ok(f"  [singletons] {n_sin:,} retained ({pct_s}) — pass to assembly --s1")
 
     return {
-        "reads_in": str(total), "reads_phage": str(phage), "reads_singleton": str(n_sin),
-        "pct_host": pct_h, "pct_phage": pct_p, "pct_singleton": pct_s,
+        "reads_in": str(total), "reads_nonhost": str(phage), "reads_singleton": str(n_sin),
+        "pct_host": pct_h, "pct_nonhost": pct_p, "pct_singleton": pct_s,
     }
 
 def _count_reads_fastq(path: Path, threads: int = 4) -> int:
@@ -456,7 +456,7 @@ def _count_reads_fastq(path: Path, threads: int = 4) -> int:
 def _level_a_check(
     r1_phage, r2_phage, rpt_dir, sample_id, cfg, active_warnings,
 ) -> None:
-    """Kraken2 contamination screen on a subsample of extracted phage reads.
+    """Kraken2 contamination screen on a subsample of extracted non-host reads.
 
     Diagnostic only — no reads removed.
     Only runs when databases.kraken2 is configured.
@@ -535,7 +535,7 @@ def _level_a_check(
                    sorted(top_contaminants, key=lambda x: -x[1])[:3])
                    or "none at genus level")
         msg = (
-            f"Level A: {bacteria_pct:.1f}% bacterial in phage reads "
+            f"Level A: {bacteria_pct:.1f}% bacterial in non-host reads "
             f"(threshold {warn_pct}%). Top: {top_str}. "
             "Consider re-running with --accessions including the contaminant."
         )
@@ -560,8 +560,8 @@ def _level_b_postfilter(
             if src.exists(): src.rename(dst)
         singleton_out.write_bytes(b"")
         n = _count_reads_fastq(r1_out, cfg.threads)
-        return {"reads_phage": str(n * 2), "reads_singleton": "0",
-                "pct_phage": "N/A", "pct_host": "0.00%", "pct_singleton": "0.00%"}
+        return {"reads_nonhost": str(n * 2), "reads_singleton": "0",
+                "pct_nonhost": "N/A", "pct_host": "0.00%", "pct_singleton": "0.00%"}
 
     pf_dir = host_dir / "postfilter"
     mkdirs(pf_dir)
@@ -570,8 +570,8 @@ def _level_b_postfilter(
         log_warn("  [Level B] No genomes downloaded — skipping bwa-mem2 post-filter")
         for src, dst in [(r1_k2, r1_out), (r2_k2, r2_out)]:
             if src.exists(): src.rename(dst)
-        return {"reads_phage": str(_count_reads_fastq(r1_out, cfg.threads) * 2),
-                "reads_singleton": "0", "pct_phage": "N/A",
+        return {"reads_nonhost": str(_count_reads_fastq(r1_out, cfg.threads) * 2),
+                "reads_singleton": "0", "pct_nonhost": "N/A",
                 "pct_host": "N/A", "pct_singleton": "N/A"}
 
     combined_pf = pf_dir / "combined_postfilter.fasta"
@@ -663,8 +663,8 @@ def _count_kraken2_reads(report: Path) -> tuple[int, int, int]:
     (rather than only from the ``root`` row) keeps it correct when nothing is
     classified: a 100 %-unclassified sample has no ``root`` row, so the old
     ``root``-only logic left ``n_total = 0`` and the completion panel showed a
-    misleading ``0 → N  phage=N/A host=N/A``. With this, that sample reports
-    ``N → N  phage=100% host=0%`` — all read pairs retained as non-host, which
+    misleading ``0 → N  non-host=N/A host=N/A``. With this, that sample reports
+    ``N → N  non-host=100% host=0%`` — all read pairs retained as non-host, which
     the existing unclassified-fraction warning explains.
     """
     n_unclass = n_root = n_viral = 0
@@ -706,9 +706,9 @@ def _extract_phage_kraken2(sample_id, r1, r2, r1_out, r2_out,
 
     n_kept = n_unclass + n_viral
     return {
-        "reads_in": str(n_total), "reads_phage": str(n_kept), "reads_singleton": "0",
+        "reads_in": str(n_total), "reads_nonhost": str(n_kept), "reads_singleton": "0",
         "pct_host":  f"{(n_total - n_kept) / n_total * 100:.2f}%" if n_total else "N/A",
-        "pct_phage": f"{n_kept / n_total * 100:.2f}%" if n_total else "N/A",
+        "pct_nonhost": f"{n_kept / n_total * 100:.2f}%" if n_total else "N/A",
         "pct_singleton": "N/A", "k2_unclass": str(n_unclass), "k2_viral": str(n_viral),
     }
 
@@ -911,28 +911,28 @@ def _validate_output(r1_out, r2_out, singleton_out, stats, active_warnings) -> N
             msg = f"{label} output missing or empty: {path}"
             log_warn(f"  [validate] {msg}"); active_warnings.append(msg)
     try:
-        n = int(stats.get("reads_phage", 0))
+        n = int(stats.get("reads_nonhost", 0))
         if n < _MIN_READS:
-            msg = (f"Only {n:,} phage reads retained — < {_MIN_READS:,} "
+            msg = (f"Only {n:,} non-host reads retained — < {_MIN_READS:,} "
                    "may be insufficient for assembly of large viral genomes (>100 kb at 50×).")
             log_warn(f"  [validate] {msg}"); active_warnings.append(msg)
         else:
-            log_ok(f"  [validate] {n:,} phage reads retained — OK")
+            log_ok(f"  [validate] {n:,} non-host reads retained — OK")
     except (ValueError, TypeError): pass
 
 def _check_warnings(stats, mode, active_warnings) -> None:
     try:
-        ph = float(stats.get("pct_phage", "0").rstrip("%"))
+        ph = float(stats.get("pct_nonhost", "0").rstrip("%"))
         if ph < _NONHOST_CRITICAL:
             msg = (
-                f"CRITICAL: only {stats.get('pct_phage')} of reads passed host removal "
+                f"CRITICAL: only {stats.get('pct_nonhost')} of reads passed host removal "
                 f"(threshold {_NONHOST_CRITICAL}%). Possible reference genome mismatch "
                 "or near-complete host contamination. Verify --accessions or --host-file."
             )
             log_warn(f"  {msg}"); active_warnings.append(msg)
         elif ph < _NONHOST_WARN:
             msg = (
-                f"Low non-host fraction: {stats.get('pct_phage')} "
+                f"Low non-host fraction: {stats.get('pct_nonhost')} "
                 f"(threshold {_NONHOST_WARN}%). "
                 "Check that the host reference matches the propagation strain."
             )
@@ -973,16 +973,16 @@ def _print_completion_panel(
             return s
 
     n_in  = _f(stats.get("reads_in",        "N/A"))
-    n_out = _f(stats.get("reads_phage",      "N/A"))
+    n_out = _f(stats.get("reads_nonhost",      "N/A"))
     n_sin = _f(stats.get("reads_singleton",  "0"))
-    ph    = stats.get("pct_phage", "N/A")
+    ph    = stats.get("pct_nonhost", "N/A")
     ho    = stats.get("pct_host",  "N/A")
     unit  = "read pairs" if mode == "kraken2" else "reads"
 
     lines = [
         "[bold]Key metrics[/bold]",
         f"  [cyan]{unit.capitalize():12s}:[/cyan] {n_in} → {n_out}"
-        f"  phage={_c(ph, _NONHOST_GOOD, _NONHOST_WARN)}  host={_f(ho)}",
+        f"  non-host={_c(ph, _NONHOST_GOOD, _NONHOST_WARN)}  host={_f(ho)}",
         f"  [cyan]Singletons  :[/cyan] {n_sin} retained  [dim](pass to assembly --s1)[/dim]",
         f"  [cyan]Mode        :[/cyan] {mode}",
     ]
@@ -991,8 +991,8 @@ def _print_completion_panel(
                      f"  viral={_f(stats.get('k2_viral','N/A'))}[/dim]")
     lines += [
         "", "[bold]Output files[/bold]",
-        f"  Phage R1   : {r1_out}",
-        f"  Phage R2   : {r2_out}",
+        f"  Non-host R1 : {r1_out}",
+        f"  Non-host R2 : {r2_out}",
         f"  Singletons : {singleton_out}",
         f"  Summary    : {rpt_dir / 'host_removal_summary.tsv'}",
     ]
@@ -1007,8 +1007,8 @@ def _print_completion_panel(
 # ── TSV summary ───────────────────────────────────────────────────────────────
 
 _TSV_HEADERS = [
-    "sample", "mode", "sample_mode", "reads_in", "reads_phage", "reads_singleton",
-    "pct_host", "pct_phage", "pct_singleton", "k2_unclass", "k2_viral",
+    "sample", "mode", "sample_mode", "reads_in", "reads_nonhost", "reads_singleton",
+    "pct_host", "pct_nonhost", "pct_singleton", "k2_unclass", "k2_viral",
     "viral_survey_total", "viral_survey_known", "viral_survey_known_pct",
 ]
 

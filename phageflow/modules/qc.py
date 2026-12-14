@@ -443,9 +443,10 @@ def _print_completion_panel(
         f"  Q30={_c(m.get('q30_pct','0%'), _Q30_GOOD, _Q30_WARN)}"
         f"  GC={m.get('gc_pct','N/A')}  dup={m.get('dup_pct','N/A')}",
         f"  [cyan]Yield   :[/cyan] {m.get('bp_out','?')} bp",
-        f"  [cyan]Coverage:[/cyan] [dim]~5 kb:[/dim] {m.get('est_coverage_small','?')}"
-        f"  [dim]~50 kb:[/dim] {m.get('est_coverage_typical','?')}"
-        f"  [dim]~200 kb:[/dim] {m.get('est_coverage_large','?')}",
+        f"  [cyan]Depth if one genome:[/cyan] [dim]5 kb:[/dim] {m.get('est_coverage_small','?')}"
+        f"  [dim]50 kb:[/dim] {m.get('est_coverage_typical','?')}"
+        f"  [dim]200 kb:[/dim] {m.get('est_coverage_large','?')}"
+        f"  [dim](whole yield vs one genome — per-genome depth in a mix is far lower)[/dim]",
         "",
         "[bold]Output[/bold]",
         f"  R1      : {r1_out}",
