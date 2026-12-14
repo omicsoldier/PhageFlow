@@ -683,7 +683,8 @@ def test_counterdefense_skips_without_tool(tmp_path: Path, monkeypatch):
     g.write_text(">cand\nACGT\n")
     out = counterdefense.run(cfg, sample_id="S1", genome=g, force=True)
     import csv as _csv
-    r = list(_csv.DictReader(open(out), delimiter="\t"))[0]
+    with open(out) as _fh:
+        r = list(_csv.DictReader(_fh, delimiter="\t"))[0]
     assert r["status"] == "no_hmmsearch" and r["n_anti_defense"] == "0"
 
 
@@ -745,7 +746,8 @@ def test_rbp_skips_without_annotation(tmp_path: Path):
     g.write_text(">cand\nACGT\n")
     out = rbp.run(cfg, sample_id="S1", genome=g, force=True)
     import csv as _csv
-    r = list(_csv.DictReader(open(out), delimiter="\t"))[0]
+    with open(out) as _fh:
+        r = list(_csv.DictReader(_fh, delimiter="\t"))[0]
     assert r["status"] == "no_annotation" and r["n_rbp"] == "0"
 
 
@@ -839,7 +841,8 @@ def test_compare_skips_with_one_candidate(tmp_path: Path):
     g.write_text(">only\nACGT\n")
     out = compare.run(cfg, sample_id="S1", genomes=[g], force=True)
     import csv as _csv
-    rows = list(_csv.DictReader(open(out), delimiter="\t"))
+    with open(out) as _fh:
+        rows = list(_csv.DictReader(_fh, delimiter="\t"))
     assert len(rows) == 1 and rows[0]["representative"] == "YES"
 
 
