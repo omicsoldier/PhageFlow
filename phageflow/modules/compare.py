@@ -61,6 +61,16 @@ _FRAG_LEN_TOL      = 0.15   # CheckV expected genome lengths within ±15% → sa
 _FRAG_COV_RATIO    = 4.0    # mean depths within ≤4× → same population (vs co-infection)
 _FRAG_COMPLETE_MAX = 90.0   # only sub-complete candidates are treated as fragments
 
+# A group of truly co-linear (non-overlapping) fragments sums to ≈100%
+# completeness. CheckV's AAI completeness over-estimates, so we tolerate some
+# excess; well beyond that the members over-cover the reference, i.e. they
+# OVERLAP in genome space (redundant copies) or come from DISTINCT strains — not
+# one fragmented genome. The optional ANI matrix then separates the two cases:
+# near-identical members (ANI ≥ 95%) are redundant copies of one strain, lower
+# ANI indicates a mix of sub-populations.
+_FRAG_OVERCOMPLETE_TOL = 25.0   # combined completeness > 100 + tol (>125%) ⇒ over-complete
+_ANI_SAME_STRAIN       = 95.0   # median member ANI ≥ 95% ⇒ same strain (ICTV species cutoff)
+
 # Cap enumerated multi-candidate groups in the console panel; the rest are
 # summarised as a count (the full assignment is always in compare_clusters.tsv).
 _GROUP_LIST_CAP = 10
@@ -141,7 +151,7 @@ def run(
     # ── Optional orthogonal ANI matrix (skani via Pyskani) ───────────────────
     # Alignment-free ANI alongside the blastn VIRIDIC-style similarity; skipped
     # silently when the optional Pyskani binding is absent. Never fatal.
-    _write_ani_matrix(rpt_dir, genomes, cand_ids)
+    ani = _write_ani_matrix(rpt_dir, genomes, cand_ids)
 
     sp_clusters = _single_linkage(cand_ids, sim, species_t)
     gn_clusters = _single_linkage(cand_ids, sim, genus_t)
@@ -154,7 +164,7 @@ def run(
     # ── Fragment reconciliation (CheckV shared-reference + coverage) ──────────
     frag_tsv = rpt_dir / "compare_fragments.tsv"
     recs, frag_groups = _reconcile_fragments(cfg, sample_id, cand_ids, sim,
-                                             species_t, genomes)
+                                             species_t, genomes, ani=ani)
     if recs:
         _write_fragments(frag_tsv, sample_id, cand_ids, recs, frag_groups)
         if frag_groups:
@@ -399,7 +409,8 @@ def _num(v) -> float:
         return 0.0
 
 
-def _reconcile_fragments(cfg, sample_id, cand_ids, sim, species_t, genomes=None):
+def _reconcile_fragments(cfg, sample_id, cand_ids, sim, species_t,
+                         genomes=None, ani=None):
     """Identify candidates that are co-linear fragments of a single genome.
 
     Short reads cannot assemble across repeats longer than the insert size, so
@@ -432,7 +443,10 @@ def _reconcile_fragments(cfg, sample_id, cand_ids, sim, species_t, genomes=None)
     frags = {c: r for c, r in recs.items()
              if r["expected_len"] > 0 and r["completeness"] < comp_max}
     groups = _group_fragments(frags, sim or {}, species_t, rel_tol, cov_ratio)
-    return recs, [g for g in groups if len(g["members"]) >= 2]
+    multi = [g for g in groups if len(g["members"]) >= 2]
+    for g in multi:
+        _classify_group(g, ani)
+    return recs, multi
 
 
 def _quality_sample_dir(genomes) -> Path | None:
@@ -574,6 +588,65 @@ def _group_fragments(frags: dict, sim: dict, species_t: float,
     return groups
 
 
+def _median_member_ani(members: list[str], ani: dict | None) -> float:
+    """Median pairwise ANI (%) among group members, or 0.0 when unavailable.
+
+    Only pairs skani actually reported a hit for are counted — unrelated members
+    have no ANI entry, so a missing pair is skipped rather than scored 0.
+    """
+    if not ani:
+        return 0.0
+    vals = []
+    for i in range(len(members)):
+        for j in range(i + 1, len(members)):
+            v = ani.get(frozenset({members[i], members[j]}))
+            if v is not None:
+                vals.append(float(v))
+    if not vals:
+        return 0.0
+    vals.sort()
+    n = len(vals)
+    return vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2.0
+
+
+def _classify_group(g: dict, ani: dict | None) -> None:
+    """Annotate a fragment group with a redundancy factor and interpretation.
+
+    A set of genuinely co-linear (non-overlapping) fragments of ONE genome sums
+    to ≈100% CheckV completeness. A combined completeness well above that means
+    the members over-cover the reference — they overlap in genome space. The
+    redundancy factor (combined completeness / 100) estimates how many
+    genome-equivalents the fragments represent; the optional ANI matrix then
+    tells redundant copies of one strain (ANI ≥ 95%) from a mix of strains.
+
+    Sets ``redundancy``, ``median_ani``, ``over_complete`` and
+    ``interpretation`` on ``g`` in place.
+    """
+    comp = g["combined_completeness"]
+    r = round(comp / 100.0, 2)
+    median_ani = _median_member_ani(g["members"], ani)
+    over = comp > 100.0 + _FRAG_OVERCOMPLETE_TOL
+
+    g["redundancy"] = r
+    g["median_ani"] = round(median_ani, 2)
+    g["over_complete"] = over
+
+    if not over:
+        g["interpretation"] = "co-linear fragments of one genome (long reads would close it)"
+    elif median_ani >= _ANI_SAME_STRAIN:
+        g["interpretation"] = (
+            f"overlapping near-identical fragments — redundant copies of one "
+            f"genome (×{r:.1f}, ANI {median_ani:.0f}%)")
+    elif median_ani > 0.0:
+        g["interpretation"] = (
+            f"mixed strains / sub-populations over one reference "
+            f"(×{r:.1f}, ANI {median_ani:.0f}%) — not a single genome")
+    else:
+        g["interpretation"] = (
+            f"over-complete (×{r:.1f}): overlapping fragments or mixed strains — "
+            f"not a single genome; install Pyskani to distinguish")
+
+
 # ── Output ─────────────────────────────────────────────────────────────────────
 
 _CLUSTER_HEADERS = ["sample_id", "candidate_id", "species_cluster",
@@ -592,31 +665,38 @@ def _write_matrix(path: Path, cands: list[str], sim: dict) -> None:
             w.writerow(row)
 
 
-def _write_ani_matrix(rpt_dir: Path, genomes: list[Path], cand_ids: list[str]) -> None:
+def _write_ani_matrix(rpt_dir: Path, genomes: list[Path],
+                      cand_ids: list[str]) -> dict | None:
     """Write the optional skani/Pyskani ANI matrix; never fatal.
 
     Skipped (with a one-line note) when Pyskani is not installed, so the blastn
     VIRIDIC-style matrix remains the pipeline's required similarity output.
+
+    Returns the ``{frozenset({A, B}): ani%}`` dict (reused by fragment
+    reconciliation to tell redundant copies from mixed strains), or ``None``
+    when the ANI channel is unavailable.
     """
     if not pyskani_available():
         log_info("  ANI channel: Pyskani not installed (optional) — "
                  "pip install pyskani to add skani ANI alongside the blastn matrix")
-        return
+        return None
     try:
         ani = compute_ani(genomes)
     except Exception as e:  # defensive: never break comparative genomics
         log_warn(f"  ANI channel (Pyskani) failed: {e} — using blastn matrix only")
-        return
+        return None
     if not ani:
-        return
+        return None
     out = write_ani_matrix(ani, cand_ids, rpt_dir / "compare_ani_matrix.tsv")
     log_ok(f"  ANI matrix (skani/Pyskani) → {out.name}")
+    return ani
 
 
 _FRAGMENT_HEADERS = [
     "sample_id", "candidate_id", "fragment_group", "expected_genome_len",
     "completeness", "contig_length", "mean_depth",
     "group_size", "group_combined_completeness",
+    "group_redundancy", "group_median_ani", "group_interpretation",
 ]
 
 
@@ -646,6 +726,9 @@ def _write_fragments(path: Path, sample_id: str, cand_ids: list[str],
                 "group_combined_completeness":
                     f'{g["combined_completeness"]:.2f}' if g
                     else f'{r.get("completeness", 0.0):.2f}',
+                "group_redundancy":     f'{g["redundancy"]:.2f}' if g else "1.00",
+                "group_median_ani":     f'{g["median_ani"]:.2f}' if g else "",
+                "group_interpretation": g["interpretation"] if g else "singleton",
             })
 
 
@@ -660,12 +743,13 @@ def _print_fragments_panel(sample_id: str, frag_tsv: Path, groups: list[dict]) -
         kb      = g["expected_len"] / 1000.0
         depth   = g["mean_depth"]
         depth_s = f"~{depth:.0f}×" if depth > 0 else "coverage n/a"
-        over    = ("  [yellow](>100% → overlap or mixed strains)[/yellow]"
-                   if g["combined_completeness"] > 110 else "")
+        interp  = g.get("interpretation", "")
+        colour  = "yellow" if g.get("over_complete") else "green"
         lines.append(
-            f"  [bold]G{gi}[/bold]: {len(g['members'])} fragments of one "
-            f"~{kb:.0f} kb genome → combined completeness "
-            f"[bold]{g['combined_completeness']:.1f}%[/bold] · {depth_s}{over}")
+            f"  [bold]G{gi}[/bold]: {len(g['members'])} candidates over one "
+            f"~{kb:.0f} kb reference → combined completeness "
+            f"[bold]{g['combined_completeness']:.1f}%[/bold] · {depth_s}")
+        lines.append(f"       [{colour}]→ {interp}[/{colour}]")
         lines.append(f"       {', '.join(g['members'])}")
     lines += [
         "",

@@ -53,6 +53,7 @@ def _render(sample_id, rows, recon, host_label, n_candidates):
     table.add_column("candidate", overflow="fold", ratio=3)
     table.add_column("length", justify="right", no_wrap=True)
     table.add_column("compl%", justify="right", no_wrap=True)
+    table.add_column("abund%", justify="right", no_wrap=True)
     table.add_column("topology", no_wrap=True)
     table.add_column("tier", no_wrap=True)
     table.add_column("taxonomy", overflow="fold", ratio=3)
@@ -63,6 +64,7 @@ def _render(sample_id, rows, recon, host_label, n_candidates):
             r.get("display_name") or r.get("candidate_id") or "—",
             _kb(r.get("length_bp")),
             _pct(r.get("completeness_pct")),
+            _pct(r.get("rel_abundance_pct")),
             r.get("topology") or "—",
             r.get("tier") or r.get("checkv_quality") or "—",
             _taxon(r),

@@ -555,6 +555,16 @@ Singletons passed via `--s1` (DTR/ITR boundary recovery).
 `--min-count 2` filters sequencing errors. `--no-mercy` is NOT used — mercy k-mers
 retain divergent viral sequences at low coverage (Li et al. 2015).
 
+#### metaviralSPAdes (optional third assembler)
+
+Off by default. Enable with `phageflow run --metaviral` or `assembly.metaviral: true`.
+`spades.py --metaviral` (Antipov et al. 2020) is specialised for recovering
+full-length viral genomes from metagenomes, so its contigs complement the
+general SPAdes + MEGAHIT pool on fragmented viromes. It reuses the **same SPAdes
+binary — no extra dependency**. Its contigs are added to the pool before the
+cd-hit-est NR step; a run that finds no viral component is logged and skipped
+(never fatal).
+
 #### k-mer range auto-selection
 
 | Read length | SPAdes k-max | MEGAHIT k-max |
@@ -927,6 +937,20 @@ al. 2023, *Microb Genom* 9:001065 (HYPPA — DTRs/structure lost in short-read &
 naive hybrid assemblies); Adler et al. 2022, *Environ Microbiol* 24:2136
 (microdiversity fragments assemblies).
 
+**Over-completeness diagnostic.** Truly co-linear (non-overlapping) fragments of
+one genome sum to ≈100% completeness. When a group's **combined completeness far
+exceeds 100%** (e.g. 16 fragments summing to ~1078% on the ds6 virome) the
+members *over-cover* the reference — they overlap in genome space rather than
+tiling it. Each group is classified by a **redundancy factor** (combined
+completeness ÷ 100 ≈ genome-equivalents) and, when the optional skani/Pyskani ANI
+matrix is present, by the **median pairwise ANI** among members: ANI ≥ 95% ⇒
+*redundant copies of one strain* (should collapse), lower ANI ⇒ *a mix of
+strains / sub-populations* — distinct from a single genome merely broken at
+repeats. The verdict is written to `compare_fragments.tsv`
+(`group_redundancy`, `group_median_ani`, `group_interpretation`) and shown in
+the console panel. Pure computation over data already produced — no new
+dependency; the ANI refinement is skipped silently when Pyskani is absent.
+
 > Scope: compares candidates **to each other** for redundancy/cocktail design
 > and reconciles assembly fragments of one genome. For publication-grade ICTV
 > placement against reference phages, use Module 10 (taxmyPHAGE).
@@ -994,6 +1018,7 @@ criteria.
 |-----------|---------|-------------|
 | `kmers` | `"21,33,55,77,99,127"` | Base k-mer list (SPAdes max=127; MEGAHIT extended automatically) |
 | `min_length` | 200 | Minimum contig length (bp) for NR pool |
+| `metaviral` | `false` | Add metaviralSPAdes as a 3rd assembler (also `run --metaviral`); same SPAdes binary, no new dependency |
 
 ### Viral Identification (`genomad:`)
 
@@ -1148,7 +1173,8 @@ is accepted and normalised to the parent — the tree is never double-nested.
 │   │                                         geNomad family + taxmyPHAGE genus/species
 │   │                                         + lifestyle + genome-recovery class +
 │   │                                         species_cluster/representative + display_name
-│   │                                         (tracked provisional→final name)
+│   │                                         (tracked provisional→final name) +
+│   │                                         mean_depth + rel_abundance_pct/_tpm
 │   ├── logs/{sample}/                      ← all pipeline logs, consolidated here
 │   │   ├── qc.log · host_removal.log · assembly.log · coverage.log
 │   │   ├── viral_id.log · quality.log

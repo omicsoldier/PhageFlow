@@ -183,6 +183,93 @@ def test_write_fragments_tsv(tmp_path):
         assert body.count(cid) == 1
 
 
+def test_median_member_ani():
+    members = ["a", "b", "c"]
+    ani = {
+        frozenset({"a", "b"}): 98.0,
+        frozenset({"a", "c"}): 96.0,
+        frozenset({"b", "c"}): 80.0,
+    }
+    # median of [80, 96, 98] = 96
+    assert compare._median_member_ani(members, ani) == 96.0
+    # no ANI dict → 0.0
+    assert compare._median_member_ani(members, None) == 0.0
+    # members with no reported pair → 0.0 (skipped, not scored)
+    assert compare._median_member_ani(["x", "y"], ani) == 0.0
+
+
+def test_classify_colinear_fragments_not_over_complete():
+    """Combined completeness ≈100% → one fragmented genome, needs long reads."""
+    g = {"members": ["uce04_001", "uce04_002", "uce04_003"],
+         "combined_completeness": 95.8}
+    compare._classify_group(g, None)
+    assert g["over_complete"] is False
+    assert g["redundancy"] == 0.96
+    assert "co-linear" in g["interpretation"]
+
+
+def test_classify_over_complete_no_ani():
+    """Huge combined completeness with no ANI → over-complete, cannot sub-type."""
+    g = {"members": [f"ds6_{i:03d}" for i in range(16)],
+         "combined_completeness": 1078.0}
+    compare._classify_group(g, None)
+    assert g["over_complete"] is True
+    assert g["redundancy"] == 10.78
+    assert g["median_ani"] == 0.0
+    assert "over-complete" in g["interpretation"]
+    assert "Pyskani" in g["interpretation"]
+
+
+def test_classify_over_complete_high_ani_is_redundant():
+    """Over-complete + near-identical members → redundant copies of one strain."""
+    members = ["a", "b", "c"]
+    ani = {frozenset({"a", "b"}): 99.0,
+           frozenset({"a", "c"}): 97.0,
+           frozenset({"b", "c"}): 98.0}
+    g = {"members": members, "combined_completeness": 280.0}
+    compare._classify_group(g, ani)
+    assert g["over_complete"] is True
+    assert g["median_ani"] == 98.0
+    assert "redundant copies" in g["interpretation"]
+
+
+def test_classify_over_complete_mid_ani_is_mixed_strains():
+    """Over-complete + moderate ANI → distinct strains over one reference."""
+    members = ["a", "b"]
+    ani = {frozenset({"a", "b"}): 86.0}
+    g = {"members": members, "combined_completeness": 190.0}
+    compare._classify_group(g, ani)
+    assert g["over_complete"] is True
+    assert g["median_ani"] == 86.0
+    assert "mixed strains" in g["interpretation"]
+
+
+def test_reconcile_classifies_groups(tmp_path):
+    """End-to-end: reconciliation annotates each group with an interpretation."""
+    cfg = Config(workdir=tmp_path)
+    _write_uce04_reports(cfg, "uce04")
+    recs, groups = compare._reconcile_fragments(
+        cfg, "uce04", list(_UCE04), sim={}, species_t=95.0)
+    assert groups
+    for g in groups:
+        assert "interpretation" in g and g["interpretation"]
+        assert "redundancy" in g and "over_complete" in g
+
+
+def test_write_fragments_tsv_has_interpretation(tmp_path):
+    cfg = Config(workdir=tmp_path)
+    _write_uce04_reports(cfg, "uce04")
+    recs, groups = compare._reconcile_fragments(
+        cfg, "uce04", list(_UCE04), sim={}, species_t=95.0)
+    out = tmp_path / "compare_fragments.tsv"
+    compare._write_fragments(out, "uce04", list(_UCE04), recs, groups)
+    header = out.read_text().splitlines()[0].split("\t")
+    assert "group_interpretation" in header
+    assert "group_redundancy" in header
+    assert "group_median_ani" in header
+    assert "co-linear" in out.read_text()
+
+
 def test_species_panel_collapses_singletons(tmp_path, capsys):
     """The console panel enumerates multi-candidate groups but collapses the
     many singleton (distinct) groups into one count — no line per candidate."""

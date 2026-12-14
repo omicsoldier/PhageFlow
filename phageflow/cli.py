@@ -805,9 +805,15 @@ def _dispatch_candidate(module_name, config, workdir, output_dir, reports_dir,
          "sample (subsampled coverage, geNomad metagenome calibration). "
          "'auto' infers it from whether a host reference is given.",
 )
+@click.option(
+    "--metaviral", "metaviral", is_flag=True, default=False,
+    help="Add metaviralSPAdes (spades.py --metaviral, Antipov et al. 2020) as a "
+         "third assembler. Its contigs join the SPAdes+MEGAHIT pool before dedup. "
+         "Same SPAdes binary — no new dependency. Helps on fragmented viromes.",
+)
 def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
             raw_dir, r1_list, r2_list, host_file, accessions, sample_id, from_module,
-            full, rescue, tiers, mode):
+            full, rescue, tiers, mode, metaviral):
     """Run the full pipeline for all samples.
 
     \b
@@ -832,6 +838,12 @@ def cmd_run(config, workdir, output_dir, reports_dir, threads, force, project,
     """
     cfg  = _load(config, workdir, output_dir, reports_dir, threads, project)
     accs = [a.strip() for a in accessions.split(",")] if accessions else None
+
+    # --metaviral enables the opt-in third assembler (config file value OR flag).
+    if metaviral:
+        cfg.assembly.metaviral = True
+    if cfg.assembly.metaviral:
+        log_info("  Assembly : metaviralSPAdes enabled (3rd assembler)")
 
     # ── Resolve pairs ─────────────────────────────────────────────────────────
     pairs: list[tuple[Path, Path]] = []
