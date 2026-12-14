@@ -64,6 +64,14 @@ host_removal:
   # retained after host removal. Read-only — never filters reads. Self-skips
   # when databases.kraken2_viral is unset. Set false to turn the survey off.
   viral_survey: true
+  # Kraken2 host-removal stringency (only used when no host reference is given).
+  # A pair is removed as host only if Kraken2 classifies it as non-viral at this
+  # confidence. The old hard-coded 0.5 was so strict that even bacteria-rich soil
+  # metagenomes came back ~0% classified (host removal removed nothing). 0.1 is
+  # the usual host-depletion setting. Raise toward 0.5 to protect phage reads
+  # (leaves host in); lower to 0.0 for aggressive depletion (risks some phage).
+  kraken2_confidence: 0.1
+  kraken2_min_hit_groups: 2
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Module 03 — Assembly (SPAdes + MEGAHIT + cd-hit-est)

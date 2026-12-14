@@ -43,6 +43,24 @@ def test_viral_survey_defaults_on_and_db_unset():
     assert cfg.databases.kraken2_viral is None
 
 
+def test_kraken2_confidence_defaults():
+    cfg = Config()
+    assert cfg.host_removal.kraken2_confidence == 0.1
+    assert cfg.host_removal.kraken2_min_hit_groups == 2
+
+
+def test_kraken2_confidence_override(tmp_path):
+    cfg_file = tmp_path / "config.yaml"
+    cfg_file.write_text(
+        "host_removal:\n"
+        "  kraken2_confidence: 0.0\n"
+        "  kraken2_min_hit_groups: 3\n"
+    )
+    cfg = load_config(cfg_file, workdir=tmp_path)
+    assert cfg.host_removal.kraken2_confidence == 0.0
+    assert cfg.host_removal.kraken2_min_hit_groups == 3
+
+
 def test_kraken2_viral_and_survey_toggle_parse(tmp_path):
     kv = tmp_path / "k2_viral_db"
     kv.mkdir()
