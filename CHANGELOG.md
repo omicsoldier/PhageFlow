@@ -6,6 +6,20 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Module 13 over-completeness diagnostic for fragment groups.** When several
+  candidates reconcile into one genome, their summed CheckV completeness should
+  be ≈100%; a value far above that means the fragments *over-cover* the
+  reference (they overlap) rather than tiling it. Each fragment group is now
+  classified by a **redundancy factor** (combined completeness ÷ 100 ≈
+  genome-equivalents) and, when the optional skani/Pyskani ANI matrix is
+  available, by the **median pairwise ANI** among members: ANI ≥ 95% ⇒ redundant
+  copies of one strain, lower ANI ⇒ a mix of strains/sub-populations — telling a
+  genuinely fragmented single genome from overlapping/mixed-strain assemblies
+  (e.g. the ds6 group of 16 fragments summing to ~1078%). Written to
+  `compare_fragments.tsv` as `group_redundancy` / `group_median_ani` /
+  `group_interpretation` and shown in the console panel. Pure computation over
+  existing data — no new dependency; the ANI refinement degrades silently when
+  Pyskani is absent. Added tests.
 - **`phageflow run --metaviral` — optional third assembler (metaviralSPAdes).**
   `spades.py --metaviral` (Antipov et al. 2020, *Bioinformatics* 36:4126) is
   specialised for recovering full-length viral genomes from metagenomes, so its

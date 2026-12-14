@@ -937,6 +937,20 @@ al. 2023, *Microb Genom* 9:001065 (HYPPA — DTRs/structure lost in short-read &
 naive hybrid assemblies); Adler et al. 2022, *Environ Microbiol* 24:2136
 (microdiversity fragments assemblies).
 
+**Over-completeness diagnostic.** Truly co-linear (non-overlapping) fragments of
+one genome sum to ≈100% completeness. When a group's **combined completeness far
+exceeds 100%** (e.g. 16 fragments summing to ~1078% on the ds6 virome) the
+members *over-cover* the reference — they overlap in genome space rather than
+tiling it. Each group is classified by a **redundancy factor** (combined
+completeness ÷ 100 ≈ genome-equivalents) and, when the optional skani/Pyskani ANI
+matrix is present, by the **median pairwise ANI** among members: ANI ≥ 95% ⇒
+*redundant copies of one strain* (should collapse), lower ANI ⇒ *a mix of
+strains / sub-populations* — distinct from a single genome merely broken at
+repeats. The verdict is written to `compare_fragments.tsv`
+(`group_redundancy`, `group_median_ani`, `group_interpretation`) and shown in
+the console panel. Pure computation over data already produced — no new
+dependency; the ANI refinement is skipped silently when Pyskani is absent.
+
 > Scope: compares candidates **to each other** for redundancy/cocktail design
 > and reconciles assembly fragments of one genome. For publication-grade ICTV
 > placement against reference phages, use Module 10 (taxmyPHAGE).
