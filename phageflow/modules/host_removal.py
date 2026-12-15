@@ -30,13 +30,17 @@ Kraken2 (alternative)
 
   Parameters (configurable via host_removal.kraken2_confidence /
   kraken2_min_hit_groups): default --confidence 0.1 --minimum-hit-groups 2.
-  Confidence trades host depletion against phage retention. A very strict
-  value (e.g. 0.5) spares divergent viral reads with partial k-mer matches to
-  bacteria but, on RefSeq-poor communities such as soil, classifies almost
-  nothing — leaving host in. 0.1 is the usual host-depletion setting: it
-  removes real host while sparing reads with only incidental matches. Raise it
-  to protect phage reads at the cost of leaving host; lower to 0.0 for
-  aggressive depletion. Wood et al. 2019 (Genome Biol 20:257) — Kraken2.
+  Higher confidence classifies fewer reads: 0.5 leaves host in on RefSeq-poor
+  communities such as soil, where almost nothing classifies. 0.1 depletes host
+  while sparing reads with only incidental k-mer matches. For bacteria-
+  dominated samples (soil, wastewater) with host-heavy assemblies, lower to
+  0.05; raise toward 0.3 to favour phage retention over depletion.
+    Wood et al. 2019 (Genome Biol 20:257) — Kraken2.
+    Pinto et al. 2024 (Nat Biotechnol 42:651-662;
+      DOI 10.1038/s41587-023-01799-4) — Phanta, a phage-inclusive Kraken2
+      profiler, defaults to confidence 0.1 (bhattlab/phanta config.yaml).
+    Nephele WGSA2 (NIAID) — community metagenomics platform with Kraken2-based
+      host decontamination at low confidence.
 
   Optional Level B post-filter: bwa-mem2 alignment against bacterial
   species detected at >postfilter_min_pct by Kraken2. Recovers singletons
