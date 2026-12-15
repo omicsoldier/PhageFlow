@@ -36,7 +36,14 @@ Kraken2 (alternative)
   nothing — leaving host in. 0.1 is the usual host-depletion setting: it
   removes real host while sparing reads with only incidental matches. Raise it
   to protect phage reads at the cost of leaving host; lower to 0.0 for
-  aggressive depletion. Wood et al. 2019 (Genome Biol 20:257) — Kraken2.
+  aggressive depletion.
+    Wood et al. 2019 (Genome Biol 20:257) — Kraken2.
+    Pinto et al. 2024 (Nat Biotechnol 42:651-662; DOI
+      10.1038/s41587-023-01799-4) — Phanta, a phage-inclusive Kraken2 profiler,
+      uses confidence 0.1 by default (bhattlab/phanta config.yaml), the same
+      value adopted here.
+    Nephele WGSA2 (NIAID) — community shotgun-metagenomics platform that
+      offers Kraken2-based host decontamination at a low confidence threshold.
 
   Optional Level B post-filter: bwa-mem2 alignment against bacterial
   species detected at >postfilter_min_pct by Kraken2. Recovers singletons
