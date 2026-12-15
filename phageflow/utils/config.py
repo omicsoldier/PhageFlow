@@ -67,14 +67,10 @@ class HostRemovalConfig:
     # Purely a read-level characterisation — it never filters or drops reads.
     # On by default; self-skips when the viral DB is not configured.
     viral_survey:              bool  = True
-    # Kraken2 host-removal stringency (only when no host reference is given).
-    # A read pair is removed as host only if Kraken2 classifies it as non-viral
-    # at this confidence. 0.5 (the old hard-coded value) was so strict that even
-    # bacteria-rich soil metagenomes came back ~0% classified, so host removal
-    # removed almost nothing. 0.1 is the usual host-depletion setting: it removes
-    # real host while sparing divergent phage reads with only incidental k-mer
-    # matches. Raise toward 0.5 to protect phage reads at the cost of leaving
-    # host in; lower to 0.0 for aggressive depletion (risks removing some phage).
+    # Kraken2 host-removal stringency (used only when no host reference is given).
+    # Higher confidence classifies less and leaves more host in (0.5 removes
+    # ~nothing on RefSeq-poor soil). 0.1 is the usual setting; lower to 0.05 for
+    # bacteria-dominated samples (soil, wastewater) with host-heavy assemblies.
     kraken2_confidence:        float = 0.1
     kraken2_min_hit_groups:    int   = 2
 

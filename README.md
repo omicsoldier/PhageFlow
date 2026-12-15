@@ -527,13 +527,14 @@ Host references: NCBI accession (`--accessions`), local FASTA (`--host-file`), o
 
 Used when no host genome is available. Retains unclassified + viral reads (taxid 10239).
 Default parameters: `--confidence 0.1 --minimum-hit-groups 2`, configurable via
-`host_removal.kraken2_confidence` / `kraken2_min_hit_groups` (Wood et al. 2019, Genome
-Biol 20:257). Confidence trades host depletion against phage retention: a very strict
-value such as 0.5 spares divergent viral reads but, on RefSeq-poor communities (e.g.
-soil), classifies almost nothing and so removes almost no host; 0.1 is the usual
-host-depletion setting. Raise it to protect phage reads at the cost of leaving host in;
-lower to 0.0 for aggressive depletion. Pairs are classified and retained/removed together
-(`--paired`), so output R1/R2 stay mate-synchronised.
+`host_removal.kraken2_confidence` / `kraken2_min_hit_groups`. Higher confidence
+classifies fewer reads and leaves more host in (0.5 removes almost nothing on
+RefSeq-poor communities such as soil). 0.1 is the usual host-depletion setting; for
+bacteria-dominated samples (soil, wastewater) with host-heavy assemblies, lower to
+0.05; raise toward 0.3 to favour phage retention. Phanta, a phage-inclusive Kraken2
+profiler, defaults to 0.1 (Pinto et al. 2024, Nat Biotechnol 42:651-662); see also
+Wood et al. 2019 (Genome Biol 20:257) and Nephele WGSA2 (NIAID). Pairs are classified
+and retained/removed together (`--paired`), so output R1/R2 stay mate-synchronised.
 
 #### Level A contamination check
 
