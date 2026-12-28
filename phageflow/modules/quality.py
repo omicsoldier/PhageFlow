@@ -761,12 +761,13 @@ def _cluster_mash(singles: list, seqs: dict, threads: int) -> list[list]:
                 "Check that mash is installed and the input FASTA is valid."
             )
         dist_out = tmp / "distances.tsv"
-        subprocess.run(
-            ["mash", "dist", "-p", str(min(threads, 8)),
-             str(sketch_file), str(sketch_file)],
-            stdout=open(dist_out, "w"), capture_output=False,
-            check=True, timeout=300,
-        )
+        with open(dist_out, "w") as dist_fh:
+            subprocess.run(
+                ["mash", "dist", "-p", str(min(threads, 8)),
+                 str(sketch_file), str(sketch_file)],
+                stdout=dist_fh, capture_output=False,
+                check=True, timeout=300,
+            )
 
         uf = _UnionFind(singles)
         with open(dist_out) as f:
@@ -994,14 +995,15 @@ def _cluster_minimap2(singles: list, seqs: dict, threads: int) -> list[list]:
         paf = tmp / "alignments.paf"
         # asm5: accurate alignment for assemblies with <5% divergence.
         # -c: output CIGAR string (needed for accurate match count).
-        result = subprocess.run(
-            ["minimap2", "-c", "-x", "asm5",
-             "-t", str(min(threads, 8)),
-             str(fasta), str(fasta)],
-            stdout=open(paf, "w"),
-            stderr=subprocess.DEVNULL,
-            timeout=180,
-        )
+        with open(paf, "w") as paf_fh:
+            result = subprocess.run(
+                ["minimap2", "-c", "-x", "asm5",
+                 "-t", str(min(threads, 8)),
+                 str(fasta), str(fasta)],
+                stdout=paf_fh,
+                stderr=subprocess.DEVNULL,
+                timeout=180,
+            )
         if result.returncode != 0 or not paf.exists():
             log_warn("  [derep] minimap2 failed — falling back to cd-hit-est for small genomes")
             return _cluster_cdhit(singles, seqs, threads)

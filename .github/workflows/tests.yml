@@ -62,10 +62,15 @@ jobs:
         run: |
           phageflow --help
           phageflow --version
-          for cmd in qc host-removal assembly coverage viral-id quality annotate resistance run config init status download-databases; do
-            phageflow "$cmd" --help > /dev/null
+          # Derive the command list from the CLI itself so new subcommands are
+          # always smoke-checked (a hard-coded list silently went stale once).
+          cmds=$(python -c "from phageflow.cli import cli; print(' '.join(sorted(cli.commands)))")
+          echo "Commands: $cmds"
+          test -n "$cmds"
+          for cmd in $cmds; do
+            phageflow "$cmd" --help > /dev/null || { echo "::error::phageflow $cmd --help failed"; exit 1; }
           done
-          echo "✓ CLI OK"
+          echo "✓ CLI OK ($(echo "$cmds" | wc -w) commands)"
 
       - name: Build package
         run: |

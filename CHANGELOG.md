@@ -5,6 +5,28 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Removed (dead code)
+- **Config options no module ever read** are gone from the dataclasses and the
+  bundled config: `assembly.iterative_refinement` (its comment pointed at an
+  `assembly-refine` command that does not exist), `checkv.min_gene_density`, and
+  the whole `envs:` block / `EnvConfig` (the conda environment name — modules
+  call tools on `PATH`). A user config that still carries these keys keeps
+  loading; they are ignored (regression test added).
+- **`logger.panel_width()`** — a wrapper returning `console.width` that nothing
+  but its own test called.
+
+### Fixed
+- **File descriptors leaked on the error path** in four places: `stdout=open(...)`
+  passed straight into `subprocess.run` (mash dist, minimap2 PAF in Module 06) and
+  files opened inside list comprehensions (host-reference list, accessions file in
+  Module 02). All now use `with` blocks, so a failing subprocess cannot leak the
+  handle.
+- **CI smoke-checked only 13 of 25 CLI commands.** The hard-coded list in
+  `tests.yml` had gone stale, leaving every module added since (`bench`, `bundle`,
+  `compare`, `counterdefense`, `doctor`, `lifestyle`, `manifest`, `provenance`,
+  `rbp`, `rescue-signals`, `taxonomy`, `therapeutic`) unchecked. The list is now
+  derived from the CLI itself, so it cannot go stale again.
+
 ### Changed
 - **Kraken2 host-removal confidence lowered 0.5 → 0.1 (now configurable).** The
   Kraken2 host-removal pass (used when no host reference is given) was

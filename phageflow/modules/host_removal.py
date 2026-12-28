@@ -332,18 +332,20 @@ def _resolve_fastas(
             fastas = [p]
             log_info(f"  Reference : {p.name}  ({human_size(p)})")
         else:
-            fastas = [Path(line.strip()) for line in open(p)
-                      if line.strip() and not line.startswith("#")
-                      and Path(line.strip()).suffix.lower() in FASTA_EXTS
-                      and Path(line.strip()).exists()]
+            with open(p) as fh:
+                listed = [line.strip() for line in fh
+                          if line.strip() and not line.startswith("#")]
+            fastas = [Path(x) for x in listed
+                      if Path(x).suffix.lower() in FASTA_EXTS and Path(x).exists()]
             log_info(f"  Reference : FASTA list  ({len(fastas)} files)")
 
     user_accs: List[str] = []
     if accessions:
         user_accs = accessions
     elif accessions_file and Path(accessions_file).exists():
-        user_accs = [l.strip() for l in open(accessions_file)
-                     if l.strip() and not l.startswith("#")]
+        with open(accessions_file) as fh:
+            user_accs = [line.strip() for line in fh
+                         if line.strip() and not line.startswith("#")]
 
     all_accs = list(dict.fromkeys(user_accs + always_include))
     if all_accs:
