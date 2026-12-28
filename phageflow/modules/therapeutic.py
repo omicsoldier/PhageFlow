@@ -107,9 +107,11 @@ def run(
                    sample_id, candidate_id)
     rbp  = _lookup(cfg.reports("12_rbp") / "rbp_aggregate.tsv",
                    sample_id, candidate_id)
+    host = _lookup(cfg.reports("15_host_prediction") / "host_prediction_aggregate.tsv",
+                   sample_id, candidate_id)
     qual = _parse_header(genome)
 
-    row = _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef, rbp)
+    row = _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef, rbp, host)
 
     write_row_tsv(summary_tsv, _HEADERS, row)
     upsert_aggregate(cfg.reports(STEP) / "therapeutic_aggregate.tsv", _HEADERS, row)
@@ -129,10 +131,12 @@ def run(
 
 # ── Synthesis ─────────────────────────────────────────────────────────────────
 
-def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None, rbp=None) -> dict:
+def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None, rbp=None,
+           host=None) -> dict:
     """Classify genome recovery and collect descriptive features (no pass/fail)."""
     cdef = cdef or {}
     rbp = rbp or {}
+    host = host or {}
     tc = getattr(cfg, "therapeutic", None)
     min_comp = float(getattr(tc, "min_completeness", 90.0))
 
@@ -147,6 +151,8 @@ def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None, rbp=No
     cdef_sys  = (cdef.get("systems_targeted") or "").strip()
     n_rbp     = _int(rbp.get("n_rbp"))
     n_depoly  = _int(rbp.get("n_depolymerase"))
+    predicted_host = (host.get("predicted_host") or "").strip()
+    host_rank      = (host.get("host_rank") or "").strip()
 
     completeness = qual.get("completeness")
     topology     = (qual.get("topology") or "").strip()
@@ -180,6 +186,9 @@ def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None, rbp=No
         feats.append(f"anti-defense: {n_cdef}" + (f" vs {cdef_sys}" if cdef_sys else ""))
     if n_depoly:
         feats.append(f"depolymerase: {n_depoly}")
+    if predicted_host:
+        feats.append(f"predicted host: {predicted_host}"
+                     + (f" ({host_rank})" if host_rank else ""))
     features = "; ".join(feats)
 
     return {
@@ -198,6 +207,8 @@ def _score(cfg, sample_id, candidate_id, life, res, tax, qual, cdef=None, rbp=No
         "n_counterdefense":  str(n_cdef),
         "n_rbp":             str(n_rbp),
         "n_depolymerase":    str(n_depoly),
+        "predicted_host":    predicted_host,
+        "host_rank":         host_rank,
         "features":          features,
     }
 
@@ -253,6 +264,7 @@ _HEADERS = [
     "lifestyle", "completeness", "topology", "genus",
     "n_amr", "n_virulence", "n_toxin_antitoxin", "n_acr", "n_defense",
     "n_counterdefense", "n_rbp", "n_depolymerase",
+    "predicted_host", "host_rank",
     "features",
 ]
 
@@ -354,6 +366,10 @@ def _print_panel(candidate_id: str, rpt_dir: Path, row: dict) -> None:
         f"  [cyan]Completeness   :[/cyan] {comp}"
         + (f"   topology: {row['topology']}" if row["topology"] else ""),
         f"  [cyan]Taxonomy       :[/cyan] {row['genus'] or 'unclassified'}",
+        "  [cyan]Predicted host :[/cyan] "
+        + (row['predicted_host']
+           + (f" ({row['host_rank']})" if row['host_rank'] else "")
+           if row['predicted_host'] else "no spacer hit"),
         f"  [cyan]Lifestyle      :[/cyan] {row['lifestyle']}",
         "",
         "[bold]Gene content[/bold]",

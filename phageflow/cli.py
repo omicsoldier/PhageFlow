@@ -771,7 +771,7 @@ def _dispatch_candidate(module_name, config, workdir, output_dir, reports_dir,
     type=click.Choice(
         ["qc", "host-removal", "assembly", "coverage", "rescue", "viral-id",
          "quality", "annotate", "resistance", "lifestyle", "taxonomy",
-         "counterdefense", "rbp", "compare", "therapeutic"],
+         "counterdefense", "rbp", "compare", "host-prediction", "therapeutic"],
         case_sensitive=False,
     ),
     help="Resume pipeline from this module (skip earlier steps).",
@@ -963,6 +963,7 @@ _DOCTOR_TOOLS: list[tuple[str, list[tuple[str, bool]]]] = [
     ("07 Annotation",    [("pharokka.py", True), ("dnaapler", False)]),
     ("10 Taxonomy",      [("taxmyphage", False)]),
     ("11 Counter-def.",  [("hmmsearch", False)]),
+    ("15 Host pred.",    [("spacepharer", False)]),
 ]
 
 
@@ -1080,6 +1081,7 @@ def cmd_doctor(config, project):
         ("dbAPIS (11)",        cfg.counterdefense.db,       False),
         ("PhageRBPdetect (12)", cfg.rbp.hmm_db,             False),
         ("PhaStyle (09)",      cfg.lifestyle.phastyle_path, False),
+        ("SpacePHARER (15)",   cfg.databases.spacepharer,   False),
     ]
     missing_req_db: list[str] = []
     missing_opt_db: list[str] = []
@@ -1375,6 +1377,40 @@ def cmd_compare(config, workdir, output_dir, reports_dir, threads, force, projec
     run(cfg, sample_id=sid, genomes=genomes, force=force)
 
 
+@cli.command("host-prediction")
+@common_options
+@click.option("--sample-id", default=None,
+              help="Sample identifier (derived from --genomes-dir path when omitted).")
+@click.option(
+    "--genomes-dir", default=None, type=click.Path(exists=True, file_okay=False),
+    help="Directory of candidate FASTAs (e.g. annotation_ready/phages/).",
+)
+@click.option(
+    "--genome", "genome_paths", multiple=True, type=click.Path(exists=True),
+    help="Candidate genome FASTA; repeat for several (alternative to --genomes-dir).",
+)
+def cmd_host_prediction(config, workdir, output_dir, reports_dir, threads, force,
+                        project, sample_id, genomes_dir, genome_paths):
+    """CRISPR spacer-based host prediction (Module 15, SpacePHARER).
+
+    Matches prokaryotic CRISPR spacers (the Dion et al. 2021 catalogue) against
+    each candidate's ORFs to predict its host at a controlled FDR. Provide the
+    candidates with --genomes-dir or repeated --genome. Auto-skips when
+    spacepharer or the spacer DB (databases.spacepharer) is unavailable.
+    """
+    cfg = _load(config, workdir, output_dir, reports_dir, threads, project)
+    genomes: list[Path] = [Path(g) for g in genome_paths]
+    if genomes_dir:
+        genomes += sorted(Path(genomes_dir).glob("*.fasta"))
+    if not genomes:
+        raise click.UsageError("Provide --genomes-dir or at least one --genome.")
+    sid = sample_id or _sample_id_from_genome_path(str(genomes[0]))
+    if not sample_id:
+        log_info(f"  sample-id : {sid}  (inferred from path)")
+    from phageflow.modules.host_prediction import run
+    run(cfg, sample_id=sid, genomes=genomes, force=force)
+
+
 # ---------------------------------------------------------------------------
 # download-databases
 # ---------------------------------------------------------------------------
@@ -1499,11 +1535,14 @@ def _latest_kraken2_viral_url() -> tuple[str, str]:
 @click.option("--phastyle", is_flag=True, default=False,
               help="Clone PhaStyle and fetch its ProkBERT model (Module 09 lifestyle); "
                    "also needs `pip install --no-deps prokbert==0.0.48`.")
+@click.option("--spacepharer", is_flag=True, default=False,
+              help="Download the SpacePHARER CRISPR spacer catalogue for host "
+                   "prediction (Module 15); needs the `spacepharer` tool.")
 @click.option("--all",      "all_dbs", is_flag=True, default=False,
               help="Download all databases (recommended for first-time setup).")
 def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
                            kraken2_viral, taxmyphage, dbapis, phagerbpdetect,
-                           phastyle, all_dbs):
+                           phastyle, spacepharer, all_dbs):
     """Download PhageFlow databases and write config to ~/.config/phageflow/config.yaml.
 
     \b
@@ -1520,9 +1559,9 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
 
     \b
     --all covers the core DBs plus taxmyPHAGE (Module 10), dbAPIS (Module 11),
-    PhageRBPdetect (Module 12) and PhaStyle (Module 09). A PhaStyle failure is
-    reported but does not abort the rest of the setup (Module 09 then falls back
-    to integrase evidence).
+    PhageRBPdetect (Module 12), PhaStyle (Module 09) and the SpacePHARER spacer
+    catalogue (Module 15). A PhaStyle or SpacePHARER failure is reported but does
+    not abort the rest of the setup (those modules self-skip when unavailable).
     """
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -1537,6 +1576,7 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
     if all_dbs or dbapis:     dbs_to_download.append("dbapis")
     if all_dbs or phagerbpdetect: dbs_to_download.append("phagerbpdetect")
     if all_dbs or phastyle:   dbs_to_download.append("phastyle")
+    if all_dbs or spacepharer: dbs_to_download.append("spacepharer")
 
     if not dbs_to_download:
         log_warn("No databases selected. Use --all or specify individual databases.")
@@ -1736,12 +1776,33 @@ def cmd_download_databases(output_dir, checkv, genomad, pharokka, kraken2,
         section_paths.setdefault("lifestyle", {}).update(kv)
         log_ok(f"  PhaStyle → {kv['phastyle_path']}  (model: {kv['phastyle_model']})")
 
+    def _dl_spacepharer():
+        import shutil as _sh
+        log_info("  SpacePHARER spacer catalogue (spacers_dion_et_al_2021, ~1-2 GB)")
+        db_dir = out / "spacepharer_db"
+        db_dir.mkdir(parents=True, exist_ok=True)
+        query = db_dir / "querySetDB"
+        tmp   = db_dir / "tmp_download"
+        tmp.mkdir(parents=True, exist_ok=True)
+        # SpacePHARER distributes the Dion et al. 2021 spacer sets (with host
+        # taxonomy — the CRISPROpenDB data) as a named downloadable DB. The tool
+        # embeds the MMseqs2 search core, so no extra dependency is pulled in.
+        subprocess.run(["spacepharer", "downloaddb", "spacers_dion_et_al_2021",
+                        str(query), str(tmp)], check=True)
+        _sh.rmtree(tmp, ignore_errors=True)
+        if not query.exists():
+            raise RuntimeError("spacepharer downloaddb produced no querySetDB — "
+                               "is the `spacepharer` tool installed? "
+                               "(conda install -c bioconda spacepharer)")
+        db_paths["spacepharer"] = str(query)
+        log_ok(f"  SpacePHARER → {query}")
+
     _dispatch = {
         "checkv": _dl_checkv, "genomad": _dl_genomad, "pharokka": _dl_pharokka,
         "kraken2": _dl_kraken2, "kraken2_viral": _dl_kraken2_viral,
         "taxmyphage": _dl_taxmyphage,
         "dbapis": _dl_dbapis, "phagerbpdetect": _dl_phagerbpdetect,
-        "phastyle": _dl_phastyle,
+        "phastyle": _dl_phastyle, "spacepharer": _dl_spacepharer,
     }
     for i, name in enumerate(dbs_to_download, 1):
         log_info(f"  [{i}/{len(dbs_to_download)}] {name}")

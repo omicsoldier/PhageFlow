@@ -45,6 +45,27 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   before assembly. Added tests.
 
 ### Added
+- **Module 15 — CRISPR spacer host prediction (SpacePHARER).** Adds a
+  *computational* host prediction, the one therapy-relevant axis the pipeline
+  did not compute (Module 14 could only say host range "requires experimental
+  confirmation"). It matches prokaryotic CRISPR spacers (the Dion et al. 2021
+  catalogue, `spacers_dion_et_al_2021`, carrying host taxonomy — the CRISPROpenDB
+  data) against each candidate's ORFs with SpacePHARER (Zhang et al. 2021,
+  *Bioinformatics* 37:3364) at a controlled FDR. **No new dependency burden:**
+  SpacePHARER embeds the MMseqs2 core already required via Pharokka and installs
+  from bioconda as one leaf binary with no Python deps (`conda install -c
+  bioconda spacepharer`); the spacer catalogue is fetched with
+  `phageflow download-databases --spacepharer`. The module is **run-level** (all
+  of a sample's candidates at once, like Module 13), runs after comparative
+  genomics and feeds Module 14 (which now surfaces the predicted host as a genome
+  feature), and **self-skips cleanly** when the tool or the DB is absent, so an
+  existing run is never broken. New `phageflow host-prediction` subcommand,
+  `--from-module host-prediction`, `download-databases --spacepharer`, a `doctor`
+  entry, config under `host_prediction:` (`enabled`, `fdr`) + `databases.spacepharer`.
+  Outputs `{sample}_host_prediction.tsv` + `host_prediction_aggregate.tsv`
+  (predicted host taxonomy, combined score, spacer-hit count per candidate).
+  Still a prediction — spacer matching has high precision but partial coverage;
+  confirm host range experimentally. Added tests.
 - **Per-candidate relative abundance (RPKM/TPM-style) in the manifest.** The
   run-level `candidates_manifest.tsv` now carries `mean_depth`,
   `rel_abundance_pct` and `rel_abundance_tpm` for every candidate. Mean read
