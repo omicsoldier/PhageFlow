@@ -49,7 +49,6 @@ class QcConfig:
 class AssemblyConfig:
     kmers:      str  = "21,33,55,77,99,127"  # SPAdes v4.x max k=127; MEGAHIT extended automatically
     min_length: int  = 200
-    iterative_refinement: bool = False
     # Optional third assembler: metaviralSPAdes (`spades.py --metaviral`,
     # Antipov et al. 2020). Same SPAdes binary — no new dependency. Off by
     # default; its contigs are added to the SPAdes+MEGAHIT pool before dedup.
@@ -98,7 +97,6 @@ class CheckvConfig:
     min_contig_bp:       int   = 1_500
     large_nd_rescue_bp:  int   = 20_000   # 20 kb: medium phages with no CheckV ref (Roux et al. 2019)
     min_bin_rescue_bp:   int   = 30_000
-    min_gene_density:    float = 0.5
     max_kmer_freq:       float = 1.5
     max_genome_copies:   float = 1.5
 
@@ -184,11 +182,6 @@ class DatabaseConfig:
     kraken2_viral: Optional[Path] = None
 
 
-@dataclass
-class EnvConfig:
-    main: str = "phageflow"
-
-
 # ---------------------------------------------------------------------------
 # Main Config
 # ---------------------------------------------------------------------------
@@ -213,7 +206,6 @@ class Config:
     _reports_dir: Optional[Path] = field(default=None, repr=False, compare=False)
 
     databases:    DatabaseConfig    = field(default_factory=DatabaseConfig)
-    envs:         EnvConfig         = field(default_factory=EnvConfig)
     qc:           QcConfig          = field(default_factory=QcConfig)
     assembly:     AssemblyConfig    = field(default_factory=AssemblyConfig)
     host_removal: HostRemovalConfig = field(default_factory=HostRemovalConfig)
@@ -410,9 +402,6 @@ def load_config(
     elif "kraken2_viral" in env_paths and env_paths["kraken2_viral"].exists():
         cfg.databases.kraken2_viral = env_paths["kraken2_viral"]
 
-    if raw.get("envs"):
-        cfg.envs.main = raw["envs"].get("main", cfg.envs.main)
-
     # qc
     if raw.get("qc"):
         q = raw["qc"]
@@ -436,7 +425,6 @@ def load_config(
         a = raw["assembly"]
         cfg.assembly.kmers               = a.get("kmers",      cfg.assembly.kmers)
         cfg.assembly.min_length          = int(a.get("min_length", cfg.assembly.min_length))
-        cfg.assembly.iterative_refinement = bool(a.get("iterative_refinement", cfg.assembly.iterative_refinement))
         cfg.assembly.metaviral           = bool(a.get("metaviral", cfg.assembly.metaviral))
 
     # host_removal
@@ -473,7 +461,6 @@ def load_config(
         cfg.checkv.min_contig_bp      = int(  c.get("min_contig_bp",      cfg.checkv.min_contig_bp))
         cfg.checkv.large_nd_rescue_bp = int(  c.get("large_nd_rescue_bp", cfg.checkv.large_nd_rescue_bp))
         cfg.checkv.min_bin_rescue_bp  = int(  c.get("min_bin_rescue_bp",  cfg.checkv.min_bin_rescue_bp))
-        cfg.checkv.min_gene_density   = float(c.get("min_gene_density",   cfg.checkv.min_gene_density))
         cfg.checkv.max_kmer_freq      = float(c.get("max_kmer_freq",      cfg.checkv.max_kmer_freq))
         cfg.checkv.max_genome_copies  = float(c.get("max_genome_copies",  cfg.checkv.max_genome_copies))
 

@@ -212,3 +212,25 @@ def test_dirs_work_key_and_legacy_results_key(tmp_path):
     legacy = tmp_path / "legacy.yaml"
     legacy.write_text("project: p\ndirs:\n  results: myout\n")
     assert load_config(legacy, workdir=tmp_path).results_dir == tmp_path / "myout"
+
+
+def test_retired_keys_in_user_config_are_ignored(tmp_path):
+    """A config written before the dead-option cleanup must still load.
+
+    ``envs:``, ``assembly.iterative_refinement`` and ``checkv.min_gene_density``
+    were carried in the bundled config but no module ever read them. They are
+    gone now; a user's existing ~/.config/phageflow/config.yaml may still carry
+    them, so the loader has to ignore them instead of raising.
+    """
+    p = tmp_path / "old.yaml"
+    p.write_text(
+        "project: Old\n"
+        "envs:\n  main: phageflow\n"
+        "assembly:\n  iterative_refinement: true\n  min_length: 300\n"
+        "checkv:\n  min_gene_density: 0.7\n  min_completeness: 60\n"
+    )
+    cfg = load_config(p, workdir=tmp_path)
+    assert cfg.project == "Old"
+    assert cfg.assembly.min_length == 300        # real keys still applied
+    assert cfg.checkv.min_completeness == 60.0
+    assert not hasattr(cfg, "envs")              # retired, not resurrected

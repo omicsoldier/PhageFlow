@@ -42,11 +42,6 @@ def _console_width() -> int:
 console = Console(theme=_THEME, width=_console_width())
 
 
-def panel_width() -> int:
-    """Current panel width (the shared console width). Kept as a function so call
-    sites read intent; equals ``console.width``."""
-    return console.width
-
 VERBOSITY_QUIET   = 0
 VERBOSITY_NORMAL  = 1
 VERBOSITY_VERBOSE = 2
