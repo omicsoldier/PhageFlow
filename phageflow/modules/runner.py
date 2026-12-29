@@ -18,6 +18,8 @@ Pipeline order
   11  counterdefense  : anti-defense arsenal prediction (dbAPIS) per candidate
   12  rbp             : receptor-binding proteins + depolymerases per candidate
   13  compare         : inter-candidate comparative genomics (run-level)
+  15  host-prediction : CRISPR spacer host prediction (SpacePHARER, run-level;
+                        runs before 14 so synthesis can report the predicted host)
   14  therapeutic     : genome synthesis — recovery class + feature report
 
 Resume support
@@ -107,6 +109,7 @@ _MODULE_ORDER = [
     "counterdefense",
     "rbp",
     "compare",
+    "host-prediction",
     "therapeutic",
 ]
 
@@ -467,7 +470,8 @@ def _run_sample(
     if not candidates:
         log_warn(f"  [{sample_id}] No annotation_ready candidates — skipping per-candidate modules")
         for module in ("annotate", "resistance", "lifestyle", "taxonomy",
-                       "counterdefense", "rbp", "compare", "therapeutic"):
+                       "counterdefense", "rbp", "compare", "host-prediction",
+                       "therapeutic"):
             if not _skip(module):
                 _status.mark(cfg.reports_dir, sample_id, module, "skipped",
                              notes="no annotation_ready candidates")
@@ -639,6 +643,17 @@ def _run_sample(
                 cmp_run(cfg, sample_id=sample_id, genomes=candidates, force=force)
             except Exception as e:
                 log_warn(f"  [compare] {sample_id}: {e} — continuing")
+
+    # ── 15 Host prediction (run-level: all candidates at once) ─────────────────
+    # CRISPR spacer matching (SpacePHARER). Self-skips when the tool or the
+    # spacer DB is absent, so it never breaks a run; feeds Module 14.
+    if not _skip("host-prediction"):
+        from phageflow.modules.host_prediction import run as hostpred_run
+        with _track("host-prediction", fatal=False):
+            try:
+                hostpred_run(cfg, sample_id=sample_id, genomes=candidates, force=force)
+            except Exception as e:
+                log_warn(f"  [host-prediction] {sample_id}: {e} — continuing")
 
     # ── 14 Genome synthesis (per candidate; recovery class + feature report) ──
     if not _skip("therapeutic"):

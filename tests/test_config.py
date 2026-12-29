@@ -33,7 +33,8 @@ def test_bundled_config_matches_dataclass(tmp_path):
     ref = Config()
     for section in ("qc", "assembly", "host_removal", "genomad",
                     "checkv", "annotate", "lifestyle", "taxonomy",
-                    "counterdefense", "rbp", "therapeutic", "compare"):
+                    "counterdefense", "rbp", "therapeutic", "compare",
+                    "host_prediction"):
         assert getattr(cfg, section) == getattr(ref, section), section
 
 

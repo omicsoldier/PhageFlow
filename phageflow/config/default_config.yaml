@@ -23,6 +23,10 @@ databases:
   # Viral-specific Kraken2 DB (RefSeq viral) for the informational viral survey
   # (Module 02). Optional — leave unset to disable the survey.
   # kraken2_viral: databases/k2_viral_db
+  # SpacePHARER spacer set DB for CRISPR host prediction (Module 15). Optional —
+  # leave unset to skip host prediction. Installed by:
+  #   phageflow download-databases --spacepharer
+  # spacepharer: databases/spacepharer_db/querySetDB
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Module 01 — Quality Control (fastp)
@@ -200,3 +204,12 @@ compare:
   species_threshold: 95.0 # ICTV species demarcation — same group = redundant
   genus_threshold: 70.0   # ICTV genus demarcation
   min_candidates: 2       # need ≥2 candidates to compare (auto-skips otherwise)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Module 15 — CRISPR spacer host prediction (SpacePHARER)
+# ─────────────────────────────────────────────────────────────────────────────
+host_prediction:
+  enabled: true           # predict host by CRISPR spacer matching (SpacePHARER).
+                          # Auto-skips when databases.spacepharer or the tool is
+                          # absent — no new Python deps (embeds the MMseqs2 core).
+  fdr: 0.05               # SpacePHARER S_comb false-discovery-rate cut-off

@@ -172,6 +172,14 @@ class TherapeuticConfig:
 
 
 @dataclass
+class HostPredictionConfig:
+    # Module 15 — CRISPR spacer host prediction (SpacePHARER). Optional: skips
+    # when the spacer DB (databases.spacepharer) or the tool is absent.
+    enabled: bool  = True
+    fdr:     float = 0.05   # SpacePHARER S_comb FDR cut-off for reported matches
+
+
+@dataclass
 class DatabaseConfig:
     checkv:   Path           = Path("databases/checkv_db/checkv-db-v1.5")
     pharokka: Path           = Path("databases/pharokka_db")
@@ -180,6 +188,9 @@ class DatabaseConfig:
     # Viral-specific Kraken2 DB (RefSeq viral) for the informational post-host-
     # removal survey. Optional: when unset, the survey self-skips.
     kraken2_viral: Optional[Path] = None
+    # SpacePHARER query spacer set DB (Module 15). Optional: when unset, host
+    # prediction self-skips.
+    spacepharer: Optional[Path] = None
 
 
 # ---------------------------------------------------------------------------
@@ -218,6 +229,7 @@ class Config:
     rbp:          RbpConfig         = field(default_factory=RbpConfig)
     therapeutic:  TherapeuticConfig = field(default_factory=TherapeuticConfig)
     compare:      CompareConfig     = field(default_factory=CompareConfig)
+    host_prediction: HostPredictionConfig = field(default_factory=HostPredictionConfig)
 
     # ------------------------------------------------------------------
     # Directory resolution
@@ -402,6 +414,13 @@ def load_config(
     elif "kraken2_viral" in env_paths and env_paths["kraken2_viral"].exists():
         cfg.databases.kraken2_viral = env_paths["kraken2_viral"]
 
+    # SpacePHARER spacer set DB (Module 15, optional). Resolved from the explicit
+    # config entry written by `download-databases --spacepharer`; left None
+    # otherwise so host prediction self-skips.
+    sp_explicit = db_raw.get("spacepharer")
+    if sp_explicit:
+        cfg.databases.spacepharer = _resolve(sp_explicit)
+
     # qc
     if raw.get("qc"):
         q = raw["qc"]
@@ -535,5 +554,11 @@ def load_config(
         cfg.compare.species_threshold = float(cp.get("species_threshold", cfg.compare.species_threshold))
         cfg.compare.genus_threshold   = float(cp.get("genus_threshold",   cfg.compare.genus_threshold))
         cfg.compare.min_candidates    = int(  cp.get("min_candidates",    cfg.compare.min_candidates))
+
+    # host_prediction (Module 15)
+    if raw.get("host_prediction"):
+        hp = raw["host_prediction"]
+        cfg.host_prediction.enabled = bool( hp.get("enabled", cfg.host_prediction.enabled))
+        cfg.host_prediction.fdr     = float(hp.get("fdr",     cfg.host_prediction.fdr))
 
     return cfg

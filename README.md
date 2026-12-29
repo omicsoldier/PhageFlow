@@ -35,6 +35,7 @@
 | 11 | Counter-defense arsenal | `counterdefense` | dbAPIS · HMMER |
 | 12 | RBP & depolymerases | `rbp` | Pharokka signatures (+ optional HMMs) |
 | 13 | Comparative genomics | `compare` | blastn (VIRIDIC-style, no new tools) |
+| 15 | Host prediction | `host-prediction` | SpacePHARER CRISPR spacers (optional, self-skips) |
 | 14 | Genome synthesis | `therapeutic` | recovery class + feature report (final, no new tools) |
 | ⬇ | Final output bundle | `bundle` | one curated folder per phage (no new tools) |
 
@@ -133,11 +134,12 @@ full methodology and parameters behind each.
     │    12   rbp           RBPs + depolymerases       Pharokka signatures
     │
     ▼  ── COMPARATIVE & DECISION ───────────────────────────────────────
-    │    13   compare       inter-candidate similarity blastn → redundancy clusters
-    │    14   therapeutic   genome synthesis           synthesis → recovery class
+    │    13   compare         inter-candidate similarity blastn → redundancy clusters
+    │    15   host-prediction CRISPR spacer matching    SpacePHARER → predicted host
+    │    14   therapeutic     genome synthesis          synthesis → recovery class
     ▼
   OUTPUT ·· annotated, biosafety-screened phage genomes + genome-recovery synthesis
-           + cocktail-ready redundancy clustering
+           + cocktail-ready redundancy clustering + CRISPR-based host prediction
 ```
 
 **Composition-agnostic by design:** steps 01–03 make no assumption that the input
@@ -962,6 +964,41 @@ dependency; the ANI refinement is skipped silently when Pyskani is absent.
 > and reconciles assembly fragments of one genome. For publication-grade ICTV
 > placement against reference phages, use Module 10 (taxmyPHAGE).
 
+### Module 15: CRISPR Spacer Host Prediction
+
+**Command**: `phageflow host-prediction` | **Tools**: SpacePHARER (optional) | **DB**: `databases.spacepharer`
+
+The one therapy-relevant axis the pipeline did not compute was **host range** —
+Module 14 could only say it "requires experimental confirmation". This module
+adds a *computational* host prediction by matching prokaryotic CRISPR spacers
+against each candidate's ORFs with
+[SpacePHARER](https://github.com/soedinglab/spacepharer) (Zhang et al. 2021,
+*Bioinformatics* 37:3364), which adapts the MMseqs2 search core to short spacer
+sequences and aggregates spacer hits into phage–host matches at a controlled
+false-discovery rate.
+
+- **No new dependency burden**: SpacePHARER embeds the MMseqs2 core (already a
+  PhageFlow dependency via Pharokka) and installs from bioconda as one leaf
+  binary with no Python deps — `conda install -c bioconda spacepharer`.
+- The spacer catalogue (`spacers_dion_et_al_2021`, the CRISPROpenDB data carrying
+  host taxonomy) is fetched with `phageflow download-databases --spacepharer`.
+- **Run-level** (all of a sample's candidates at once, like Module 13) and
+  **self-skips cleanly** when the tool or the DB is absent — it never breaks a
+  run. It runs after comparative genomics and feeds Module 14, which surfaces the
+  predicted host as a genome feature.
+- The S_comb false-discovery-rate cut-off is set under `host_prediction:` (`fdr`,
+  default `0.05`); disable with `host_prediction.enabled: false`.
+- Per-sample `{sample}_host_prediction.tsv` + run-level
+  `host_prediction_aggregate.tsv` (predicted host taxonomy, combined score,
+  spacer-hit count per candidate).
+
+> **Prediction, not a verdict.** Spacer matching has high precision but partial
+> coverage — only a fraction of phages carry a spacer hit. For isolates with a
+> known propagation host it is independent confirmation; for metagenomic
+> candidates it is a lead. Confirm host range experimentally.
+
+---
+
 ### Module 14: Genome Synthesis
 
 **Command**: `phageflow therapeutic` | **Tools**: none (synthesis of upstream results)
@@ -988,7 +1025,8 @@ taxonomy — is reported **descriptively** as genome features, never as pass/fai
 criteria.
 
 - Adds **no new dependency** — reads the run-level aggregates and the candidate
-  FASTA header, so it is instant and runs **last**, after comparative genomics.
+  FASTA header, so it is instant and runs **last**, after host prediction. When
+  Module 15 ran, the predicted host is surfaced among the genome features.
 - The completeness cutoff for the complete/draft vs partial split is set under
   `therapeutic:` (`min_completeness`).
 - Per-candidate `therapeutic_summary.tsv` + run-level `therapeutic_aggregate.tsv`
